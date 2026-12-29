@@ -1,0 +1,23 @@
+// The sample closet: [id, name, category, kind, color, pattern, warmth 1-5, formality 1-5]
+export const SAMPLES = [
+  ['s-oxford', 'White Oxford Shirt', 'top', 'shirt', '#f4f4f1', '', 2, 4],
+  ['s-stripe', 'Blue Pinstripe Shirt', 'top', 'shirt', '#dfe9f5', 'pinstriped', 2, 4],
+  ['s-tee', 'White T-Shirt', 'top', 'tee', '#f6f5f2', '', 1, 1],
+  ['s-breton', 'Breton T-Shirt', 'top', 'tee', '#f3f0e8', 'striped', 1, 2],
+  ['s-merino', 'Forest Merino Sweater', 'top', 'knit', '#2f5141', '', 3, 3],
+  ['s-burg', 'Burgundy Crewneck', 'top', 'knit', '#6d2332', '', 4, 3],
+  ['s-polo', 'Black Knit Polo', 'top', 'polo', '#232326', '', 2, 3],
+  ['s-hoodie', 'Gray Hoodie', 'top', 'hoodie', '#b4b5b8', '', 3, 1],
+  ['s-camel', 'Camel Overcoat', 'layer', 'coat', '#b98a58', '', 5, 4],
+  ['s-navy', 'Navy Blazer', 'layer', 'blazer', '#253253', '', 3, 5],
+  ['s-chore', 'Olive Chore Jacket', 'layer', 'jacket', '#64683f', '', 3, 2],
+  ['s-gray', 'Charcoal Check Coat', 'layer', 'coat', '#5a5d66', 'checked', 5, 4],
+  ['s-wool', 'Charcoal Wool Trousers', 'bottom', 'trousers', '#46484f', '', 3, 4],
+  ['s-chino', 'Stone Chinos', 'bottom', 'trousers', '#cfc3a9', '', 2, 3],
+  ['s-denim', 'Dark Jeans', 'bottom', 'jeans', '#2f4368', '', 3, 2],
+  ['s-light', 'Light Wash Jeans', 'bottom', 'jeans', '#8ba6c6', '', 3, 1],
+  ['s-shorts', 'Navy Shorts', 'bottom', 'shorts', '#2c3a59', '', 1, 1],
+  ['s-court', 'White Leather Sneakers', 'shoes', 'sneakers', '#eeece6', '', 2, 2],
+  ['s-loafer', 'Brown Loafers', 'shoes', 'loafers', '#6d4128', '', 2, 4],
+  ['s-boot', 'Black Leather Boots', 'shoes', 'boots', '#2a2828', '', 4, 3],
+].map(([id, name, category, kind, color, pattern, warmth, formality]) => ({ id, name, category, kind, color, pattern, warmth, formality, brand: '', sample: true }));
