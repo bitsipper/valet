@@ -68,6 +68,10 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 
 ## WORKING RULES
 
+One path:
+- `main` is the truth, for the code and for these files. Start every session from it: bring `agent/work` up to `main` first.
+- `agent/work` only holds work in progress, because `main` is what the phone loads. When a piece of work is finished and checked, merge it to `main` in the same session, notes included. End with both at the same commit, or say plainly what is unfinished and why.
+
 Start of every session, and after any compaction:
 - Read SPEC.md, PROGRESS.md and recent entries in DECISIONS.md.
 - Check PROGRESS.md against git log and the code. If they disagree, trust the code and fix PROGRESS.md.
