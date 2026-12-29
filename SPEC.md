@@ -29,12 +29,12 @@ After that, the suggestions come from something that understands the clothes and
 
 ## Standing permissions for this spec
 
-- None for releases. Merging to `main`, deploying the `valet` server function and changing its database each need the user's yes, every time, so they can test first.
+- None for releases. Merging to `main`, deploying the `valet` server function and changing its database each need the user's yes, every time.
 - Spend up to $5 in total on Gemini for testing, counted from `daily_usage`. The user's own use doesn't count.
 
 ## Out of scope
 
-Accessories, dresses, calendar links, trip changes beyond fixing F2, sharing, other users, selling or shopping features.
+Accessories, dresses, calendar links, trip changes beyond fixing F2, sharing, other users, selling or shopping features. Also a dev copy of the app: the user wants one when Valet becomes more than a pet project, not before.
 
 ## Must keep working
 

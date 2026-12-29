@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: No dev copy for now
+- The user asked for one, then dropped it as too much for a pet project. They want it when Valet becomes more than that. Nothing was ever created in Supabase or with a host.
+- It was built and tested, then undone. The code is in be9681a and can be brought back from there. What it taught: a dev copy needs its own web address, because two apps on `bitsipper.github.io` share browser storage and one could damage the other's closet, and its own tables, bucket, function and account.
+- Until then the user clears releases from pictures and test results, and the first try on a phone is the live app. So keep releases small, and ask for a backup before any release that changes how the phone stores things.
+
 ## 2026-12-29: The user clears every release
 - The user wants to test first: "it should only merge once I clear it so we test correctly". The standing permission to merge after a passing review is gone. The one for deploying the function and its database went with it, because those also change the live app without a merge.
 

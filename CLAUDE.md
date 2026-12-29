@@ -72,7 +72,7 @@ One path:
 - `main` is the truth, for the code and for these files. Start every session from it: bring `agent/work` up to `main` first, and look for work there that still waits for clearance.
 - All work happens on `agent/work`, because `main` is what the phone loads.
 - Never merge to `main` until the user clears that merge. Passing tests, a passing review or an earlier yes is not clearance. This includes notes.
-- When work is ready, say so and ask: what changed, how it was checked, pictures of changed screens, what could not be tested, and what the user should try. After their yes, merge in the same session, notes included, so both end at the same commit.
+- When work is ready, push it to `agent/work`, say so and ask. There is no test version for the phone, so show what the user needs to decide: what changed, how it was checked, pictures of changed screens, and what could not be tested. After their yes, merge in the same session, notes included, so both end at the same commit. Then say what to try on the phone.
 - If a session ends with something waiting for clearance, say so and put it at the top of "For the next session" in PROGRESS.md.
 
 Start of every session, and after any compaction:

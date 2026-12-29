@@ -46,7 +46,6 @@ Already fails:
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
 - Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
 - Nothing is waiting for clearance. Check with `git log origin/main..origin/agent/work`.
-- Open gap: the user can't try unmerged work on their phone, because only `main` is hosted. A preview needs an address of its own. Another path on `bitsipper.github.io` would share the real closet's storage and could damage it.
 
 ## In progress
 
