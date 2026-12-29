@@ -1,26 +1,28 @@
 // Gemini, reached through Valet's own server function so the key never touches the phone.
-// Everything here is optional: without an access code the app uses its on-phone tools.
+// Everything here is optional: without an account the app uses its on-phone tools.
 import { KINDS } from './art.js';
+import { account, token } from './account.js';
 const URL_ = 'https://tojmshajldcwlxrvjqeg.supabase.co/functions/v1/valet';
-const KEY = 'valet-code';
-let code = '';
-try { code = localStorage.getItem(KEY) || ''; } catch { /* private mode */ }
+const KEY = 'valet-code', OFF = 'valet-gemini-off';
+let code = '', off = false;
+try { code = localStorage.getItem(KEY) || ''; off = !!localStorage.getItem(OFF); } catch { /* private mode */ }
 
-export const connected = () => !!code;
-export function disconnect() { code = ''; try { localStorage.removeItem(KEY); } catch { /* fine */ } }
+// An account opens the server function. Phones that were set up before accounts have an access code, which works until they sign in.
+const allowed = () => !!code || !!account() && !account().expired;
+export const connected = () => !off && allowed();
+export const geminiOff = () => off && allowed();
+export function setGemini(on) { off = !on; try { off ? localStorage.setItem(OFF, '1') : localStorage.removeItem(OFF); } catch { /* lasts until closed */ } }
+export const savedCode = () => code;
+export function forgetCode() { code = ''; try { localStorage.removeItem(KEY); } catch { /* fine */ } }
 
-async function call(action, body = {}, withCode = code) {
-  let res;
-  try { res = await fetch(URL_, { method: 'POST', headers: { 'content-type': 'application/json', 'x-valet-code': withCode }, body: JSON.stringify({ action, ...body }) }); }
-  catch { throw Object.assign(new Error('Can’t reach Gemini. Check your connection.'), { code: 'offline' }); }
+async function call(action, body = {}) {
+  const ask = async pass => { try { return await fetch(URL_, { method: 'POST', headers: { 'content-type': 'application/json', ...(pass ? { authorization: `Bearer ${pass}` } : { 'x-valet-code': code }) }, body: JSON.stringify({ action, ...body }) }); } catch { throw Object.assign(new Error('Can’t reach the server. Check your connection.'), { code: 'offline' }); } };
+  let pass = await token(), res;
+  if (!pass && !code) throw Object.assign(new Error(account()?.expired || !account() ? 'Sign in first, under Closet, Settings.' : 'Can’t reach your account. Check your connection.'), { code: 'account' });
+  res = await ask(pass);
+  if (res.status === 401 && pass && (pass = await token(pass))) res = await ask(pass); // the token ran out on the way
   if (!res.ok) { const e = await res.json().catch(() => ({})); throw Object.assign(new Error(e.message || 'Something went wrong. Try again.'), { code: e.code || res.status }); }
   return res;
-}
-export async function connect(input) {
-  const typed = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const info = await (await call('ping', {}, typed)).json();
-  code = typed; try { localStorage.setItem(KEY, typed); } catch { /* lasts until closed */ }
-  return info;
 }
 
 const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });

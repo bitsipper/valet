@@ -2,9 +2,12 @@ import { icon } from './icons.js';
 import { draw, KINDS } from './art.js';
 import { SAMPLES } from './samples.js';
 import { paperFor, toLch, colorName } from './color.js';
+import { filterCloset, brandOptions, colorOptions } from './filter.js';
 import { outfits, reason, packTrip, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
 import { openStore } from './store.js';
-import { connected, connect, disconnect, tagPhoto, lookUp, styleMe, studioShot } from './brain.js';
+import { startSync } from './sync.js';
+import { account, signIn, createAccount, signOut, onAccount } from './account.js';
+import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, styleMe, studioShot } from './brain.js';
 import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio, warmUp } from './cutout.js';
 
 const $ = (q, root = document) => root.querySelector(q);
@@ -16,8 +19,8 @@ const today = () => dayKey(new Date());
 
 const S = {
   tab: 'today', loaded: false, own: new Map(), wears: new Map(), trips: new Map(), settings: {},
-  temp: 38, plan: 'work', layer: 'auto', queue: [], at: 0, outfit: null, around: null, picks: 0,
-  filter: 'all', sort: 'new', trip: null,
+  temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0,
+  filter: 'all', brands: [], colors: [], sort: 'new', trip: null, sync: { state: 'off', waiting: 0 },
 };
 let store, urls = new Map();
 
@@ -32,7 +35,8 @@ function items() {
   return itemCache = [...all.values()];
 }
 const byId = id => items().find(i => i.id === id) || SAMPLES.find(i => i.id === id) || null;
-const src = it => it.photo ? urls.get(it.photo) || '' : draw(it.kind, it.color, it.pattern);
+const NONE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>'); // while a photo comes down from the cloud
+const src = it => it.photo ? urls.get(it.photo) || NONE : draw(it.kind, it.color, it.pattern);
 const pic = (it, extra = '') => `<img src="${esc(src(it))}" alt="${esc(it.name)}" draggable="false" ${extra}>`;
 function wearStats() {
   const count = {}, last = {};
@@ -42,7 +46,7 @@ function wearStats() {
 const ctx = () => {
   const { last } = wearStats(), prior = {};
   for (const id in last) if (last[id] !== today()) prior[id] = last[id];
-  return { temp: S.temp, plan: S.plan, today: today(), lastWorn: prior, around: S.around, layer: S.layer === 'auto' ? undefined : S.layer === 'on' };
+  return { temp: S.temp, plan: S.plan, today: today(), lastWorn: prior, around: S.around, layer: S.layer === 'auto' ? undefined : S.layer === 'on', shoes: S.shoes === 'off' ? false : undefined };
 };
 const mat = list => { const p = paperFor(list.map(i => i.color)); return `--mat:light-dark(oklch(${p.l} ${p.c.toFixed(3)} ${p.h.toFixed(0)}),oklch(.4 ${(p.c * .75).toFixed(3)} ${p.h.toFixed(0)}))`; };
 const saveSettings = patch => { S.settings = { ...S.settings, ...patch }; itemCache = null; return write(() => store.set('settings', 'main', S.settings)); };
@@ -91,7 +95,7 @@ function refill(keep = false) {
 }
 function missing() {
   const have = new Set(items().filter(i => !i.laundry).map(i => i.category));
-  return ['top', 'bottom', 'shoes'].filter(c => !have.has(c));
+  return ['top', 'bottom'].filter(c => !have.has(c));
 }
 const slot = cat => S.outfit?.find(i => i.category === cat);
 const choices = cat => items().filter(i => i.category === cat && !i.laundry);
@@ -104,17 +108,18 @@ const wornNow = () => { const w = S.wears.get(today()); return !!w && !!S.outfit
 const LABEL = { layer: 'Layer', top: 'Top', bottom: 'Bottom', shoes: 'Shoes' };
 const clothLabel = (cat, it) => { const list = choices(cat); return `${LABEL[cat]}: ${it.name}, ${list.findIndex(x => x.id === it.id) + 1} of ${list.length}. Swipe or use the arrow keys to change.`; };
 // One outfit laid out as a single picture. The big one on Today can be swiped, the small ones are previews.
-const flat = (list, cls = '') => `<span class="flat ${cls} ${list.some(i => i.category === 'layer') ? '' : 'bare'}">${list.map(i => `<span class="cloth ${i.category}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}</span>`).join('')}</span>`;
+const shape = list => `${list.some(i => i.category === 'layer') ? '' : 'bare'} ${list.some(i => i.category === 'shoes') ? '' : 'barefoot'}`;
+const flat = (list, cls = '') => `<span class="flat ${cls} ${shape(list)}">${list.map(i => `<span class="cloth ${i.category}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}</span>`).join('')}</span>`;
 const more = () => S.queue.map((q, i) => [q, i]).filter(([q]) => !q.pieces.every(p => S.outfit.some(o => o.id === p.id))).slice(0, 3).map(([q, i]) => `<button type="button" class="look" data-look="${i}" style="${mat(q.pieces)}" aria-label="${esc(q.pieces.map(p => p.name).join(', '))}">${flat(q.pieces)}</button>`).join('');
 function drawToday() {
   const day = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  const lead = `<header class="lead"><h1>${day}</h1><button type="button" class="deg" data-do="weather" aria-label="${S.temp} degrees. Change the weather.">${S.temp}<span>°</span></button></header>`;
+  const lead = `<header class="lead"><h1>${day}</h1><button type="button" class="deg" data-do="weather" aria-label="${S.temp} degrees. Change the weather, layer and shoes.">${S.temp}<span>°</span></button></header>`;
   const need = missing();
   if (need.length || !S.outfit) {
-    view.innerHTML = `<section class="today none">${lead}<div class="empty"><div class="ghost">${[['shirt', '#f4f4f1'], ['trousers', '#cfc3a9'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>${need.length === 3 ? 'Your closet is empty' : 'Almost enough for an outfit'}</h2><p class="quiet">An outfit needs a top, a bottom and shoes. ${need.length && need.length < 3 ? `Still missing: ${need.map(n => ({ top: 'a top', bottom: 'a bottom', shoes: 'shoes' }[n])).join(' and ')}.` : ''}</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div></section>`;
+    view.innerHTML = `<section class="today none">${lead}<div class="empty"><div class="ghost">${[['shirt', '#f4f4f1'], ['trousers', '#cfc3a9'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>${need.length === 2 ? 'Your closet is empty' : 'Almost enough for an outfit'}</h2><p class="quiet">An outfit needs a top and a bottom. Shoes and layers are welcome, not required. ${need.length === 1 ? `Still missing: a ${need[0]}.` : ''}</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div></section>`;
     return;
   }
-  view.innerHTML = `<section class="today"><div class="flat hero ${slot('layer') ? '' : 'bare'}">${S.outfit.map(i => `<button type="button" class="cloth ${i.category}" data-swipe="${i.category}" data-item="${esc(i.id)}" aria-label="${esc(clothLabel(i.category, i))}">${pic(i).replace(/alt="[^"]*"/, 'alt=""')}</button>`).join('')}</div>${lead}
+  view.innerHTML = `<section class="today"><div class="flat hero ${shape(S.outfit)}">${S.outfit.map(i => `<button type="button" class="cloth ${i.category}" data-swipe="${i.category}" data-item="${esc(i.id)}" aria-label="${esc(clothLabel(i.category, i))}">${pic(i).replace(/alt="[^"]*"/, 'alt=""')}</button>`).join('')}</div>${lead}
   <div class="card glass">${seg('plan', PLANS, S.plan, 'Plan')}
   <div class="around" ${S.around ? '' : 'hidden'}><span>Built around ${esc(byId(S.around)?.name)}</span><button type="button" class="text" data-do="unpin" aria-label="Stop building around this piece">${icon('x', 16)}</button></div>
   <p class="why" aria-live="polite">${why()}</p>
@@ -193,18 +198,27 @@ async function wear() {
 }
 
 /* Closet */
+const picked = () => ({ category: S.filter, brands: S.brands, colors: S.colors });
+const pill = (list, label, on) => `<button type="button" class="pill" data-do="narrow" data-list="${list}" aria-pressed="${!!on.length}" aria-label="${label}${on.length ? ': ' + esc(on.map(o => o.name).join(', ')) : ', all'}"><span>${on.length === 1 ? esc(on[0].name) : on.length ? `${on.length} ${label}s` : label}</span>${icon('down', 12)}</button>`;
+const pieceCount = n => `${n} ${n === 1 ? 'Piece' : 'Pieces'}`;
+function narrowSheet(list) {
+  const brand = list === 'brands', options = brand ? brandOptions(items(), picked()) : colorOptions(items(), picked()).filter(o => o.count || S.colors.includes(o.id));
+  const bare = brand && !options.some(o => o.key);
+  openSheet(brand ? 'Brand' : 'Color', `${bare ? '<p class="quiet">None of your pieces has a brand yet. Add it under Edit Details, and it shows up here.</p>' : `<div class="chips">${options.map(o => { const id = brand ? o.key : o.id; return `<button type="button" data-narrow="${esc(id)}" data-list="${list}" aria-pressed="${S[list].includes(id)}">${brand ? '' : `<i class="dot" style="background:${esc(o.swatch)}"></i>`}<span>${esc(o.name)}</span><small>${o.count}</small></button>`; }).join('')}</div>`}
+  <button type="button" class="btn main wide" data-do="close">Show ${pieceCount(filterCloset(items(), picked()).length)}</button>`, { left: '<button type="button" class="text" data-do="narrow-none" data-list="' + list + '">Clear</button>', right: '<span></span>' });
+}
 function drawCloset() {
-  const { count, last } = wearStats(), all = items(), list = all.filter(i => S.filter === 'all' || i.category === S.filter);
+  const { count, last } = wearStats(), all = items(), narrowed = S.brands.length + S.colors.length, list = filterCloset(all, picked());
   const time = i => i.added || '';
   if (S.sort === 'new') list.sort((a, b) => time(b).localeCompare(time(a)));
   if (S.sort === 'least') list.sort((a, b) => (count[a.id] || 0) - (count[b.id] || 0) || (last[a.id] || '').localeCompare(last[b.id] || ''));
   if (S.sort === 'color') { const k = i => { const c = toLch(i.color); return c.c < 0.035 ? 1000 - c.l * 100 : c.h; }; list.sort((a, b) => k(a) - k(b)); }
   const own = all.some(i => !i.sample);
-  view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><span class="quiet">${all.length || ''}</span><button type="button" class="round" data-do="settings" aria-label="Settings">${icon('more')}</button></header>
-  ${samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
+  view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><span class="quiet">${narrowed ? `${list.length} of ${all.length}` : all.length || ''}</span>${narrowed ? '<button type="button" class="text small" data-do="clear-filters">Clear</button>' : ''}<button type="button" class="round" data-do="settings" aria-label="Settings">${icon('more')}</button></header>
+  ${!account() && own || account()?.expired ? `<div class="note"><p class="small">${account() ? 'You’re signed out, so new changes stay on this phone.' : 'Your closet is only on this phone. Sign in to keep it for good.'}</p><button type="button" class="text small" data-do="sign-in">Sign In</button></div>` : samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
   ${all.length ? `<div class="stick">${seg('filter', { all: 'All', ...{ top: 'Tops', layer: 'Layers', bottom: 'Bottoms', shoes: 'Shoes' } }, S.filter, 'Category')}</div>
-  <div class="row"><span class="quiet small">${S.filter === 'all' ? '' : `${list.length} ${list.length === 1 ? 'piece' : 'pieces'}`}</span><select class="pick" id="sort" aria-label="Sort">${Object.entries({ new: 'Recently Added', least: 'Least Worn', color: 'By Color' }).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-  <div class="grid">${list.map(i => `<button type="button" class="piece ${i.laundry ? 'wash' : ''}" data-item="${esc(i.id)}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}<span>${esc(i.name)}</span>${i.laundry ? '<small>In the wash</small>' : S.sort === 'least' ? `<small>${count[i.id] ? `Worn ${count[i.id]}×` : 'Never worn'}</small>` : ''}</button>`).join('')}</div>${list.length ? '' : '<p class="quiet">Nothing here yet.</p>'}` : `<div class="empty"><h2>Start with what you wore this week</h2><p class="quiet">Five or six pieces are enough for the first outfits. Lay each one flat and take a photo.</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div>`}</section>`;
+  <div class="row"><span class="narrow">${pill('brands', 'Brand', brandOptions(all, picked()).filter(o => S.brands.includes(o.key)))}${pill('colors', 'Color', colorOptions(all, picked()).filter(o => S.colors.includes(o.id)))}</span><select class="pick" id="sort" aria-label="Sort">${Object.entries({ new: 'Recently Added', least: 'Least Worn', color: 'By Color' }).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+  <div class="grid">${list.map(i => `<button type="button" class="piece ${i.laundry ? 'wash' : ''}" data-item="${esc(i.id)}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}<span>${esc(i.name)}</span>${i.laundry ? '<small>In the wash</small>' : S.sort === 'least' ? `<small>${count[i.id] ? `Worn ${count[i.id]}×` : 'Never worn'}</small>` : ''}</button>`).join('')}</div>${list.length ? '' : narrowed ? '<div class="empty"><h2>Nothing matches</h2><p class="quiet">No piece has that mix of brand and color here.</p><button type="button" class="btn" data-do="clear-filters">Clear Filters</button></div>' : '<p class="quiet">Nothing here yet.</p>'}` : `<div class="empty"><h2>Start with what you wore this week</h2><p class="quiet">Five or six pieces are enough for the first outfits. Lay each one flat and take a photo.</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div>`}</section>`;
 }
 
 /* Sheets */
@@ -230,7 +244,8 @@ function weatherSheet() {
   openSheet('Weather', `<div class="field"><span>Feels like <output id="t-out">${S.temp}</output>°F</span><input type="range" id="temp" min="0" max="105" value="${S.temp}" aria-label="Temperature"></div>
   <button type="button" class="btn wide" data-do="locate">Use My Location</button>
   <fieldset><legend>Layer</legend>${seg('layer', { auto: 'By Weather', on: 'Always', off: 'Never' }, S.layer, 'Layer')}</fieldset>
-  <p class="quiet small">Outfits add a layer below 66°.</p>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { refill(); render(); saveSettings({ temp: S.temp, layer: S.layer, tempDay: today() }); } });
+  <p class="quiet small">Outfits add a layer below 66°.</p>
+  <fieldset><legend>Shoes</legend>${seg('shoes', { on: 'Include', off: 'Leave Out' }, S.shoes, 'Shoes')}</fieldset>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { refill(); render(); saveSettings({ temp: S.temp, layer: S.layer, shoes: S.shoes, tempDay: today() }); } });
 }
 async function locate(quiet) {
   try {
@@ -272,7 +287,8 @@ function itemSheet(id) {
   <p class="quiet">${n ? `Worn ${n === 1 ? 'once' : n + ' times'}, last on ${longDate(last[id])}.` : 'Not worn yet.'}${it.brand ? ` ${esc(it.brand)}.` : ''}</p>
   <button type="button" class="btn main wide" data-do="around" data-id="${esc(id)}" ${it.laundry ? 'disabled' : ''}>Build an Outfit Around It</button>
   ${S.tab === 'today' && choices(it.category).length > 1 ? `<button type="button" class="btn wide" data-do="swap" data-cat="${it.category}">Swap for Another</button>` : ''}
-  <div class="list"><button type="button" role="switch" aria-checked="${!!it.laundry}" data-do="laundry" data-id="${esc(id)}"><span>In the Wash</span><i class="switch"></i></button><button type="button" data-do="edit" data-id="${esc(id)}"><span>Edit Details</span>${icon('right', 16)}</button>${it.original && connected() ? `<button type="button" data-do="restudio" data-id="${esc(id)}"><span>New Studio Shot</span>${icon('right', 16)}</button>` : ''}</div>
+  ${S.tab === 'today' && it.category === 'shoes' ? '<button type="button" class="btn wide" data-do="no-shoes">Leave Shoes Out</button>' : ''}
+  <div class="list"><button type="button" role="switch" aria-checked="${!!it.laundry}" data-do="laundry" data-id="${esc(id)}"><span>In the Wash</span><i class="switch"></i></button><button type="button" data-do="edit" data-id="${esc(id)}"><span>Edit Details</span>${icon('right', 16)}</button>${!it.photo && !it.sample && connected() ? `<button type="button" data-do="find" data-id="${esc(id)}"><span>Find a Store Photo</span>${icon('right', 16)}</button>` : ''}${it.original && connected() ? `<button type="button" data-do="restudio" data-id="${esc(id)}"><span>New Studio Shot</span>${icon('right', 16)}</button>` : ''}</div>
   <button type="button" class="btn red wide" data-do="delete" data-id="${esc(id)}">Remove From Closet</button>`);
 }
 async function removeItem(id) {
@@ -290,38 +306,112 @@ async function removeItem(id) {
 let D = null; // the piece being added or edited
 function addSheet() {
   warmUp();
-  openSheet('Add Clothes', `<div class="big"><button type="button" data-do="photos">${icon('camera', 28)}<span><b>Take or Choose Photos</b><span>Pick several at once to go faster</span></span></button><button type="button" data-do="manual">${icon('tag', 28)}<span><b>Enter Brand or Style Number</b><span>${connected() ? 'Gemini looks it up, no photo needed' : 'Drawn for you, no photo needed'}</span></span></button></div>
+  openSheet('Add Clothes', `<div class="big"><button type="button" data-do="photos">${icon('camera', 28)}<span><b>Take or Choose Photos</b><span>Pick several at once to go faster</span></span></button>${connected() ? `<button type="button" data-do="find">${icon('tag', 28)}<span><b>Find It in a Store</b><span>Paste a link or type a style number</span></span></button>` : ''}<button type="button" data-do="manual">${icon('brush', 28)}<span><b>Enter Details Yourself</b><span>Drawn for you, no photo needed</span></span></button></div>
   <p class="quiet small">${connected() ? 'Hangers, folds and busy backgrounds are fine. Just get the whole piece in the frame, with nothing covering it.' : 'For the best cutout, lay one piece flat on a plain surface that contrasts with it, near a window, and shoot from straight above.'}</p>
-  ${connected() ? '' : '<div class="list"><button type="button" data-do="settings"><span>Turn On Studio Shots</span>' + icon('right', 16) + '</button></div>'}`);
+  ${connected() ? '' : `<div class="list"><button type="button" data-do="${geminiOff() ? 'settings' : 'sign-in'}"><span>${geminiOff() ? 'Turn On Gemini' : 'Sign In for Store and Studio Photos'}</span>${icon('right', 16)}</button></div>`}`);
 }
 const blank = extra => ({ shot: null, shooting: false, fix: '', name: '', brand: '', category: 'top', kind: 'shirt', color: '#8a8f98', pattern: '', warmth: 2, formality: 3, edge: 0, light: true, turns: 0, mode: 'clean', brush: null, strokes: [], touched: new Set(), ...extra });
-function startPhotos(files) { D = blank({ files: [...files], n: 0 }); loadPhoto(); }
+function startPhotos(files) {
+  const d = usePhoto; usePhoto = null;
+  if (d && d === D) { Object.assign(D, { files: [files[0]], n: 0, note: '', turns: 0, touched: new Set([...D.touched, ...(D.id ? KNOWN : [])]) }); return loadPhoto(); } // a photo for the piece on screen
+  D = blank({ files: [...files], n: 0 }); loadPhoto();
+}
+const KNOWN = ['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color'];
+let usePhoto = null;
+
+/* Finding a piece in a store: by link or by style number */
+let F = null; // the search on screen, and the piece it is for, if that piece exists already
+function findSheet(text = '', piece = null) {
+  F = { piece, on: new Set() };
+  openSheet('Find in a Store', `<div class="field"><label for="find">Link, or brand and style number</label><input class="in" id="find" value="${esc(text)}" placeholder="Paste a link, or type Uniqlo 455957" maxlength="2000" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search"></div>
+  <p id="find-note" role="status" hidden></p>
+  <p class="quiet small">A product page brings its own photo and details. A page with many products lists them all, so you can ${piece ? 'pick the right one' : 'tick the ones you own'}.</p>
+  <button type="button" class="btn main wide" data-do="find-go">Find It</button>`, { left: piece && !piece.id ? '<button type="button" class="text" data-do="find-back">Back</button>' : '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { F = null; D = null; } });
+}
+async function findGo() {
+  const f = F, q = $('#find').value.trim(), btn = $('[data-do=find-go]'), note = $('#find-note'); if (!q) return $('#find').focus();
+  const link = isLink(q);
+  btn.disabled = true; btn.textContent = link ? 'Reading the page…' : 'Searching stores…'; note.hidden = true;
+  try {
+    let list;
+    if (link) {
+      const page = await readPage(link); list = page.products;
+      if (F === f && page.kind === 'list') return pickSheet(list, f.piece);
+      if (F === f && !list[0].images.length && list[0].name) { btn.textContent = 'Checking other stores…'; const t = await lookUp(`${list[0].brand} ${list[0].name}`.trim()).catch(() => null); if (t?.images?.length) list[0].images = t.images; } // this store hides its photos
+    }
+    else {
+      const t = await lookUp(q);
+      if (!t?.name || !t.category) throw Object.assign(new Error('Couldn’t identify that one. Check the number, or paste a link to it.'), { code: 'none' });
+      list = [{ name: t.name, brand: t.brand, images: t.images, details: t }];
+    }
+    if (F !== f) return;
+    if (f.piece && !list[0].images.length) throw Object.assign(new Error('Found it, but not a photo of it. Paste a link to its page instead.'), { code: 'none' });
+    addProducts(list.slice(0, 1), f.piece);
+  } catch (e) {
+    if (F !== f) return;
+    btn.disabled = false; btn.textContent = 'Find It'; note.hidden = false;
+    note.textContent = e?.code ? e.message : 'That didn’t work. Try again in a moment.';
+  }
+}
+function pickSheet(list, piece) {
+  F = { list, piece, on: new Set() };
+  openSheet(piece ? 'Which One?' : 'Your Pieces', `<div class="picks">${list.map((p, i) => `<button type="button" data-pick-product="${i}" ${piece ? '' : 'aria-pressed="false"'}><span class="tile">${p.images[0] ? `<img src="${esc(p.images[0])}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="tick">${icon('check', 14)}</span></span><span class="small">${esc(p.name)}</span></button>`).join('')}</div>
+  ${piece ? '' : '<button type="button" class="btn main wide" data-do="add-picks" disabled>Tick What You Own</button>'}`, { left: '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { F = null; D = null; } });
+}
+// A product goes through the same steps as a photo. Its picture is the store's own, so nothing is redrawn unless asked.
+function addProducts(list, piece) {
+  F = null;
+  if (piece) { D = { ...piece, files: list, n: 0, note: '', light: false, turns: 0, shot: null, mode: 'clean', touched: new Set([...piece.touched, ...(piece.id ? KNOWN : [])]) }; return loadPhoto(); }
+  D = blank({ files: list, n: 0, light: false });
+  if (list[0].images.length) return loadPhoto();
+  D.files = null; D.note = 'No store photo turned up, so this is a drawing for now.'; fillIn(facts(list[0])); formSheet();
+}
+// What the store says about a product wins. The color comes from the picture, because stores name colors freely.
+const facts = (p, t) => ({ ...t, ...(p.details?.category ? p.details : {}), name: p.details?.name || p.name || t?.name, brand: p.details?.brand || p.brand || t?.brand, color: t?.color || p.details?.color, pattern: t?.pattern || p.details?.pattern || '' });
+const photoOf = item => { if (!item.images) return Promise.resolve(item); const i = item.pick || 0; item.got ||= {}; return item.got[i] ||= productPhoto(item.images[i]); };
+async function read(item, turns) {
+  const c = await readPhoto(await photoOf(item), turns);
+  if (item.images) { const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.globalCompositeOperation = 'source-over'; } // some store pictures are see-through
+  return c;
+}
 
 // Gemini takes a while, so the next photo starts while you check this one.
 const jobs = new WeakMap();
-function begin(file) {
-  if (!connected() || !file || jobs.has(file)) return jobs.get(file);
-  const job = { jpeg: readPhoto(file).then(c => smallJpeg(c, 1100)) };
+function begin(item) {
+  if (!connected() || !item || jobs.has(item)) return jobs.get(item);
+  const job = { jpeg: read(item).then(c => smallJpeg(c, 1100)) };
   job.tag = job.jpeg.then(tagPhoto);
-  job.shot = Promise.allSettled([job.tag]).then(async ([t]) => trimStudio(await studioShot(await job.jpeg, { category: t.value?.category, name: t.value?.name })));
-  job.tag.catch(() => {}); job.shot.catch(() => {});
-  jobs.set(file, job);
+  if (!item.images) job.shot = Promise.allSettled([job.tag]).then(async ([t]) => trimStudio(await studioShot(await job.jpeg, { category: t.value?.category, name: t.value?.name })));
+  job.tag.catch(() => {}); job.shot?.catch(() => {});
+  jobs.set(item, job);
   return job;
 }
 async function loadPhoto() {
-  const d = D, file = d.files[d.n], live = () => D === d && d.files[d.n] === file;
-  d.busy = true; d.cut = null; formSheet();
-  try { d.source = await readPhoto(file, d.turns); } catch { if (live()) { closeSheet(); toast('That photo couldn’t be opened. Try a JPEG or PNG.'); } return; }
-  const job = d.turns ? jobs.get(file) : begin(file);
-  if (job && !d.shot) watchShot(d, live, job.shot);
+  const d = D, item = d.files[d.n], pick = item.pick, live = () => D === d && d.files[d.n] === item && item.pick === pick;
+  d.busy = true; d.cut = null; formSheet(d.source);
+  let source;
+  try { source = await read(item, d.turns); } catch (e) { if (live()) badPhoto(d, item, e); return; }
+  if (!live()) return;
+  d.source = source;
+  const job = d.turns ? jobs.get(item) : begin(item);
+  if (job?.shot && !d.shot) watchShot(d, live, job.shot);
   const found = await findGarment(d.source, p => { const m = $('.meter i'); if (m && live()) { m.style.width = p * 100 + '%'; $('.work p').textContent = 'Getting the cutout tool ready. This happens once.'; } });
   if (!live()) return;
   Object.assign(d, found, { busy: false }); d.brush = null; d.strokes = [];
   recut(); formSheet(true);
+  if (item.images) fillIn(facts(item));
   if (!job) return;
   d.tagging = true; status();
-  try { const t = await job.tag; if (live()) fillIn(t); } catch (e) { console.warn('tagging', e?.code || e); }
+  try { const t = await job.tag; if (live()) fillIn(item.images ? facts(item, t) : t); } catch (e) { console.warn('tagging', e?.code || e); }
   if (live()) { d.tagging = false; status(); begin(d.files[d.n + 1]); }
+}
+// One bad picture never costs the ones after it.
+function badPhoto(d, item, e) {
+  if (item.images?.length > 1) { item.images.splice(item.pick || 0, 1); item.pick = 0; item.got = null; jobs.delete(item); return loadPhoto(); }
+  const text = item.images ? (e?.code === 'offline' ? e.message : 'The store didn’t let Valet load that photo.') : 'That photo couldn’t be opened. Try a JPEG or PNG.';
+  if (d.n < d.files.length - 1) { nextPhoto(); return toast(item.images ? `Skipped ${item.name}. ${text}` : text); }
+  if (item.images && d.files.length === 1 && !d.id) { Object.assign(d, { files: null, busy: false, source: null, note: `${text} This is a drawing for now.` }); fillIn(facts(item)); return formSheet(); }
+  closeSheet(); toast(text);
 }
 function watchShot(d, live, promise) {
   d.shooting = true; d.shotError = ''; d.mode = 'studio';
@@ -367,14 +457,17 @@ function paintPreview() {
 function formSheet(keepScroll) {
   const top = keepScroll ? $('.body', sheet)?.scrollTop : 0, many = D.files?.length > 1, focus = document.activeElement?.id;
   const title = D.id ? 'Edit Details' : many ? `${D.n + 1} of ${D.files.length}` : 'New Piece';
+  const item = D.files?.[D.n], shots = item?.images?.length > 1 ? item.images : null;
   openSheet(title, `<div class="mat" id="preview"></div>
+  ${shots ? `<div class="shots" role="group" aria-label="Store photos">${shots.map((u, i) => `<button type="button" data-shot="${i}" aria-pressed="${i === (item.pick || 0)}" aria-label="Photo ${i + 1} of ${shots.length}"><img src="${esc(u)}" alt="" referrerpolicy="no-referrer"></button>`).join('')}</div>` : ''}
   ${D.source && !D.busy ? `${seg('mode', { ...(D.shot || D.shooting ? { studio: 'Studio' } : {}), clean: 'Cutout', original: 'Original' }, D.mode === 'touch' ? 'clean' : D.mode, 'Photo')}
     ${D.mode === 'studio' && !D.shooting ? `<p class="small quiet" style="margin:-6px 0">Redrawn by Gemini. Compare the color, logos and details with the original.</p><div class="field"><label for="fix">Anything to fix?</label><input class="in" id="fix" value="${esc(D.fix)}" placeholder="Collar should be darker" maxlength="200" autocomplete="off"></div><button type="button" class="btn wide" data-do="reshoot">${icon('rotate', 18)}Make Another</button>` : ''}
     ${connected() && !D.shot && !D.shooting && D.mode === 'clean' ? `<button type="button" class="btn wide" data-do="reshoot">${icon('wand', 18)}Make Studio Shot</button>` : ''}
     ${D.mode === 'clean' ? `<div class="field"><div class="row small quiet"><span>Keep More</span><span>Trim More</span></div><input type="range" id="edge" min="-100" max="100" value="${D.edge * 100}" aria-label="Cutout edge"></div>
     <div class="tools calm"><button type="button" class="btn" data-do="rotate">${icon('rotate', 18)}Rotate</button><button type="button" class="btn" data-do="light" aria-pressed="${D.light}">${D.light ? icon('check', 18) + 'Brightened' : 'Brighten'}</button><button type="button" class="btn" data-do="touch">${icon('eraser', 18)}Touch Up</button></div>` : ''}
     ${D.mode === 'touch' ? `<div class="tools"><button type="button" class="btn" data-do="touch-done">${icon('check', 18)}Done</button><button type="button" class="btn" data-do="erase" aria-pressed="${D.tool !== 1}">Erase</button><button type="button" class="btn" data-do="restore" aria-pressed="${D.tool === 1}">Restore</button><button type="button" class="btn" data-do="undo-brush" ${D.strokes.length ? '' : 'disabled'} aria-label="Undo">${icon('undo', 18)}</button></div>` : ''}` : ''}
-  ${!D.files && !D.id ? `<div class="field"><span>Brand and style number</span><input class="in" id="query" value="${esc(D.query)}" placeholder="Uniqlo 455957 or Levi’s 511" autocomplete="off" enterkeyhint="search"></div>${connected() ? '<button type="button" class="btn wide" data-do="lookup">Look It Up</button>' : ''}` : ''}
+  ${D.note ? `<p class="small quiet">${esc(D.note)}</p>` : ''}
+  ${!D.source && !D.busy && !D.photo ? `<div class="tools calm"><button type="button" class="btn" data-do="use-photo">${icon('camera', 18)}Use a Photo</button>${connected() ? `<button type="button" class="btn" data-do="find">${icon('tag', 18)}Find in a Store</button>` : ''}</div>` : ''}
   <p class="small quiet" id="tag-status" role="status" style="margin:-8px 0"></p>
   <label class="field"><span>Name</span><input class="in" id="f-name" value="${esc(D.name)}" placeholder="Navy Linen Shirt" maxlength="60" autocomplete="off"></label>
   <fieldset><legend>Category</legend>${seg('category', { top: 'Top', layer: 'Layer', bottom: 'Bottom', shoes: 'Shoes' }, D.category, 'Category')}</fieldset>
@@ -384,7 +477,7 @@ function formSheet(keepScroll) {
   <fieldset><legend>Dressiness</legend>${seg('formality', { 1: 'Lazy', 2: 'Casual', 3: 'Smart', 4: 'Dressy', 5: 'Formal' }, D.formality, 'Dressiness')}</fieldset>
   <div class="row"><label for="f-color" style="font-weight:600;font-size:.875rem">Main color</label><input type="color" id="f-color" value="${D.color}"></div>
   <label class="field"><span>Brand (optional)</span><input class="in" id="f-brand" value="${esc(D.brand)}" maxlength="40" autocomplete="off"></label>
-  ${many && D.n < D.files.length - 1 ? '<button type="button" class="btn wide" data-do="skip">Skip This Photo</button>' : ''}`,
+  ${many && D.n < D.files.length - 1 ? '<button type="button" class="btn wide" data-do="skip">Skip This One</button>' : ''}`,
   { left: '<button type="button" class="text" data-do="close">Cancel</button>', right: `<button type="button" class="btn main" data-do="save" ${D.busy ? 'disabled' : ''}>${many && D.n < D.files.length - 1 ? 'Save, Next' : 'Save'}</button>`, closed: () => { D = null; } });
   paintPreview(); status();
   if (top) $('.body', sheet).scrollTop = top;
@@ -412,7 +505,7 @@ function paintTouch() {
 }
 async function saveItem() {
   const d = D, btn = $('[data-do=save]', sheet);
-  const use = d.mode === 'studio' || d.mode === 'original' && d.shot ? d.shot : d.cut;
+  const use = d.mode === 'studio' || d.mode === 'original' && d.shot ? d.shot : d.cut || d.files?.[d.n]?.images && d.source;
   if (d.source && d.mode === 'studio' && !d.shot) return toast('The studio shot is still on its way. Wait a moment, or pick Cutout to save now.');
   if (d.source && !use) return toast('The cutout is empty. Drag the slider toward Keep More first.');
   const old = [d.photo, d.original];
@@ -433,17 +526,7 @@ async function saveItem() {
   if (d.files && d.n < d.files.length - 1) return nextPhoto();
   closeSheet(); toast(d.id ? 'Saved' : `Added ${it.name}`);
 }
-function nextPhoto() { D = blank({ files: D.files, n: D.n + 1 }); loadPhoto(); }
-async function doLookup() {
-  const d = D, q = $('#query').value.trim(); if (!q) return $('#query').focus();
-  const btn = $('[data-do=lookup]'); btn.disabled = true; btn.textContent = 'Searching the web…';
-  let t; try { t = await lookUp(q); } catch (e) { console.warn(e); }
-  if (D !== d) return;
-  d.query = q;
-  if (t?.name && t.category) { fillIn(t); toast('Check the details, then save'); }
-  else { btn.disabled = false; btn.textContent = 'Look It Up'; toast('Couldn’t identify that one. Fill in the details below.'); }
-}
-
+function nextPhoto() { D = blank({ files: D.files, n: D.n + 1, light: !D.files[D.n + 1].images }); loadPhoto(); }
 /* Trips */
 const pieces = ids => (ids || []).map(byId).filter(Boolean);
 const span = t => { const a = fromKey(t.start), b = new Date(a); b.setDate(b.getDate() + t.days - 1); return t.days === 1 ? longDate(t.start) : `${longDate(t.start)} to ${longDate(dayKey(b))}`; };
@@ -468,11 +551,11 @@ function drawTrip(id, t) {
   <button type="button" class="btn red wide" data-do="delete-trip">Delete Trip</button></section>`;
 }
 let T = null;
-const steps = { days: [1, 21], work: [0, 21], evenings: [0, 21], shoes: [1, 3] };
+const steps = { days: [1, 21], work: [0, 21], evenings: [0, 21], shoes: [0, 3] };
 function tripSheet() {
-  if (missing().length) return toast('Add at least one top, bottom and pair of shoes first.');
+  if (missing().length) return toast('Add at least one top and one bottom first.');
   const d = new Date(); d.setDate(d.getDate() + 7);
-  T = { place: '', start: dayKey(d), days: 4, work: 2, evenings: 1, shoes: 2, temp: 55 };
+  T = { place: '', start: dayKey(d), days: 4, work: 2, evenings: 1, shoes: S.shoes === 'off' || !choices('shoes').length ? 0 : 2, temp: 55 };
   const step = (k, label) => `<div><span>${label}</span><span class="step"><button type="button" class="round" data-step="${k}" data-by="-1" aria-label="Fewer: ${label}">${icon('minus', 16)}</button><output id="s-${k}">${T[k]}</output><button type="button" class="round" data-step="${k}" data-by="1" aria-label="More: ${label}">${icon('plus', 16)}</button></span></div>`;
   openSheet('New Trip', `<label class="field"><span>Where</span><input class="in" id="t-place" placeholder="Seattle" maxlength="40" autocomplete="off"></label>
   <label class="field"><span>Leaving</span><input class="in" type="date" id="t-start" value="${T.start}"></label>
@@ -490,19 +573,55 @@ const go2trip = () => { S.tab = 'trips'; document.body.dataset.tab = 'trips'; dr
 function saveTrip(patch) { const t = { ...S.trips.get(S.trip), ...patch }; S.trips.set(S.trip, t); write(() => store.set('trips', S.trip, t)); return t; }
 
 /* Settings and backup */
+const ago = at => { const m = Math.round((Date.now() - new Date(at)) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : longDate(dayKey(new Date(at))); };
+const syncLine = () => {
+  const { state, waiting: n, at, message } = S.sync, changes = `${n} ${n === 1 ? 'change' : 'changes'}`;
+  if (account()?.expired) return 'Signed out. New changes stay on this phone until you sign in.';
+  return { saving: n ? `Saving ${changes}…` : 'Checking your account…', offline: n ? `Offline. ${changes} will be saved later.` : 'Offline. Everything so far is saved.', error: message || 'Couldn’t reach your account. Trying again soon.' }[state] || message || (at ? `Everything is saved, ${ago(at)}.` : 'Your closet is saved to this account.');
+};
 function settingsSheet() {
-  openSheet('Settings', `<div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button></div>
-  ${connected() ? `<div class="list"><div><span>Gemini is on</span><button type="button" class="text red" data-do="disconnect">Turn Off</button></div></div><p class="quiet small">New photos go to Google Gemini for the studio shot and details. Each shot costs about 3 cents on your key.</p>` : `<div class="field"><label for="code">Access code for Gemini</label><input class="in" id="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="24"></div><button type="button" class="btn main wide" data-do="connect">Connect</button><p class="quiet small">Turns on studio shots, automatic details and Style Me. Your photos are then sent to Google Gemini.</p>`}
-  <p class="quiet small">${{ device: 'Your clothes and photos are saved on this phone only. Save a backup now and then.', memory: 'This browser isn’t letting Valet save, so changes will be lost when you close it.' }[store?.kind] || 'Opening your closet…'}</p>
-  ${store?.kind === 'device' ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : ''}`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
+  const a = account(), stored = store?.kind === 'device';
+  openSheet('Settings', `${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
+    : `<div class="offer"><h2>Keep your closet for good</h2><p class="quiet small">Right now it’s only on this phone. With an account, every piece, photo, outfit and trip is saved, and comes back on any phone you sign in to.</p><button type="button" class="btn main wide" data-do="sign-in">${savedCode() ? 'Create Account' : 'Sign In'}</button></div>`}
+  <div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${a || savedCode() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}</div>
+  <p class="quiet small">${a || savedCode() ? 'Gemini finds store photos, makes studio shots and styles outfits. Your photos go to Google when it’s on. Each studio shot costs about 3 cents on your key.' : 'An account also turns on store photos, studio shots, automatic details and Style Me.'}</p>
+  ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
+}
+// mode: in, new (first account), reset (forgot password). The last two need the access code, which this phone may already have.
+function signSheet(mode = account() || !savedCode() ? 'in' : 'new', email = account()?.email || $('#s-email')?.value || '') {
+  const code = mode !== 'in' && !savedCode(), t = { in: ['Sign In', 'Sign In'], new: ['New Account', 'Create Account'], reset: ['New Password', 'Save New Password'] }[mode];
+  openSheet(t[0], `<form id="sign" data-mode="${mode}" novalidate>
+  <p id="sign-note" role="alert" hidden></p>
+  ${mode === 'new' ? '<p class="quiet">Your closet on this phone moves into the account. After this, you only ever need your email and password.</p>' : ''}
+  <div class="field"><label for="s-email">Email</label><input class="in" id="s-email" type="email" name="email" value="${esc(email)}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"></div>
+  <div class="field"><label for="s-pass">${mode === 'in' ? 'Password' : 'New password, 10 characters or more'}</label><input class="in" id="s-pass" type="password" name="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" maxlength="72"></div>
+  ${code ? '<div class="field"><label for="s-code">Access code</label><input class="in" id="s-code" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="24"></div><p class="quiet small">Only needed for this step. It proves the closet is yours.</p>' : ''}
+  <div class="links">${mode === 'in' ? '<button type="button" class="text" data-sign="new">Create Account</button><button type="button" class="text" data-sign="reset">Forgot Password?</button>' : '<button type="button" class="text" data-sign="in">I Have an Account</button>'}</div>
+  <button type="submit" class="btn main wide" data-do="sign-go">${t[1]}</button></form>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>' });
+}
+async function signGo(form) {
+  const { mode } = form.dataset, email = $('#s-email').value.trim(), pass = $('#s-pass').value, code = $('#s-code')?.value.trim() || savedCode(), btn = $('[data-do=sign-go]'), label = btn.textContent, note = $('#sign-note');
+  const say = (text, box) => { note.textContent = text; note.hidden = false; note.scrollIntoView({ block: 'nearest' }); box?.focus({ preventScroll: true }); };
+  if (!/^\S+@\S+\.\S+$/.test(email)) return say('Enter your email address.', $('#s-email'));
+  if (mode === 'in' ? !pass : pass.length < 10) return say(mode === 'in' ? 'Enter your password.' : 'Use at least 10 characters.', $('#s-pass'));
+  if (mode !== 'in' && !code) return say('Enter the access code.', $('#s-code'));
+  btn.disabled = true; btn.textContent = mode === 'in' ? 'Signing In…' : 'Saving…'; note.hidden = true;
+  try {
+    await (mode === 'in' ? signIn(email, pass) : createAccount(email, pass, code));
+    forgetCode();
+    if (form.isConnected) closeSheet();
+    toast('Signed in. Your closet is being saved to your account.');
+  } catch (e) { if (form.isConnected) { btn.disabled = false; btn.textContent = label; say(e?.code ? e.message : 'That didn’t work. Try again in a moment.'); } }
 }
 const b64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
 async function exportAll() {
   toast('Preparing your backup…');
   const out = { app: 'valet', version: 1, items: [...S.own], wears: [...S.wears], trips: [...S.trips], settings: S.settings, photos: {} };
-  for (const [, i] of S.own) for (const p of [i.photo, i.original]) if (p) { const b = await store.photoBlob(p); if (b) out.photos[p] = await b64(b); }
+  let gone = 0;
+  for (const [, i] of S.own) for (const p of [i.photo, i.original]) if (p) { const b = await store.photoBlob(p); if (b) out.photos[p] = await b64(b); else gone++; }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })), download: `valet-backup-${today()}.json` });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  if (gone) toast(`Backup saved without ${gone} ${gone === 1 ? 'photo' : 'photos'} that couldn’t be loaded.`);
 }
 async function importAll(file) {
   try {
@@ -520,19 +639,17 @@ async function importAll(file) {
 const DO = {
   close: closeSheet, weather: weatherSheet, locate: () => locate(), ask: () => askSheet(), 'ask-go': askGo, shuffle, wear,
   unpin() { S.around = null; refill(); render(); },
-  add: addSheet, photos: () => $('#files').click(), manual() { D = blank(); formSheet(); }, save: saveItem, skip: nextPhoto, lookup: doLookup,
+  add: addSheet, photos() { usePhoto = null; $('#files').click(); }, manual() { D = blank(); formSheet(); }, save: saveItem, skip: nextPhoto,
+  find(b) { const piece = b.dataset.id ? blank(byId(b.dataset.id)) : $('#f-name') ? D : null; findSheet(piece ? [piece.brand, piece.name].filter(Boolean).join(' ') : '', piece); }, 'find-go': findGo, 'find-back'() { D = F.piece; F = null; formSheet(); },
+  'add-picks'() { addProducts([...F.on].sort((a, b) => a - b).map(i => F.list[i])); }, 'use-photo'() { usePhoto = D; $('#files').click(); },
   reshoot, touch() { D.mode = 'touch'; formSheet(true); }, 'touch-done'() { D.mode = 'clean'; formSheet(true); },
   rotate() { D.turns = (D.turns + 1) % 4; loadPhoto(); }, light() { D.light = !D.light; recut(); formSheet(true); },
   erase() { D.tool = -1; formSheet(true); }, restore() { D.tool = 1; formSheet(true); }, 'undo-brush'() { D.brush = D.strokes.pop() || null; recut(); formSheet(true); },
   settings: settingsSheet, export: exportAll, import: () => $('#backup-file').click(),
   async samples(b) { const on = !samplesOn(); b.setAttribute('aria-checked', on); await swapSamples(on); },
-  async connect() {
-    const box = $('#code'), b = $('[data-do=connect]'); if (!box.value.trim()) return box.focus();
-    b.disabled = true; b.textContent = 'Checking…';
-    try { const r = await connect(box.value); settingsSheet(); render(); toast(r.key ? 'Gemini is on' : 'Code accepted. Now add the Gemini key in Supabase.'); }
-    catch (e) { b.disabled = false; b.textContent = 'Connect'; toast(e.message); }
-  },
-  disconnect() { disconnect(); settingsSheet(); render(); },
+  'sign-in': () => signSheet(),
+  async 'sign-out'() { await signOut(); settingsSheet(); toast('Signed out. Your clothes are still on this phone.'); },
+  gemini(b) { setGemini(!connected()); b.setAttribute('aria-checked', connected()); render(); },
   async restudio(b) { // give a saved piece a new studio shot from its original photo
     const it = byId(b.dataset.id), blob = await store.photoBlob(it.original); if (!blob) return toast('The original photo isn’t on this phone.');
     D = blank({ ...it, files: [blob], n: 0, touched: new Set(['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color']) }); loadPhoto();
@@ -542,22 +659,31 @@ const DO = {
   async laundry(b) { const { id, ...it } = byId(b.dataset.id); it.laundry = !it.laundry; b.setAttribute('aria-checked', it.laundry); $('[data-do=around]', sheet).disabled = it.laundry; S.own.set(id, it); itemCache = null; if (!wornNow() && S.outfit?.some(o => o.id === id)) refill(); render(); write(() => store.set('items', id, it)); },
   edit(b) { D = blank({ ...byId(b.dataset.id) }); formSheet(); },
   swap(b) { closeSheet(); change(b.dataset.cat, 1); },
+  'no-shoes'() { closeSheet(); setShoes('off'); toast('Outfits leave shoes out now', 'Undo', () => setShoes('on')); },
   delete: b => removeItem(b.dataset.id),
+  narrow: b => narrowSheet(b.dataset.list),
+  'narrow-none'(b) { S[b.dataset.list] = []; closeSheet(); drawCloset(); },
+  'clear-filters'() { S.brands = []; S.colors = []; drawCloset(); },
   'new-trip': tripSheet, pack, back() { S.trip = null; render(); scrollTo(0, 0); },
   repack() { const t = S.trips.get(S.trip), seed = (t.seed || 0) + 1, plan = packTrip(items(), t, seed); if (!plan) return toast('Not enough clean clothes for this trip.'); const same = plan.ids.join() === t.ids.join(); saveTrip({ ...plan, seed }); render(); if (same) toast('This is already the smallest bag that works.'); },
   'delete-trip'() { const id = S.trip, t = S.trips.get(id); S.trips.delete(id); S.trip = null; render(); write(() => store.remove('trips', id)); toast(`Deleted ${t.place}`, 'Undo', () => { S.trips.set(id, t); render(); write(() => store.set('trips', id, t)); }); },
 };
+function setShoes(v) { S.shoes = v; if (byId(S.around)?.category === 'shoes') S.around = null; refill(); render(); saveSettings({ shoes: v }); }
 async function swapSamples(on) { const p = saveSettings({ samples: on }); S.around = null; refill(); render(); await p; }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (d.do) return DO[d.do]?.(b);
+  if (d.sign) return signSheet(d.sign);
   if (b.id === 'add') return addSheet();
   if (d.tabTo) return go(d.tabTo);
   if (d.item) return itemSheet(d.item);
   if (d.trip) { S.trip = d.trip; render(); return scrollTo(0, 0); }
   if (d.look) { S.at = +d.look; return show(S.queue[S.at].pieces); }
+  if ('narrow' in d) { const on = S[d.list], id = d.narrow; S[d.list] = on.includes(id) ? on.filter(x => x !== id) : [...on, id]; b.setAttribute('aria-pressed', S[d.list].includes(id)); $('[data-do=close]', sheet).textContent = `Show ${pieceCount(filterCloset(items(), picked()).length)}`; return drawCloset(); }
+  if (d.shot) { const p = D.files[D.n]; p.pick = +d.shot; D.shot = null; D.shooting = false; D.mode = 'clean'; return loadPhoto(); }
+  if (d.pickProduct) { if (F.piece) return addProducts([F.list[d.pickProduct]], F.piece); const on = F.on.has(+d.pickProduct); F.on[on ? 'delete' : 'add'](+d.pickProduct); b.setAttribute('aria-pressed', !on); const go = $('[data-do=add-picks]'); go.disabled = !F.on.size; go.textContent = F.on.size ? `Add ${pieceCount(F.on.size)}` : 'Tick What You Own'; return; }
   if ('chip' in d) { $('#ask').value = b.textContent; return; }
   if (d.step) { const [lo, hi] = steps[d.step], max = d.step === 'work' || d.step === 'evenings' ? T.days : hi; T[d.step] = Math.max(lo, Math.min(max, T[d.step] + +d.by)); if (d.step === 'days') { T.work = Math.min(T.work, T.days); T.evenings = Math.min(T.evenings, T.days); } for (const k in steps) $('#s-' + k).textContent = T[k]; return; }
   if (d.pack) { const t = S.trips.get(S.trip), on = !t.packed?.[d.pack], n = saveTrip({ packed: { ...t.packed, [d.pack]: on } }); b.setAttribute('aria-pressed', on); const total = n.ids.length + 5, done = Object.values(n.packed).filter(Boolean).length; $('#left').textContent = total - done > 0 ? `${total - done} left to pack` : 'All packed'; return; }
@@ -567,18 +693,21 @@ document.addEventListener('click', e => {
     if (d.seg === 'plan') { S.plan = v; refill(); show(S.outfit); saveSettings({ plan: v }); }
     if (d.seg === 'filter') { S.filter = v; drawCloset(); }
     if (d.seg === 'layer') S.layer = v;
+    if (d.seg === 'shoes') S.shoes = v;
     if (d.seg === 'mode') { D.mode = v; formSheet(true); }
     if (d.seg === 'category') { D.category = v; D.kind = Object.keys(KINDS[v])[0]; D.touched.add('category').add('kind'); formSheet(true); }
     if (d.seg === 'warmth' || d.seg === 'formality') { D[d.seg] = +v; D.touched.add(d.seg); }
   }
 });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'find' && !$('[data-do=find-go]').disabled) { e.preventDefault(); findGo(); } });
+document.addEventListener('error', e => { if (e.target.closest?.('.shots button')) e.target.closest('button').hidden = true; else if (e.target.closest?.('.tile')) e.target.remove(); }, true); // a store picture that won't show
 let edgeTimer;
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'temp') { S.temp = +t.value; $('#t-out').textContent = t.value; }
   if (t.id === 't-temp') { T.temp = +t.value; $('#tt-out').textContent = t.value; }
   if (t.id === 'edge') { D.edge = t.value / 100; clearTimeout(edgeTimer); edgeTimer = setTimeout(() => { if (D) { recut(); paintPreview(); } }, 60); }
-  if (t.id === 'query') D.query = t.value;
   const f = /^f-(\w+)$/.exec(t.id)?.[1];
   if (f && D) { D[f] = t.value; D.touched.add(f); if (['color', 'kind', 'pattern'].includes(f)) paintPreview(); }
 });
@@ -609,34 +738,44 @@ function ambient() {
 setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
 
 /* Start */
-async function learn(list) { await Promise.all(list.flatMap(i => i.photo && !urls.has(i.photo) ? [store.photoUrl(i.photo).then(u => urls.set(i.photo, u))] : [])); }
+const learn = list => Promise.all(list.flatMap(i => i.photo && !urls.has(i.photo) ? [store.photoUrl(i.photo).then(u => { if (u) urls.set(i.photo, u); return !!u; }, () => false)] : []));
 let queued;
 const later = () => { clearTimeout(queued); queued = setTimeout(async () => {
   itemCache = null;
-  if (store) await learn([...S.own.values()]);
+  if (store) learn([...S.own.values()]).then(got => { if (got.some(Boolean)) later(); }); // photos from the cloud arrive after their pieces
   if (S.outfit) S.outfit = S.outfit.map(p => byId(p.id)).filter(Boolean);
-  if (S.outfit?.length < 3 || !S.outfit) refill();
+  if (!slot('top') || !slot('bottom')) refill();
   if (S.tab === 'today' && $('.hero') && S.outfit) return show(S.outfit, 0);
   render();
 }, 30); };
+function useSettings() { // at the start, and when another phone changed them
+  const s = S.settings, was = [S.temp, S.plan, S.layer, S.shoes].join();
+  if (s.temp != null) S.temp = s.temp;
+  if (PLANS[s.plan]) S.plan = s.plan;
+  if (s.layer) S.layer = s.layer;
+  if (s.shoes) S.shoes = s.shoes;
+  if (was !== [S.temp, S.plan, S.layer, S.shoes].join() && !wornNow()) { itemCache = null; refill(); }
+}
 function onChange(name, map) {
   if (name === 'items') S.own = map; else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = map;
-  else S.settings = map.get('main') || {};
+  else { S.settings = map.get('main') || {}; if (S.loaded && !sheet.open) useSettings(); }
   itemCache = null;
   if (S.loaded) later();
 }
 fit(); ambient(); refill(); drawDock(); go('today');
 const ready = (async () => {
-  store = await openStore(onChange);
+  store = await openStore(onChange, { onBlocked: () => toast('Close other Valet tabs so it can finish updating.') });
   await learn([...S.own.values()]);
-  if (S.settings.temp != null) S.temp = S.settings.temp;
-  if (PLANS[S.settings.plan]) S.plan = S.settings.plan;
-  if (S.settings.layer) S.layer = S.settings.layer;
+  useSettings();
   itemCache = null; refill();
   const w = S.wears.get(today()), on = w && w.ids.map(byId).filter(Boolean);
-  if (on?.length >= 3) S.outfit = on;
+  if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) S.outfit = on;
   S.loaded = true; if (!sheet.open) render();
 })();
 ready.catch(e => { console.error(e); S.loaded = true; });
-ready.then(() => { if (S.settings.geo) locate(true); });
+ready.then(() => {
+  if (S.settings.geo) locate(true);
+  if (store.kind === 'device') startSync(store, { onStatus(s) { S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine(); } });
+});
+onAccount(() => { if (S.loaded) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -1,7 +1,9 @@
 // Valet's only server code. Keeps the Gemini key off the phone and caps daily spending.
-// Needs one secret, GEMINI_API_KEY, and a row in access_codes with the SHA-256 of the app's access code.
+// Open to the owner's account. The access code (its SHA-256 is in access_codes) makes that account, and still works on a phone set up before accounts.
+// Needs one secret, GEMINI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
+import { memberFrom, openAccount } from "./accounts.ts";
 import { type Ai, Fail, lookUp, type Net, readPage, readPhoto } from "./products.ts";
 
 const IMAGE_MODEL = "gemini-nano-banana-3";
@@ -122,6 +124,7 @@ const ACTIONS: Record<string, { kind: string; run: (b: any) => Promise<unknown> 
     const p = await readPhoto(b.url, net);
     return new Response(p.bytes as BodyInit, { headers: { "content-type": p.type, "x-content-type-options": "nosniff" } });
   } },
+  account: { kind: "", run: (b) => openAccount(db, b) },
   style: { kind: "text", run: (b) => {
     const clothes = (Array.isArray(b.clothes) ? b.clothes : []).slice(0, 400).map((i: any) => ({ id: text(i.id, 40), name: text(i.name, 60), category: text(i.category, 10), color: text(i.color, 10), pattern: text(i.pattern, 12), warmth: +i.warmth || 2, formality: +i.formality || 3, lastWorn: i.lastWorn ? text(i.lastWorn, 10) : null })).filter((i: any) => b.shoes !== false || i.category !== "shoes");
     return json(STYLE_MODEL, [{ text: `You are a sharp, practical personal stylist. Build 3 clearly different outfits using only these clothes.
@@ -133,21 +136,27 @@ Return only JSON: {"outfits":[{"ids":["..."],"why":"one plain sentence under 18 
   } },
 };
 
+async function checkCode(req: Request, opening: boolean) {
+  const code = (req.headers.get("x-valet-code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!code && !opening) throw new Fail(401, "account", "Sign in again to use this.");
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((v) => v.toString(16).padStart(2, "0")).join("");
+  const { data: known, error } = await db.from("access_codes").select("hash").eq("hash", hash).maybeSingle();
+  if (error) throw error;
+  if (!known) throw new Fail(401, "code", "That access code isn't right.");
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin") ?? "", cors: Record<string, string> = {
     "access-control-allow-origin": ORIGINS.includes(origin) ? origin : ORIGINS[0], "vary": "origin",
-    "access-control-allow-headers": "content-type, x-valet-code", "access-control-allow-methods": "POST, OPTIONS", "access-control-max-age": "86400",
+    "access-control-allow-headers": "authorization, content-type, x-valet-code", "access-control-allow-methods": "POST, OPTIONS", "access-control-max-age": "86400",
   };
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   let res: Response;
   try {
     if (req.method !== "POST") throw new Fail(405, "method", "Use POST.");
-    const code = (req.headers.get("x-valet-code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((v) => v.toString(16).padStart(2, "0")).join("");
-    const { data: known, error } = await db.from("access_codes").select("hash").eq("hash", hash).maybeSingle();
-    if (error) throw error;
-    if (!known) throw new Fail(401, "code", "That access code isn't right.");
-    const body = await req.json().catch(() => ({})), action = Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
+    const body = await req.json().catch(() => ({})), opening = body.action === "account", action = Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
+    // An account can do everything but make accounts. That takes the code.
+    if (opening || !await memberFrom(req, db)) await checkCode(req, opening);
     if (!action) throw new Fail(400, "action", "Unknown action.");
     if (action.kind) {
       const { data: ok, error } = await db.rpc("use_quota", { p_kind: action.kind, p_cap: CAPS[action.kind] });
@@ -157,8 +166,9 @@ Deno.serve(async (req) => {
     const out = await action.run(body);
     res = out instanceof Response ? out : Response.json(out);
   } catch (e) {
-    if (!(e instanceof Fail)) console.error(e);
-    const f = e instanceof Fail ? e : new Fail(500, "server", (e as Error)?.name === "TimeoutError" ? "Gemini took too long. Try again." : "Something went wrong on the server. Try again.");
+    const known = (e as Error)?.name === "Fail" || e instanceof Fail; // Supabase's own errors look similar, and must not reach the phone
+    if (!known) console.error(e);
+    const f = known ? e as Fail : new Fail(500, "server", (e as Error)?.name === "TimeoutError" ? "Gemini took too long. Try again." : "Something went wrong on the server. Try again.");
     res = Response.json({ code: f.code, message: f.message }, { status: f.status });
   }
   for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
