@@ -38,14 +38,17 @@ Already fails:
 | Feedback round 1, item 5: brand and color filters | 3c12f5c, d68582a | `tests/filter.test.mjs`, `tests/screens.test.mjs` |
 | Fixes from the review of round 1 (8 bugs, 3 of which could lose photos) | d62af74 and the commit after it | `npm test`: 196 of 196. Ten of the new checks fail on d68582a. The reviewer confirmed all 8 in a second look |
 | Blank screen after the round 1 release, and a real app icon | 268006d | `tests/update.test.mjs`, `npm test`: 201 of 201. The phone's path replayed with the real backup, 8 of 8 pieces back |
+| Square around Done and other first buttons when a sheet opens (seen on the user's phone) | ddcc83b | New test in `tests/screens.test.mjs` fails on d624b9d. `npm test`: 202 of 202. The ring itself was never drawn by Chromium, so the phone is the real check |
 
 ## For the next session
 
-- Follow "Order of work" in SPEC.md. First is item 30, recording suggestions and choices. Its migration needs the user's yes before it goes live.
+- **Waiting for the user's clearance:** ddcc83b, the square around Done. On `agent/work` only.
+- **SPEC.md needs an edit, once the user approves the travel flow.** They agreed on 2026-12-29 to: picks for all three plans in the one daily call (27), both picks shown unlabeled each morning, kept at 15 of 20 (29), profiles made during the 50 photo upload (26), Settings as a fourth tab, every control a pill, one set of springs that follow the finger. Also new from them: suggestions use location, and while away they come from a packed suitcase. Recording (30) is no longer urgent, they will use it once more photos are in.
+- "Order of work" in SPEC.md still starts with item 30, recording suggestions and choices, but see the line above. Its migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
 - Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
-- Nothing is waiting for clearance. Check with `git log origin/main..origin/agent/work`.
+- Check what is waiting with `git log origin/main..origin/agent/work`.
 
 ## In progress
 
