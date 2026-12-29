@@ -48,6 +48,13 @@ test('Mistakes are explained and what was typed stays', async () => {
   await page.fill('#s-pass', 'another long one'); await page.click('[data-do=sign-go]'); assert.match(await note(), /access code/); await page.fill('#s-code', 'OLD-CODE'); await page.click('[data-do=sign-go]'); await closed(page);
   await context.close();
 });
+test('The field with the mistake is in view on the shortest screens', async () => {
+  for (const name of ['closed sideways, Safari', 'closed sideways, app', 'small iPhone']) {
+    const { page, context } = await open(app, POSES[name]); await settings(page); await page.click('dialog [data-do=sign-in]'); await page.click('[data-sign=new]'); await fill(page, EMAIL, PASS); await page.waitForSelector('#sign-note:not([hidden])');
+    const [field, button] = await page.evaluate(() => ['#s-code', '[data-do=sign-go]'].map(q => document.querySelector(q).getBoundingClientRect().toJSON())); assert.ok(field.bottom <= button.top + 1 && field.top >= 0, `${name}: the access code field is hidden (${field.top | 0} to ${field.bottom | 0}, button at ${button.top | 0})`);
+    await context.close();
+  }
+});
 test('Gemini answers a signed-in phone, can be turned off, and stops at sign-out', async () => {
   const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); cloud.actions.lookup = async () => ({ name: 'Found Jeans', brand: 'Example', category: 'bottom', kind: 'jeans', color: '#30456b', warmth: 3, formality: 2, url: '', images: [] });
   const { page, context, errors } = await browser(cloud); assert.equal(await page.locator('[data-do=ask]').count(), 0);

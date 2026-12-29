@@ -620,7 +620,7 @@ function signSheet(mode = account() || !savedCode() ? 'in' : 'new', email = acco
 let joining = false; // until the first answer after a sign-in
 async function signGo(form) {
   const { mode } = form.dataset, email = $('#s-email').value.trim(), pass = $('#s-pass').value, code = $('#s-code')?.value.trim() || savedCode(), btn = $('[data-do=sign-go]'), label = btn.textContent, note = $('#sign-note');
-  const say = (text, box) => { note.textContent = text; note.hidden = false; box?.focus({ preventScroll: true }); $('.body', sheet).scrollTop = 0; };
+  const say = (text, box) => { note.textContent = text; note.hidden = false; box?.focus({ preventScroll: true }); $('.body', sheet).scrollTop = 0; box?.scrollIntoView({ block: 'nearest' }); };
   if (!/^\S+@\S+\.\S+$/.test(email)) return say('Enter your email address.', $('#s-email'));
   if (mode === 'in' ? !pass : pass.length < 10) return say(mode === 'in' ? 'Enter your password.' : 'Use at least 10 characters.', $('#s-pass'));
   if (mode !== 'in' && !code) return say('Enter the access code.', $('#s-code'));
