@@ -101,62 +101,83 @@ const why = () => {
 };
 const wornNow = () => { const w = S.wears.get(today()); return !!w && !!S.outfit && w.ids.length === S.outfit.length && S.outfit.every(i => w.ids.includes(i.id)); };
 
-function cell(cat) {
-  const list = choices(cat), cur = slot(cat), i = Math.max(0, list.findIndex(x => x.id === cur?.id));
-  return `<div class="cell ${cat}"><div class="rail" data-rail="${cat}" role="group" tabindex="0" aria-label="${{ layer: 'Layer', top: 'Top', bottom: 'Bottom', shoes: 'Shoes' }[cat]}: ${esc(cur?.name)}, ${i + 1} of ${list.length}. Swipe to change.">${list.map(it => `<button type="button" class="slide" data-item="${esc(it.id)}" tabindex="-1">${pic(it, Math.abs(list.indexOf(it) - i) > 2 ? 'loading="lazy"' : '')}</button>`).join('')}</div>
-  <button type="button" class="nudge prev" data-nudge="-1" aria-label="Previous">${icon('left', 16)}</button><button type="button" class="nudge next" data-nudge="1" aria-label="Next">${icon('right', 16)}</button></div>`;
-}
+const LABEL = { layer: 'Layer', top: 'Top', bottom: 'Bottom', shoes: 'Shoes' };
+const clothLabel = (cat, it) => { const list = choices(cat); return `${LABEL[cat]}: ${it.name}, ${list.findIndex(x => x.id === it.id) + 1} of ${list.length}. Swipe or use the arrow keys to change.`; };
+// One outfit laid out as a single picture. The big one on Today can be swiped, the small ones are previews.
+const flat = (list, cls = '') => `<span class="flat ${cls} ${list.some(i => i.category === 'layer') ? '' : 'bare'}">${list.map(i => `<span class="cloth ${i.category}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}</span>`).join('')}</span>`;
+const more = () => S.queue.map((q, i) => [q, i]).filter(([, i]) => i !== S.at).slice(0, 3).map(([q, i]) => `<button type="button" class="look" data-look="${i}" style="${mat(q.pieces)}" aria-label="${esc(q.pieces.map(p => p.name).join(', '))}">${flat(q.pieces)}</button>`).join('');
 function drawToday() {
   const day = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  const head = `<header class="head"><h1>${day}</h1><button type="button" class="temp" data-do="weather" aria-label="${S.temp} degrees. Change the weather.">${S.temp}°</button></header>`;
+  const lead = `<header class="lead"><h1>${day}</h1><button type="button" class="deg" data-do="weather" aria-label="${S.temp} degrees. Change the weather.">${S.temp}<span>°</span></button></header>`;
   const need = missing();
   if (need.length || !S.outfit) {
-    view.innerHTML = `<section class="today">${head}<div class="empty"><div class="ghost">${[['shirt', '#f4f4f1'], ['trousers', '#cfc3a9'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>${need.length === 3 ? 'Your closet is empty' : 'Almost enough for an outfit'}</h2><p class="quiet">An outfit needs a top, a bottom and shoes. ${need.length && need.length < 3 ? `Still missing: ${need.map(n => ({ top: 'a top', bottom: 'a bottom', shoes: 'shoes' }[n])).join(' and ')}.` : ''}</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div></section>`;
+    view.innerHTML = `<section class="today none">${lead}<div class="empty"><div class="ghost">${[['shirt', '#f4f4f1'], ['trousers', '#cfc3a9'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>${need.length === 3 ? 'Your closet is empty' : 'Almost enough for an outfit'}</h2><p class="quiet">An outfit needs a top, a bottom and shoes. ${need.length && need.length < 3 ? `Still missing: ${need.map(n => ({ top: 'a top', bottom: 'a bottom', shoes: 'shoes' }[n])).join(' and ')}.` : ''}</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div></section>`;
     return;
   }
-  const layered = !!slot('layer');
-  view.innerHTML = `<section class="today">${head}${seg('plan', PLANS, S.plan, 'Plan')}
-  <div class="stage ${layered ? '' : 'light'}"><div class="a">${layered ? cell('layer') : cell('top')}${cell('shoes')}</div><div class="b">${layered ? cell('top') : ''}${cell('bottom')}</div></div>
+  view.innerHTML = `<section class="today"><div class="flat hero ${slot('layer') ? '' : 'bare'}">${S.outfit.map(i => `<button type="button" class="cloth ${i.category}" data-swipe="${i.category}" data-item="${esc(i.id)}" aria-label="${esc(clothLabel(i.category, i))}">${pic(i).replace(/alt="[^"]*"/, 'alt=""')}</button>`).join('')}</div>${lead}
+  <div class="card glass">${seg('plan', PLANS, S.plan, 'Plan')}
   <div class="around" ${S.around ? '' : 'hidden'}><span>Built around ${esc(byId(S.around)?.name)}</span><button type="button" class="text" data-do="unpin" aria-label="Stop building around this piece">${icon('x', 16)}</button></div>
   <p class="why" aria-live="polite">${why()}</p>
-  <div class="acts"><button type="button" class="btn main" data-do="wear">${wornNow() ? icon('check', 18) + 'Wearing This' : 'Wear Today'}</button><button type="button" class="round" data-do="shuffle" aria-label="Show Another Outfit">${icon('shuffle')}</button>${connected() ? `<button type="button" class="btn" data-do="ask">${icon('wand', 18)}Style Me</button>` : ''}</div></section>`;
-  place(false);
-  $$('.rail').forEach(r => r.addEventListener('scroll', () => onRail(r), { passive: true }));
+  <div class="acts"><button type="button" class="btn main" data-do="wear">${wearLabel()}</button><button type="button" class="round" data-do="shuffle" aria-label="Show Another Outfit">${icon('shuffle')}</button>${connected() ? `<button type="button" class="round" data-do="ask" aria-label="Style Me">${icon('wand')}</button>` : ''}</div></div>
+  <div class="more"><h2>Also good today</h2><div class="looks">${more()}</div></div></section>`;
 }
-let placing = 0;
-function place(smooth) {
-  placing = Date.now() + (smooth ? 900 : 120);
-  $$('.rail').forEach(r => {
-    const i = choices(r.dataset.rail).findIndex(x => x.id === slot(r.dataset.rail)?.id);
-    if (i < 0) return;
-    const left = i * r.clientWidth, far = Math.abs(left - r.scrollLeft) > r.clientWidth * 7;
-    r.scrollTo({ left, behavior: smooth && !far && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
-  });
-}
-const railTimers = {};
-function onRail(r) {
-  clearTimeout(railTimers[r.dataset.rail]);
-  railTimers[r.dataset.rail] = setTimeout(() => {
-    if (Date.now() < placing || !r.isConnected) return;
-    const it = choices(r.dataset.rail)[Math.round(r.scrollLeft / r.clientWidth)];
-    if (!it || slot(it.category)?.id === it.id) return;
-    S.outfit = S.outfit.map(p => p.category === it.category ? it : p);
-    if (S.around && byId(S.around)?.category === it.category) { S.around = null; $('.around').hidden = true; }
-    captions();
-  }, 110);
-}
+const wearLabel = () => wornNow() ? icon('check', 18) + 'Wearing This' : 'Wear Today';
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function captions() {
   if (S.tab !== 'today' || !S.outfit || !$('.why')) return;
   $('.why').innerHTML = why();
-  $('[data-do=wear]').innerHTML = wornNow() ? icon('check', 18) + 'Wearing This' : 'Wear Today';
-  $$('.rail').forEach(r => { const c = r.dataset.rail, list = choices(c), cur = slot(c); r.setAttribute('aria-label', `${{ layer: 'Layer', top: 'Top', bottom: 'Bottom', shoes: 'Shoes' }[c]}: ${cur?.name}, ${list.findIndex(x => x.id === cur?.id) + 1} of ${list.length}. Swipe to change.`); });
+  $('[data-do=wear]').innerHTML = wearLabel();
+  $('.looks').innerHTML = more();
   tint();
 }
-function show(pieces, smooth = true) {
-  const hadLayer = !!slot('layer');
+// Puts a different piece in one place of the outfit. It slides in from the side you swiped toward.
+function swap(it, dir = 1, wait = 0, from = 0) {
+  const el = $(`.hero .${it.category}`), old = $('img:last-of-type', el);
+  el.dataset.item = it.id; el.setAttribute('aria-label', clothLabel(it.category, it));
+  const next = Object.assign(new Image(), { src: src(it), alt: '', draggable: false });
+  if (!dir || still()) return el.replaceChildren(next);
+  el.append(next);
+  const ease = 'cubic-bezier(0.32, 0.72, 0, 1)';
+  old.animate([{ transform: `translateX(${from}px)`, opacity: 1 }, { transform: `translateX(${-dir * 90}%) rotate(${-dir * 6}deg)`, opacity: 0 }], { duration: 260, delay: wait, easing: ease, fill: 'both' }).finished.then(() => old.remove(), () => old.remove());
+  next.animate([{ transform: `translateX(${dir * 90}%) rotate(${dir * 6}deg)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: wait + 40, easing: ease, fill: 'backwards' });
+}
+function show(pieces, dir = 1) {
+  const cats = l => (l || []).map(i => i.category).join(), before = S.outfit, same = cats(before) === cats(pieces);
   S.outfit = pieces;
-  if (S.tab !== 'today' || hadLayer !== !!slot('layer') || !$('.stage')) return render();
-  place(smooth); captions();
+  if (S.tab !== 'today' || !same || !$('.hero')) return render();
+  let n = 0;
+  for (const it of pieces) { const el = $(`.hero .${it.category}`); if (el.dataset.item !== it.id || $('img:last-of-type', el).getAttribute('src') !== src(it)) swap(it, dir, dir ? n++ * 50 : 0); }
+  captions();
+}
+function change(cat, dir, from) {
+  const list = choices(cat), i = list.findIndex(x => x.id === slot(cat)?.id), it = list[(i + dir + list.length) % list.length];
+  if (!it || list.length < 2) return false;
+  S.outfit = S.outfit.map(p => p.category === cat ? it : p);
+  if (S.around && byId(S.around)?.category === cat) { S.around = null; $('.around').hidden = true; }
+  swap(it, dir, 0, from); captions();
+  return true;
+}
+{ // swiping a piece
+  let g = null, moved = false;
+  view.addEventListener('pointerdown', e => { const el = e.target.closest('[data-swipe]'); moved = false; if (el && e.isPrimary && !e.button) g = { el, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0 }; });
+  view.addEventListener('pointermove', e => {
+    if (!g) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!moved) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { g = null; return; } if (Math.abs(dx) < 8) return; moved = true; g.el.setPointerCapture(e.pointerId); }
+    g.dx = dx; const img = $('img:last-of-type', g.el); img.style.transform = `translateX(${dx}px) rotate(${dx * 0.03}deg)`;
+  });
+  const end = e => {
+    if (!g) return;
+    const { el, dx, t } = g, img = $('img:last-of-type', el); g = null;
+    if (!moved) return;
+    img.style.transform = '';
+    const far = Math.abs(dx) > 64 || Math.abs(dx) / Math.max(1, e.timeStamp - t) > 0.45;
+    if (e.type === 'pointerup' && far && change(el.dataset.swipe, dx < 0 ? 1 : -1, dx)) return;
+    if (!still()) img.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+  };
+  view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+  view.addEventListener('click', e => { if (moved) { moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  view.addEventListener('keydown', e => { const el = e.target.closest('[data-swipe]'), d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (el && d) { e.preventDefault(); change(el.dataset.swipe, d); } });
 }
 function shuffle() {
   if (S.queue.length < 2) return toast('That’s the only outfit your closet makes for this. Add a few pieces for more.');
@@ -179,10 +200,10 @@ function drawCloset() {
   if (S.sort === 'least') list.sort((a, b) => (count[a.id] || 0) - (count[b.id] || 0) || (last[a.id] || '').localeCompare(last[b.id] || ''));
   if (S.sort === 'color') { const k = i => { const c = toLch(i.color); return c.c < 0.035 ? 1000 - c.l * 100 : c.h; }; list.sort((a, b) => k(a) - k(b)); }
   const own = all.some(i => !i.sample);
-  view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><button type="button" class="round" data-do="settings" aria-label="Settings">${icon('more')}</button></header>
+  view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><span class="quiet">${all.length || ''}</span><button type="button" class="round" data-do="settings" aria-label="Settings">${icon('more')}</button></header>
   ${samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
-  ${all.length ? `${seg('filter', { all: 'All', ...{ top: 'Tops', layer: 'Layers', bottom: 'Bottoms', shoes: 'Shoes' } }, S.filter, 'Category')}
-  <div class="row"><span class="quiet small">${list.length} ${list.length === 1 ? 'piece' : 'pieces'}</span><select class="pick" id="sort" aria-label="Sort">${Object.entries({ new: 'Recently Added', least: 'Least Worn', color: 'By Color' }).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+  ${all.length ? `<div class="stick">${seg('filter', { all: 'All', ...{ top: 'Tops', layer: 'Layers', bottom: 'Bottoms', shoes: 'Shoes' } }, S.filter, 'Category')}</div>
+  <div class="row"><span class="quiet small">${S.filter === 'all' ? '' : `${list.length} ${list.length === 1 ? 'piece' : 'pieces'}`}</span><select class="pick" id="sort" aria-label="Sort">${Object.entries({ new: 'Recently Added', least: 'Least Worn', color: 'By Color' }).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
   <div class="grid">${list.map(i => `<button type="button" class="piece ${i.laundry ? 'wash' : ''}" data-item="${esc(i.id)}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}<span>${esc(i.name)}</span>${i.laundry ? '<small>In the wash</small>' : S.sort === 'least' ? `<small>${count[i.id] ? `Worn ${count[i.id]}×` : 'Never worn'}</small>` : ''}</button>`).join('')}</div>${list.length ? '' : '<p class="quiet">Nothing here yet.</p>'}` : `<div class="empty"><h2>Start with what you wore this week</h2><p class="quiet">Five or six pieces are enough for the first outfits. Lay each one flat and take a photo.</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div>`}</section>`;
 }
 
@@ -250,6 +271,7 @@ function itemSheet(id) {
   openSheet(it.name, `<div class="mat" style="${mat([it])}">${pic(it)}</div>
   <p class="quiet">${n ? `Worn ${n === 1 ? 'once' : n + ' times'}, last on ${longDate(last[id])}.` : 'Not worn yet.'}${it.brand ? ` ${esc(it.brand)}.` : ''}</p>
   <button type="button" class="btn main wide" data-do="around" data-id="${esc(id)}" ${it.laundry ? 'disabled' : ''}>Build an Outfit Around It</button>
+  ${S.tab === 'today' && choices(it.category).length > 1 ? `<button type="button" class="btn wide" data-do="swap" data-cat="${it.category}">Swap for Another</button>` : ''}
   <div class="list"><button type="button" role="switch" aria-checked="${!!it.laundry}" data-do="laundry" data-id="${esc(id)}"><span>In the Wash</span><i class="switch"></i></button><button type="button" data-do="edit" data-id="${esc(id)}"><span>Edit Details</span>${icon('right', 16)}</button>${it.original && connected() ? `<button type="button" data-do="restudio" data-id="${esc(id)}"><span>New Studio Shot</span>${icon('right', 16)}</button>` : ''}</div>
   <button type="button" class="btn red wide" data-do="delete" data-id="${esc(id)}">Remove From Closet</button>`);
 }
@@ -430,7 +452,7 @@ function drawTrips() {
   if (t) return drawTrip(S.trip, t);
   const list = [...S.trips].sort((a, b) => b[1].start.localeCompare(a[1].start));
   view.innerHTML = `<section class="page"><header class="head"><h1>Trips</h1>${list.length ? `<button type="button" class="btn" style="min-height:44px" data-do="new-trip">Plan a Trip</button>` : ''}</header>
-  ${list.map(([id, t]) => { const p = pieces(t.ids); return `<button type="button" class="trip" style="${mat(p)}" data-trip="${esc(id)}"><span class="fan">${p.slice(0, 5).map(i => pic(i).replace(/alt="[^"]*"/, 'alt=""')).join('')}</span><span><h2>${esc(t.place)}</h2><span class="small">${span(t)}, ${p.length} pieces</span></span></button>`; }).join('')}
+  ${list.map(([id, t]) => { const p = pieces(t.ids); return `<button type="button" class="trip" style="${mat(p)}" data-trip="${esc(id)}"><span class="trip-text"><strong>${esc(t.place)}</strong><span class="small">${span(t)}</span><span class="small">${p.length} pieces, ${t.looks.length} looks</span></span>${flat(pieces(t.looks[0]?.ids))}</button>`; }).join('')}
   ${list.length ? '' : `<div class="empty"><div class="ghost">${[['blazer', '#253253'], ['trousers', '#cfc3a9'], ['shirt', '#dfe9f5', 'pinstriped'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>Pack less, repeat smarter</h2><p class="quiet">Say where, how long and what’s planned. Valet finds the fewest pieces that cover every day.</p><button type="button" class="btn main" data-do="new-trip">Plan a Trip</button></div>`}</section>`;
 }
 function drawTrip(id, t) {
@@ -441,7 +463,7 @@ function drawTrip(id, t) {
   <div><h1>${esc(t.place)}</h1><p class="quiet" style="margin-top:6px">${span(t)}, around ${t.temp}°</p></div>
   <div class="row"><h2>${p.length} pieces, ${t.looks.length} looks</h2><span class="quiet small" id="left">${left ? left + ' left to pack' : 'All packed'}</span></div>
   <div class="bag" style="${mat(p)}">${p.map(i => `<button type="button" data-pack="${esc(i.id)}" aria-pressed="${!!done[i.id]}" aria-label="${esc(i.name)}, packed">${pic(i)}<span class="tick">${icon('check', 14)}</span></button>`).join('')}</div>
-  <h2>Each day</h2><div class="list">${t.looks.map(l => `<div class="day"><span><b>${fromKey(l.date).toLocaleDateString('en-US', { weekday: 'short' })} ${fromKey(l.date).getDate()}</b><span>${name[l.plan]}</span></span><div>${pieces(l.ids).map(i => pic(i)).join('')}</div></div>`).join('')}</div>
+  <h2>Each day</h2><div class="days">${t.looks.map(l => { const w = pieces(l.ids), d = fromKey(l.date); return `<figure><div class="look" style="${mat(w)}">${flat(w)}</div><figcaption><b>${d.toLocaleDateString('en-US', { weekday: 'short' })} ${d.getDate()}</b> ${name[l.plan]}</figcaption></figure>`; }).join('')}</div>
   <h2>Also pack</h2><div class="list">${extras.map(e => `<button type="button" data-pack="${esc(e)}" aria-pressed="${!!done[e]}"><span>${esc(e)}</span><i class="box">${icon('check', 14)}</i></button>`).join('')}</div>
   <button type="button" class="btn red wide" data-do="delete-trip">Delete Trip</button></section>`;
 }
@@ -519,6 +541,7 @@ const DO = {
   around(b) { S.around = b.dataset.id; const c = byId(S.around); if (c.category === 'layer' && S.layer === 'off') S.layer = 'auto'; refill(); closeSheet(); S.tab = 'today'; document.body.dataset.tab = 'today'; drawDock(); render(); scrollTo(0, 0); },
   async laundry(b) { const { id, ...it } = byId(b.dataset.id); it.laundry = !it.laundry; b.setAttribute('aria-checked', it.laundry); $('[data-do=around]', sheet).disabled = it.laundry; S.own.set(id, it); itemCache = null; if (!wornNow() && S.outfit?.some(o => o.id === id)) refill(); render(); write(() => store.set('items', id, it)); },
   edit(b) { D = blank({ ...byId(b.dataset.id) }); formSheet(); },
+  swap(b) { closeSheet(); change(b.dataset.cat, 1); },
   delete: b => removeItem(b.dataset.id),
   'new-trip': tripSheet, pack, back() { S.trip = null; render(); scrollTo(0, 0); },
   repack() { const t = S.trips.get(S.trip), seed = (t.seed || 0) + 1, plan = packTrip(items(), t, seed); if (!plan) return toast('Not enough clean clothes for this trip.'); const same = plan.ids.join() === t.ids.join(); saveTrip({ ...plan, seed }); render(); if (same) toast('This is already the smallest bag that works.'); },
@@ -534,7 +557,7 @@ document.addEventListener('click', e => {
   if (d.tabTo) return go(d.tabTo);
   if (d.item) return itemSheet(d.item);
   if (d.trip) { S.trip = d.trip; render(); return scrollTo(0, 0); }
-  if (d.nudge) { const r = $('.rail', b.parentElement); return r.scrollBy({ left: r.clientWidth * d.nudge, behavior: 'smooth' }); }
+  if (d.look) { S.at = +d.look; return show(S.queue[S.at].pieces); }
   if ('chip' in d) { $('#ask').value = b.textContent; return; }
   if (d.step) { const [lo, hi] = steps[d.step], max = d.step === 'work' || d.step === 'evenings' ? T.days : hi; T[d.step] = Math.max(lo, Math.min(max, T[d.step] + +d.by)); if (d.step === 'days') { T.work = Math.min(T.work, T.days); T.evenings = Math.min(T.evenings, T.days); } for (const k in steps) $('#s-' + k).textContent = T[k]; return; }
   if (d.pack) { const t = S.trips.get(S.trip), on = !t.packed?.[d.pack], n = saveTrip({ packed: { ...t.packed, [d.pack]: on } }); b.setAttribute('aria-pressed', on); const total = n.ids.length + 5, done = Object.values(n.packed).filter(Boolean).length; $('#left').textContent = total - done > 0 ? `${total - done} left to pack` : 'All packed'; return; }
@@ -564,8 +587,26 @@ document.addEventListener('change', e => {
   if (e.target.id === 'files') { const f = e.target.files; if (f.length) startPhotos(f); setTimeout(() => e.target.value = ''); }
   if (e.target.id === 'backup-file' && e.target.files[0]) { importAll(e.target.files[0]); e.target.value = ''; }
 });
-let lastWidth = innerWidth;
-addEventListener('resize', () => { if (S.tab === 'today' && innerWidth !== lastWidth) { lastWidth = innerWidth; place(false); } });
+
+/* The room: where the system's own controls are, and where the light comes from */
+// iPhone Duo keeps its camera, clock and battery in a strip down the right side. It reports the strip as a wide right inset
+// when closed, and as a tall top inset when open and sideways. Tabs then move into that strip, as the system's own do.
+const probe = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'probe' }));
+function fit() {
+  const c = getComputedStyle(probe), top = parseFloat(c.paddingTop) || 0, right = parseFloat(c.paddingRight) || 0;
+  const wide = innerWidth / innerHeight > 1.15, strip = right >= 60 || (wide && top >= 60);
+  document.body.toggleAttribute('data-side', strip || wide);
+  document.body.toggleAttribute('data-strip', strip);
+  document.body.toggleAttribute('data-book', wide && innerWidth - Math.max(right, 84) >= 480);
+}
+addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 300));
+function ambient() {
+  const now = new Date(), h = now.getHours() + now.getMinutes() / 60, day = h >= 6.5 && h <= 18.5, t = day ? (h - 6.5) / 12 : 0.5;
+  const set = (k, v) => root.style.setProperty(k, v);
+  set('--sun', `${8 + t * 84}%`); set('--beam', `${26 - t * 52}deg`); set('--cast', `${(0.5 - t) * -22}px`);
+  set('--warm', `${Math.round(day ? Math.max(0, Math.abs(t - 0.45) * 2 - 0.25) * 100 : 80)}%`); set('--panes', day ? 1 : 0);
+}
+setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
 
 /* Start */
 async function learn(list) { await Promise.all(list.flatMap(i => i.photo && !urls.has(i.photo) ? [store.photoUrl(i.photo).then(u => urls.set(i.photo, u))] : [])); }
@@ -575,7 +616,7 @@ const later = () => { clearTimeout(queued); queued = setTimeout(async () => {
   if (store) await learn([...S.own.values()]);
   if (S.outfit) S.outfit = S.outfit.map(p => byId(p.id)).filter(Boolean);
   if (S.outfit?.length < 3 || !S.outfit) refill();
-  if (S.tab === 'today' && $('.stage') && S.outfit) return captions();
+  if (S.tab === 'today' && $('.hero') && S.outfit) return show(S.outfit, 0);
   render();
 }, 30); };
 function onChange(name, map) {
@@ -584,7 +625,7 @@ function onChange(name, map) {
   itemCache = null;
   if (S.loaded) later();
 }
-refill(); drawDock(); go('today');
+fit(); ambient(); refill(); drawDock(); go('today');
 const ready = (async () => {
   store = await openStore(onChange);
   await learn([...S.own.values()]);

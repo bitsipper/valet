@@ -23,18 +23,22 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `js/art.js`, `js/samples.js` | Drawn garments and the sample closet |
 | `model/` | ONNX Runtime Web and the U2-Net model. Vendored, don't edit |
 | `sw.js` | Offline support. Lists every file in the app shell |
+| `tests/` | Browser tests. `helpers.mjs` holds every iPhone Duo size, with its strip |
 | `supabase/` | The Edge Function `valet` and the database migration |
 
 ## Conventions the code follows
 
-- Plain ES modules, no framework, no dependencies to install, 2-space indent, single quotes, semicolons.
+- Plain ES modules, no framework, no dependencies in the app (Playwright is for tests only), 2-space indent, single quotes, semicolons.
 - Screens are template strings. Buttons carry `data-do="name"` and are handled by the `DO` table in `js/app.js`.
 - Text from people, Gemini or files goes through `esc()` or `textContent`. Never into HTML raw.
 - Gemini output is validated in `clean()` and `styleMe()` in `js/brain.js` before use.
 - Writes go through `write()`, which waits for storage and shows a message when saving fails.
 - Every Gemini feature has an on-phone fallback. The app must work with no access code.
 - The interface is black and white. Color comes from the clothes and `paperFor()`. No brand color.
-- Title case for buttons, sentence case elsewhere, plain words, no em dashes. Touch targets are at least 40px.
+- Title case for buttons, sentence case elsewhere, plain words, no em dashes. Touch targets are at least 44px.
+- Spacing sits on an 8px grid. Type has four sizes (`--big`, `--title`, `--text`, `--small`), plus 11px for tab labels.
+- Pad with `--top`, `--right`, `--under` and `--left`, never a single side value for both sides. iPhone Duo keeps its clock and camera in an 84px strip on the right. `fit()` in `js/app.js` sets `data-side`, `data-strip` and `data-book` from the space available.
+- An outfit is drawn with `flat()`. The large one on Today is `.hero`, where pieces are swiped.
 - Light and dark follow the system through `light-dark()`. Reduced motion, transparency and contrast are handled in `css/app.css`.
 - A new app file must also be added to `SHELL` in `sw.js`.
 
@@ -42,7 +46,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 
 - Run: `python3 -m http.server 8123`, then open `http://localhost:8123/`. Port 8123 is one of the two origins the server function allows.
 - Syntax check: `for f in js/*.js sw.js; do node --check $f; done`
-- Tests: none in the repo yet.
+- Tests: `npm install`, `npx playwright install chromium`, then `npm test`. If Playwright can't download a browser, set `CHROMIUM_PATH` to one.
 - Lint: none configured.
 
 ## Deployment facts
