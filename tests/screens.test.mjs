@@ -41,6 +41,23 @@ const saved = page => page.evaluate(async () => { const { openStore } = await im
 const find = async (page, text) => { await page.click('#add'); await page.click('[data-do=find]'); await page.fill('#find', text); await page.click('[data-do=find-go]'); };
 const cutout = page => page.waitForSelector('#cut', { timeout: 60000 });
 
+// Safari draws a focus ring on the first button of a sheet when it opens, which put a square around Done.
+test('Opening a sheet puts no focus ring on its buttons, and the ring for a keyboard is round', async () => {
+  const { page, context, errors } = await open(app, phone);
+  const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.textContent.trim());
+  const sheets = [['today', '.deg'], ['today', '#add'], ['closet', '[data-do=settings]'], ['closet', '.piece'], ['closet', '[data-list=colors]'], ['trips', '[data-do=new-trip]']];
+  for (const [tab, button] of sheets) {
+    await page.click(`[data-tab-to=${tab}]`); await page.click(button);
+    assert.equal(await at(), 'sheet-title', `${button}: the title has the focus, not a button`);
+    assert.equal(await page.$eval('#sheet-title', e => getComputedStyle(e).outlineStyle), 'none');
+    await page.keyboard.press('Tab');
+    const ring = await page.evaluate(() => { const c = getComputedStyle(document.activeElement); return { line: c.outlineStyle, round: parseFloat(c.borderTopLeftRadius), tag: document.activeElement.tagName }; });
+    assert.ok(ring.tag !== 'BODY' && ring.line === 'solid' && ring.round > 0, `${button}: a keyboard still shows where it is, ${JSON.stringify(ring)}`);
+    await shut(page);
+  }
+  assert.deepEqual(errors, []); await context.close();
+});
+
 /* Shoes are optional */
 test('Leaving shoes out changes the outfits and is remembered', async () => {
   const { page, context, errors } = await open(app, phone);

@@ -234,8 +234,9 @@ function drawCloset() {
 let onClose = null;
 function openSheet(title, body, { left = '<button type="button" class="text" data-do="close">Close</button>', right = '<span></span>', closed } = {}) {
   onClose = closed || null;
-  sheet.innerHTML = `<div class="bar">${left}<h2 id="sheet-title">${esc(title)}</h2>${right}</div><div class="body">${body}</div>`;
+  sheet.innerHTML = `<div class="bar">${left}<h2 id="sheet-title" tabindex="-1">${esc(title)}</h2>${right}</div><div class="body">${body}</div>`;
   if (!sheet.open) sheet.showModal();
+  $('#sheet-title').focus({ preventScroll: true }); // or Safari picks the first button and draws a ring around it
   sheet.style.translate = '';
   $('.body', sheet).scrollTop = 0;
 }
