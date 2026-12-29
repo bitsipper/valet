@@ -1,17 +1,29 @@
-// Works offline: fresh files when online, saved ones when not. The cutout model is saved once and reused.
-const CACHE = 'valet-3', MODEL = 'valet-model-1';
+// Works offline, and keeps every version whole. A version is downloaded completely before any of it is used, and the
+// phone then runs only from that copy, so files from two versions can never meet. Meeting is what left a blank screen once.
+// VERSION is a fingerprint of the files. `npm run stamp` writes it, and a test fails when it is out of date.
+const VERSION = '5fdb0bcf2289', CACHE = `valet-${VERSION}`, MODEL = 'valet-model-1';
 const SHELL = ['./', 'css/app.css', 'fonts/mona-title.woff2', 'manifest.webmanifest', 'icons/icon-180.png', ...['account', 'app', 'art', 'brain', 'color', 'cutout', 'cutout.worker', 'engine', 'filter', 'icons', 'samples', 'store', 'sync'].map(n => `js/${n}.js`)];
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
+// The version in the address gets past copies that the browser or the host kept from before.
+async function download() {
+  const cache = await caches.open(CACHE);
+  await Promise.all(SHELL.map(async path => {
+    const res = await fetch(`${path}?v=${VERSION}`, { cache: 'reload' });
+    if (!res.ok || res.redirected) throw new Error(`${path}: ${res.status}`);
+    await cache.put(path, res);
+  }));
+}
+self.addEventListener('install', e => e.waitUntil(download().then(() => self.skipWaiting(), async err => { await caches.delete(CACHE); throw err; })));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => ![CACHE, MODEL].includes(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('/sw.js')) return;
   const model = url.pathname.includes('/model/');
   e.respondWith((async () => {
-    const cache = await caches.open(model ? MODEL : CACHE);
-    const saved = await cache.match(e.request, { ignoreSearch: true });
-    if (model && saved) return saved;
-    try { const res = await fetch(e.request); if (res.ok) e.waitUntil(cache.put(e.request, res.clone())); return res; }
-    catch (err) { if (saved) return saved; throw err; }
+    const cache = await caches.open(model ? MODEL : CACHE), page = e.request.mode === 'navigate';
+    const saved = await cache.match(page ? './' : e.request, { ignoreSearch: true, ignoreVary: true });
+    if (saved) return saved;
+    const res = await fetch(e.request);
+    if (model && res.ok) e.waitUntil(cache.put(e.request, res.clone()));
+    return res;
   })());
 });

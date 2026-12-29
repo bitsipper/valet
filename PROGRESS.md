@@ -37,6 +37,7 @@ Already fails:
 | Feedback round 1, item 4: sign-in, and a cloud copy that restores on any phone | 76c42b8, d68582a | `tests/account`, `sync`, `rls`, `signin`. Row level security checked in real Postgres. The real function ran in Deno against a fake Supabase. Live since 2026-12-29: migration 0002 applied, function version 7. With the public key or no sign-in, the function, all tables and the bucket refuse or return nothing |
 | Feedback round 1, item 5: brand and color filters | 3c12f5c, d68582a | `tests/filter.test.mjs`, `tests/screens.test.mjs` |
 | Fixes from the review of round 1 (8 bugs, 3 of which could lose photos) | d62af74 and the commit after it | `npm test`: 196 of 196. Ten of the new checks fail on d68582a. The reviewer confirmed all 8 in a second look |
+| Blank screen after the round 1 release, and a real app icon | the commit after e3825c7 | `tests/update.test.mjs`, `npm test`: 201 of 201. The phone's path replayed with the real backup, 8 of 8 pieces back |
 
 ## For the next session
 

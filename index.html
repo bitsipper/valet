@@ -11,12 +11,12 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Valet">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="icon" href="icons/icon-180.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png?2">
+<link rel="icon" href="icons/icon-180.png?2">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<main id="view" tabindex="-1"></main>
+<main id="view" tabindex="-1"><p class="boot">Opening Valet…</p></main>
 <nav class="dock" aria-label="Sections">
   <div class="tabs glass" id="tabs"></div>
   <button class="add glass" id="add" type="button" aria-label="Add Clothes"></button>
@@ -25,6 +25,33 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <input id="files" type="file" accept="image/*" multiple hidden>
 <input id="backup-file" type="file" accept="application/json,.json" hidden>
+<script>
+// If the app itself never starts, this is what still works. It tries once more by itself, then explains and offers a button.
+(function () {
+  var tried = 'valet-retry', view = document.getElementById('view');
+  function get() { try { return sessionStorage.getItem(tried); } catch (e) { return '1'; } }
+  function put(v) { try { v ? sessionStorage.setItem(tried, v) : sessionStorage.removeItem(tried); } catch (e) { /* fine */ } }
+  // Forgets the saved copy of the app, never the clothes, and loads it again.
+  function fresh() {
+    var jobs = [];
+    if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('valet-') === 0 && n.indexOf('model') < 0; }).map(function (n) { return caches.delete(n); })); }));
+    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+    var files = [].slice.call(document.querySelectorAll('link[rel=stylesheet], script[src]')).map(function (e) { return e.href || e.src; });
+    ['account', 'art', 'brain', 'color', 'cutout', 'engine', 'filter', 'icons', 'samples', 'store', 'sync'].forEach(function (n) { files.push(new URL('js/' + n + '.js', location.href).href); });
+    jobs = jobs.concat(files.map(function (f) { return fetch(f, { cache: 'reload' }); }));
+    var wait = new Promise(function (ok) { setTimeout(ok, 15000); });
+    Promise.race([Promise.all(jobs).catch(function () {}), wait]).then(function () { location.reload(); });
+  }
+  function stuck() {
+    if (window.valetStarted) return;
+    if (!get() && navigator.onLine !== false) { put('1'); return fresh(); }
+    view.innerHTML = '<div class="stuck"><h1>Valet couldn’t open</h1><p>Your clothes are safe on this phone. The app itself didn’t load completely, usually because of a slow connection. Please don’t delete it from your Home Screen.</p><button type="button" class="btn main">Try Again</button></div>';
+    view.querySelector('button').onclick = function () { this.disabled = true; this.textContent = 'Loading…'; fresh(); };
+  }
+  addEventListener('load', function () { setTimeout(function () { window.valetStarted ? put('') : stuck(); }, 500); });
+  setTimeout(function () { if (!window.valetStarted && !view.querySelector('.stuck')) { put('1'); stuck(); } }, 25000); // a file that never arrives
+})();
+</script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

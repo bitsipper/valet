@@ -25,7 +25,8 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `js/sync.js` | Keeps the phone and the cloud copy the same. The phone always works alone |
 | `js/art.js`, `js/samples.js` | Drawn garments and the sample closet |
 | `model/` | ONNX Runtime Web and the U2-Net model. Vendored, don't edit |
-| `sw.js` | Offline support. Lists every file in the app shell |
+| `sw.js` | Offline support. Lists every file in the app shell, and keeps each version whole |
+| `index.html` | Also holds the small script that explains and repairs a failed start. It must not depend on any other file |
 | `tests/` | Logic, browser and database tests. `helpers.mjs` holds every iPhone Duo size, with its strip. `cloud.mjs` is a stand-in for the Supabase project |
 | `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `products.ts` (reads store pages safely), `accounts.ts` (one owner) |
 | `supabase/migrations/` | Database, photo bucket and row level security |
@@ -48,6 +49,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - An outfit is drawn with `flat()`. The large one on Today is `.hero`, where pieces are swiped.
 - Light and dark follow the system through `light-dark()`. Reduced motion, transparency and contrast are handled in `css/app.css`.
 - A new app file must also be added to `SHELL` in `sw.js`.
+- After changing any file in `SHELL`, run `npm run stamp` before committing. It writes the version that tells phones there is an update. `npm test` fails when it is missing.
 
 ## Commands
 

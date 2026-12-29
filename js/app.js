@@ -783,6 +783,7 @@ function onChange(name, map) {
   if (S.loaded) later();
 }
 fit(); ambient(); refill(); drawDock(); go('today');
+window.valetStarted = true; // index.html steps in when this line is never reached
 const ready = (async () => {
   store = await openStore(onChange, { onBlocked: () => toast('Close other Valet tabs so it can finish updating.') });
   await learn([...S.own.values()]);
@@ -803,4 +804,12 @@ ready.then(() => {
   } });
 });
 onAccount(() => { if (S.loaded) render(); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// A new version is downloaded in the background. It takes over the next time Valet is opened or returned to, never while something is open.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || window.valetOffline)) {
+  const sw = navigator.serviceWorker; let running = !!sw.controller, renewed = false;
+  sw.addEventListener('controllerchange', () => { renewed = running; running = true; });
+  sw.register('sw.js', { updateViaCache: 'none' }).then(reg => document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (renewed && !sheet.open) location.reload(); else reg.update().catch(() => {});
+  })).catch(() => {});
+}

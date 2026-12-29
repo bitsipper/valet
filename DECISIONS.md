@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: The round 1 release left the phone with a blank screen
+- The user reopened Valet minutes after the release and saw only empty glass. Reproduced: one old file (`brain.js`) beside a new `app.js` stops every script before the closet is opened. `sw.js` fetched file by file through the browser's cache, and GitHub Pages lets files be kept for 10 minutes, so versions could mix. One stalled file on slow Wi-Fi looks the same. Which of the two happened on the phone is not known.
+- Now a version is downloaded whole, past every cache, before any of it is used, and the phone runs only from that copy. The cost: an update shows up on the next open after it was downloaded, not at once.
+- `index.html` repairs a failed start once by itself, then says the clothes are safe and offers Try Again. It never touches the closet's database.
+- Missed before release: every test loaded a clean browser. `tests/update.test.mjs` now covers mixed, half-delivered and offline starts. The user's path (old version, broken release, fix) was replayed with their real backup: 8 of 8 pieces came back.
+- The Home Screen icons were pictures of a 404 page since the first version. Redrawn, source in `icons/icon.svg`. iOS keeps the icon from the day it was added, so it changes only when the app is added again.
+
 ## 2026-12-29: Email and password, one owner, no emails sent (76c42b8, d68582a)
 - The user asked for "real sign in rather than a code based sign up so storage is permanent". A sign-in alone would not have saved anything, because the closet was only in the phone's browser. So it came with a cloud copy.
 - Email and password over Google or Apple sign-in: no outside setup, and it stays inside the Home Screen app, where a link from an email would open Safari instead.

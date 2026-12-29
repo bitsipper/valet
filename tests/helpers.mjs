@@ -5,17 +5,17 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const home = fileURLToPath(new URL('..', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
 
-export async function start() {
+export async function start(root = home) {
   const server = createServer(async (req, res) => {
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/$/, '/index.html');
     try { const body = await readFile(join(root, path)); res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream' }).end(body); } catch { res.writeHead(404).end(); }
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  return { browser, url: `http://127.0.0.1:${server.address().port}/index.html`, async stop() { await browser.close(); server.close(); } };
+  return { browser, url: `http://127.0.0.1:${server.address().port}/index.html`, stopServer: () => new Promise(r => { server.close(r); server.closeAllConnections(); }), async stop() { await browser.close(); server.close(); } };
 }
 
 // iPhone Duo poses. The first four are a Home Screen app on iOS 27.1, taken from the user's phone and published measurements:

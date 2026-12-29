@@ -68,6 +68,10 @@ main:focus { outline: none; }
 .seg button { flex: 1 1 auto; min-width: 44px; min-height: 44px; padding: 0 4px; border-radius: 14px; font-size: var(--small); font-weight: 500; position: relative; }
 .seg button[aria-pressed=true] { background: var(--picked); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.1); }
 
+.boot { position: fixed; inset: 45% 0 auto; text-align: center; color: var(--ink-2); opacity: 0; animation: late 0.3s 1.5s forwards; } @keyframes late { to { opacity: 1; } } /* only seen on a slow start */
+.stuck { padding: var(--top) max(var(--right), 100px) var(--under) var(--left); min-height: 80dvh; display: grid; align-content: center; justify-items: start; gap: 16px; max-width: 40rem; }
+main:has(.stuck) ~ .dock, main:has(.boot) ~ .dock { display: none; }
+
 /* Tabs */
 .dock { position: fixed; z-index: 5; left: 0; right: 0; bottom: var(--bottom); display: flex; justify-content: center; gap: 8px; pointer-events: none; }
 .dock > * { pointer-events: auto; }
@@ -264,6 +268,6 @@ body[data-tab=today]:not([data-book]) > #toast { bottom: auto; top: calc(var(--t
 dialog > #toast { position: absolute; left: 50%; bottom: calc(var(--bottom) + 80px); max-width: calc(100% - 32px); } /* above a pinned button, never on it */
 #toast.on { opacity: 1; translate: -50% 0; pointer-events: auto; } #toast button { font-weight: 700; min-height: 48px; min-width: 44px; }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .boot { opacity: 1; } *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (prefers-reduced-transparency: reduce) { .glass { background: var(--cell); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 @media (prefers-contrast: more) { :root { --ink-2: var(--ink); --line: var(--ink-3); --glass: var(--cell); } .seg [aria-pressed=true] { outline: 1.5px solid var(--ink); } }
