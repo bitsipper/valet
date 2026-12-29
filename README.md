@@ -54,6 +54,7 @@ Run it locally with `python3 -m http.server`.
 ## Not built yet
 
 - Dresses and accessories
+- What comes next is in [ROADMAP.md](ROADMAP.md)
 
 ## Credits
 

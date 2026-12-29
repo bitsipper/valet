@@ -7,7 +7,7 @@ This repo is public. Never commit photos of the user's clothes, the access code,
 @SPEC.md
 @PROGRESS.md
 
-Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of a session.
+Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of a session. What the user wants after the current spec is in ROADMAP.md. Don't build from it until SPEC.md's scope has been changed with their approval.
 
 ## Structure
 

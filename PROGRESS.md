@@ -37,16 +37,15 @@ Already fails:
 | Feedback round 1, item 4: sign-in, and a cloud copy that restores on any phone | 76c42b8, d68582a | `tests/account`, `sync`, `rls`, `signin`. Row level security checked in real Postgres. The real function ran in Deno against a fake Supabase. Live since 2026-12-29: migration 0002 applied, function version 7. With the public key or no sign-in, the function, all tables and the bucket refuse or return nothing |
 | Feedback round 1, item 5: brand and color filters | 3c12f5c, d68582a | `tests/filter.test.mjs`, `tests/screens.test.mjs` |
 | Fixes from the review of round 1 (8 bugs, 3 of which could lose photos) | d62af74 and the commit after it | `npm test`: 196 of 196. Ten of the new checks fail on d68582a. The reviewer confirmed all 8 in a second look |
-| Blank screen after the round 1 release, and a real app icon | the commit after e3825c7 | `tests/update.test.mjs`, `npm test`: 201 of 201. The phone's path replayed with the real backup, 8 of 8 pieces back |
+| Blank screen after the round 1 release, and a real app icon | 268006d | `tests/update.test.mjs`, `npm test`: 201 of 201. The phone's path replayed with the real backup, 8 of 8 pieces back |
 
 ## For the next session
 
-- Feedback round 1 went live on 2026-12-29 with the user's yes. The user still has to create their account on the phone that has Gemini on.
-- Their real backup (8 pieces, 16 photos) was restored, uploaded to the stand-in cloud and restored on a second browser with nothing missing.
-- Check with the user next: the account works, one real style number, one product link, one listing page, and the closet on a second browser.
-- The user liked the redesign on 2026-12-29 and will bring feature feedback next. New features outside SPEC.md need its scope changed first, with their approval.
+- Start by asking the user which comes first: the rest of SPEC.md, or something from ROADMAP.md. The roadmap holds their three requests of 2026-12-29 (smart recommendation, learning loop, visual polish) with a proposed order. New features outside SPEC.md need its scope changed first, with their approval.
+- Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
+- Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
 - Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
-- `main` is what the phone shows. It holds everything in `agent/work` up to feedback round 1.
+- `main` is what the phone shows. It holds everything up to 268006d. Later commits on `agent/work` may be notes only: check with `git log origin/main..origin/agent/work`.
 - SPEC.md needs the user's approval for three changes that their feedback implies: (a) constraints and items 15 to 17 say "access code" where it is now the owner's sign-in, and photos are reached with that sign-in, not only through the server function, (b) an outfit needs a top and a bottom, shoes optional, (c) add store photos by style number, link and listing page, and the brand filter, to the acceptance items.
 
 ## In progress
@@ -54,7 +53,7 @@ Already fails:
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 is fixed with a test. F2 and F3 are open.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
-- Items 15 to 17: live. The outsider half of 17 was checked against the live project. The rest waits for the user's account.
+- Items 15 to 17: live. Pieces, photos and settings reached the real account, and outsiders are refused. Not yet seen live: wears and trips arriving, offline changes sent later, and a restore on a fresh phone.
 - Item 3: tag and studio work live. Style and lookup have not been tried.
 - Items 18 and 19: pass in a resized browser. Not yet confirmed on the phone.
 - Item 20: open sideways has even columns and nothing on the fold on Today, the Closet grid, the trip bag and trip cards. Still open: open upright (the fold runs across the middle), the Also pack rows, Delete Trip, the empty Trips drawing, and a piece opening beside the grid.
@@ -65,7 +64,7 @@ Small leftovers from the reviews:
 - At 594x368, the Shoes choice in the Weather sheet needs scrolling.
 - A new reason opens part way down if the last one was scrolled (`captions()` in `js/app.js`, set `scrollTop` to 0).
 - At 594x368, nothing shows that the reason scrolls. A fade at the bottom edge would help.
-- In Settings, messages can cover Connect or Save a Backup for 3 seconds.
+- In Settings, messages can cover Save a Backup for 3 seconds.
 - Closed sideways, the "Logged for today" message covers part of Shuffle for 6 seconds.
 
 ## Next
