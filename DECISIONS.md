@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: The function tolerates spaces around the key's name (95ce654)
+- The secret was saved from a phone as `GEMINI_API_KEY` plus a space, which the Supabase dashboard doesn't show, so the function reported no key. Matching the trimmed name saves the user from fetching the key again.
+- Dead end: redeploying the same code. The logs show the function starts fresh on every call, so it was never an old copy.
+- Diagnosed by briefly deploying a version that listed secret names, never values, behind the access code. It has been replaced.
+
 ## 2026-12-29: Setup for continuous work
 - Work happens on `agent/work`. `main` is what gets hosted, so pushing work in progress there would deploy it.
 - The repo is public, so context files hold no access code, keys or personal details.

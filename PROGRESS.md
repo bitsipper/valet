@@ -30,10 +30,11 @@ Already fails:
 | Closet, outfits, cutout, trips, offline, backup | bf395ce | Baseline above |
 | Dark fabric keeps its color when brightened | a7d211f | Seen fixed only through the stand-in run, no dedicated check |
 | Gemini studio shots, tagging, lookup, styling, access code, daily caps | 72016fd | App side passes against a stand-in. Server side unverified |
+| Function finds the Gemini key even when its saved name has a trailing space | 95ce654 | Deployed as version 6. `ping` returns `key: true`. First real calls on 2026-12-29: tag 200 in 2.0 s, studio 200 in 9.4 s |
 
 ## In progress
 
-Nothing.
+Nothing. Item 3 is partly shown: tag and studio work live, style and lookup have not been tried.
 
 ## Next
 
@@ -41,14 +42,13 @@ SPEC.md is approved. Start at item 1. Items 1, 2, 5 to 10, 12 to 15 and 18 to 21
 
 ## Blocked
 
-- Items 3 and 4: the server function can't see `GEMINI_API_KEY`. The user says it was added, but the free `ping` action returned `key: false` on 5 tries on 2026-12-29. Likely a different name or a different Supabase project. Recheck with `ping` before asking again.
 - Items 22 and 23, and any check of the hosted site: GitHub Pages is still off (`has_pages: false`, 2026-12-29).
 
 ## Unverified
 
-- The server function's Gemini actions have never run. `ping` works from the workspace, and a missing access code gets a 401 (2026-12-29). Deployed version 1 matches the repo file.
-- The Gemini request fields, model names and transparent background come from docs and articles, not a real response.
-- Studio shot quality, color accuracy, speed and real cost.
+- The user's screenshot shows Safari's side controls, so their phone appears to be an iPhone Duo. Not confirmed. It would let items 18 to 21 be checked on the device.
+- Live `style` and `lookup`.
+- Studio shots beyond one piece. The gray sweatshirt came back transparent, whole, front view, no hanger, with its contrast panels kept. The other 6 test photos have not been run.
 - Anything in Safari or on an iPhone: the worker, the model, file picking, storage limits, and saving a backup file from a Home Screen app. WebKit could not be installed in the build environment.
 - Backup size and memory with 100 or more photographed pieces.
 - Weather by location (Open-Meteo).
