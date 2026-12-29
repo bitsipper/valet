@@ -105,7 +105,7 @@ const LABEL = { layer: 'Layer', top: 'Top', bottom: 'Bottom', shoes: 'Shoes' };
 const clothLabel = (cat, it) => { const list = choices(cat); return `${LABEL[cat]}: ${it.name}, ${list.findIndex(x => x.id === it.id) + 1} of ${list.length}. Swipe or use the arrow keys to change.`; };
 // One outfit laid out as a single picture. The big one on Today can be swiped, the small ones are previews.
 const flat = (list, cls = '') => `<span class="flat ${cls} ${list.some(i => i.category === 'layer') ? '' : 'bare'}">${list.map(i => `<span class="cloth ${i.category}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}</span>`).join('')}</span>`;
-const more = () => S.queue.map((q, i) => [q, i]).filter(([, i]) => i !== S.at).slice(0, 3).map(([q, i]) => `<button type="button" class="look" data-look="${i}" style="${mat(q.pieces)}" aria-label="${esc(q.pieces.map(p => p.name).join(', '))}">${flat(q.pieces)}</button>`).join('');
+const more = () => S.queue.map((q, i) => [q, i]).filter(([q]) => !q.pieces.every(p => S.outfit.some(o => o.id === p.id))).slice(0, 3).map(([q, i]) => `<button type="button" class="look" data-look="${i}" style="${mat(q.pieces)}" aria-label="${esc(q.pieces.map(p => p.name).join(', '))}">${flat(q.pieces)}</button>`).join('');
 function drawToday() {
   const day = new Date().toLocaleDateString('en-US', { weekday: 'long' });
   const lead = `<header class="lead"><h1>${day}</h1><button type="button" class="deg" data-do="weather" aria-label="${S.temp} degrees. Change the weather.">${S.temp}<span>°</span></button></header>`;
@@ -118,7 +118,7 @@ function drawToday() {
   <div class="card glass">${seg('plan', PLANS, S.plan, 'Plan')}
   <div class="around" ${S.around ? '' : 'hidden'}><span>Built around ${esc(byId(S.around)?.name)}</span><button type="button" class="text" data-do="unpin" aria-label="Stop building around this piece">${icon('x', 16)}</button></div>
   <p class="why" aria-live="polite">${why()}</p>
-  <div class="acts"><button type="button" class="btn main" data-do="wear">${wearLabel()}</button><button type="button" class="round" data-do="shuffle" aria-label="Show Another Outfit">${icon('shuffle')}</button>${connected() ? `<button type="button" class="round" data-do="ask" aria-label="Style Me">${icon('wand')}</button>` : ''}</div></div>
+  <div class="acts"><button type="button" class="btn main" data-do="wear">${wearLabel()}</button><span class="also"><button type="button" class="round" data-do="shuffle" aria-label="Show Another Outfit">${icon('shuffle')}</button>${connected() ? `<button type="button" class="round" data-do="ask" aria-label="Style Me">${icon('wand')}</button>` : ''}</span></div></div>
   <div class="more"><h2>Also good today</h2><div class="looks">${more()}</div></div></section>`;
 }
 const wearLabel = () => wornNow() ? icon('check', 18) + 'Wearing This' : 'Wear Today';
@@ -246,8 +246,8 @@ let asking = null;
 function askSheet(text = '') {
   openSheet('Style Me', `<div class="field"><span>What’s the day like?</span><textarea class="in" id="ask" placeholder="Client dinner, want to look relaxed">${esc(text)}</textarea></div>
   <div class="chips">${['Client meeting, no tie', 'Long travel day', 'Dinner somewhere nice', 'Something I never wear'].map(c => `<button type="button" data-chip>${c}</button>`).join('')}</div>
-  <button type="button" class="btn main wide" data-do="ask-go">Get Three Outfits</button>
-  <p class="quiet small">Gemini sees your list of clothes and what you wore recently, not your photos.</p>`, { closed: () => { asking?.abort?.(); asking = null; } });
+  <p class="quiet small">Gemini sees your list of clothes and what you wore recently, not your photos.</p>
+  <button type="button" class="btn main wide" data-do="ask-go">Get Three Outfits</button>`, { closed: () => { asking?.abort?.(); asking = null; } });
 }
 async function askGo() {
   const text = $('#ask').value.trim(), btn = $('[data-do=ask-go]'), job = asking = {};
@@ -452,7 +452,7 @@ function drawTrips() {
   if (t) return drawTrip(S.trip, t);
   const list = [...S.trips].sort((a, b) => b[1].start.localeCompare(a[1].start));
   view.innerHTML = `<section class="page"><header class="head"><h1>Trips</h1>${list.length ? `<button type="button" class="btn" style="min-height:44px" data-do="new-trip">Plan a Trip</button>` : ''}</header>
-  ${list.map(([id, t]) => { const p = pieces(t.ids); return `<button type="button" class="trip" style="${mat(p)}" data-trip="${esc(id)}"><span class="trip-text"><strong>${esc(t.place)}</strong><span class="small">${span(t)}</span><span class="small">${p.length} pieces, ${t.looks.length} looks</span></span>${flat(pieces(t.looks[0]?.ids))}</button>`; }).join('')}
+  <div class="trips">${list.map(([id, t]) => { const p = pieces(t.ids); return `<button type="button" class="trip" style="${mat(p)}" data-trip="${esc(id)}"><span class="trip-text"><strong>${esc(t.place)}</strong><span class="small">${span(t)}</span><span class="small">${p.length} pieces, ${t.looks.length} looks</span></span>${flat(pieces(t.looks[0]?.ids))}</button>`; }).join('')}</div>
   ${list.length ? '' : `<div class="empty"><div class="ghost">${[['blazer', '#253253'], ['trousers', '#cfc3a9'], ['shirt', '#dfe9f5', 'pinstriped'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>Pack less, repeat smarter</h2><p class="quiet">Say where, how long and what’s planned. Valet finds the fewest pieces that cover every day.</p><button type="button" class="btn main" data-do="new-trip">Plan a Trip</button></div>`}</section>`;
 }
 function drawTrip(id, t) {

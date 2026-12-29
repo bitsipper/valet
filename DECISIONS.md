@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: Redesign around the outfit (cdcf37b)
+- The user opened the hosted app on an iPhone Duo, said it was "not looking too good", and pointed to a design reel. Its on-screen principles: one clear hierarchy, an 8px grid, a small type scale, a full-bleed hero, layered glass, ambient light. Read from the on-screen text only, no audio.
+- So: one large overlapping flat lay, one big number (the temperature), controls on glass over it, window light that shifts with the hour.
+- The scrolling row per garment was replaced by swiping the garment itself. Rows forced equal, separate boxes, which made the pieces float apart.
+- The user's screenshots show the page running full width under the 84px strip on the right that holds the camera, clock and battery. The old CSS ignored the right inset, so the strip covered the temperature and one plan choice. Tabs now sit in the free part of the strip.
+- The two-page view is chosen from width and shape, never from a device name or Safari's fold detection.
+
 ## 2026-12-29: The function tolerates spaces around the key's name (95ce654)
 - The secret was saved from a phone as `GEMINI_API_KEY` plus a space, which the Supabase dashboard doesn't show, so the function reported no key. Matching the trimmed name saves the user from fetching the key again.
 - Dead end: redeploying the same code. The logs show the function starts fresh on every call, so it was never an old copy.

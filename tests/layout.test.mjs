@@ -18,6 +18,13 @@ function check(list, pose, where) {
   }
 }
 
+// The main button of a sheet is in view and really on top, without scrolling.
+async function onScreen(page, pose, name, where) {
+  const [b] = await boxes(page, `dialog [data-do=${name}]`);
+  assert.ok(b.y >= 0 && b.b <= pose.h - (pose.bottom || 0) + 1, `${where}: "${b.name}" needs scrolling to reach (${b.y | 0} to ${b.b | 0} of ${pose.h})`);
+  assert.ok(await page.evaluate(([x, y, n]) => document.elementFromPoint(x, y)?.closest(`[data-do=${n}]`), [(b.x + b.r) / 2, (b.y + b.b) / 2, name]), `${where}: something covers "${b.name}"`);
+}
+
 for (const [name, pose] of Object.entries(POSES)) {
   test(`Today fits: ${name}`, async () => {
     const { page, context, errors } = await open(app, pose);
@@ -27,7 +34,19 @@ for (const [name, pose] of Object.entries(POSES)) {
     const [card] = await boxes(page, '.card'), dock = await boxes(page, '.dock > *');
     for (const d of dock) { assert.ok(!hits(card, d), `${name}: the tabs cover the card`); for (const c of clothes) assert.ok(!hits(c, d), `${name}: the tabs cover ${c.name}`); }
     for (const b of await boxes(page, '.card button:not(.text), .dock button, .deg')) assert.ok(b.w >= 43.5 && b.h >= 43.5, `${name}: "${b.name}" is ${b.w | 0}x${b.h | 0}, too small to tap`);
+    const [deg] = await boxes(page, '.deg');
+    for (const c of clothes) assert.ok(!hits(c, deg), `${name}: ${c.name} covers the temperature`);
     assert.deepEqual(errors, []);
+    await context.close();
+  });
+  test(`Labels fit their buttons with Gemini on: ${name}`, async () => {
+    const { page, context } = await open(app, pose, { connected: true });
+    // A label that is wider than its button spills over whatever is beside it.
+    const spills = () => page.$$eval('.card button, .bar button, .body button', els => els.filter(e => e.checkVisibility() && !e.closest('[hidden]')).flatMap(e => { const r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(), b = e.getBoundingClientRect(); return t.left < b.left - 1 || t.right > b.right + 1 ? [`${e.textContent.trim()} (${t.width | 0} in ${b.width | 0})`] : []; }));
+    const whole = async where => { assert.deepEqual(await spills(), [], where); const [card] = await boxes(page, '.card'), list = await boxes(page, '.card, .card button'); check(list, pose, where); for (const b of list) assert.ok(b.b <= pose.h + 1 && b.y >= 0, `${where}: "${b.name}" is off screen`); for (const d of [...await boxes(page, '.dock > *'), ...await boxes(page, '.deg')]) assert.ok(!hits(card, d), `${where}: the card covers "${d.name}"`); };
+    await whole(`${name}, Wear Today`);
+    await page.click('[data-do=wear]'); await whole(`${name}, Wearing This`);
+    await page.click('[data-do=ask]'); await onScreen(page, pose, 'ask-go', `${name}, Style Me`); assert.deepEqual(await spills(), []);
     await context.close();
   });
   test(`Closet, Trips and sheets fit: ${name}`, async () => {
@@ -37,7 +56,8 @@ for (const [name, pose] of Object.entries(POSES)) {
     await page.click('[data-do=settings]'); check(await boxes(page, 'dialog, dialog button, dialog input'), pose, `${name}, Settings`); await page.click('dialog [data-do=close]');
     await page.click('#add'); check(await boxes(page, 'dialog, dialog button'), pose, `${name}, Add Clothes`); await page.click('dialog [data-do=close]');
     await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle');
-    check(await boxes(page, 'dialog, dialog button, dialog input'), pose, `${name}, New Trip`);
+    check(await boxes(page, 'dialog, dialog button, dialog input'), pose, `${name}, New Trip`); await onScreen(page, pose, 'pack', `${name}, New Trip`);
+    const [list] = await boxes(page, 'dialog .list'); for (const b of await boxes(page, 'dialog .list button')) assert.ok(b.r <= list.r && b.x >= list.x, `${name}, New Trip: "${b.name}" is cut off`);
     await page.click('[data-do=pack]'); await page.waitForSelector('.bag'); check(await boxes(page, '.page .head > *, .bag, .bag button, .list'), pose, `${name}, Trip`); assert.equal(await wide(), 0);
     assert.deepEqual(errors, []);
     await context.close();
@@ -49,7 +69,10 @@ test('No piece of clothing sits on the fold when open sideways', async () => {
     const pose = POSES[name], { page, context } = await open(app, pose), fold = pose.w / 2;
     for (const b of await boxes(page, '.hero .cloth, .card, .looks button')) assert.ok(b.r <= fold + 1 || b.x >= fold - 1, `${name}: "${b.name}" crosses the fold on Today`);
     await page.click('[data-tab-to=closet]');
-    for (const b of await boxes(page, '.piece')) assert.ok(b.r <= fold + 1 || b.x >= fold - 1, `${name}: "${b.name}" crosses the fold in Closet`);
+    const clear = async (sel, where) => { for (const b of await boxes(page, sel)) assert.ok(b.r <= fold + 1 || b.x >= fold - 1, `${name}: "${b.name}" crosses the fold in ${where} (${b.x | 0} to ${b.r | 0})`); };
+    await clear('.piece, .page button', 'Closet');
+    await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle'); await page.click('[data-do=pack]'); await page.waitForSelector('.bag');
+    await clear('.bag button, .days figure', 'a trip'); await page.click('[data-do=back]'); await clear('.trip', 'Trips');
     await context.close();
   }
 });

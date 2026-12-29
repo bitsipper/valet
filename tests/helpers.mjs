@@ -36,8 +36,9 @@ export const POSES = {
   'small iPhone': { w: 320, h: 568 },
 };
 
-export async function open({ browser, url }, pose, options = {}) {
+export async function open({ browser, url }, pose, { connected, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: pose.w, height: pose.h }, hasTouch: true, isMobile: true, reducedMotion: 'reduce', ...options });
+  if (connected) await context.addInitScript(() => localStorage.setItem('valet-code', 'test-only')); // shows the Gemini buttons, calls nothing
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const cdp = await context.newCDPSession(page);
