@@ -1,0 +1,73 @@
+// Valet has one owner. Their account is made here, after index.ts has checked the access code, never by public sign-up.
+// No imports, and only types that can be stripped, so the tests can run this file in Node.
+const fail = (status: number, code: string, message: string) => Object.assign(new Error(message), { name: "Fail", status, code });
+
+// deno-lint-ignore no-explicit-any
+function check(error: any) {
+  if (!error) return;
+  if (error.code === "weak_password") throw fail(400, "weak", "Pick a stronger password. Longer is better, and avoid common ones.");
+  if (error.code === "email_address_invalid" || error.code === "validation_failed") throw fail(400, "email", "That email address doesn't look right.");
+  throw error;
+}
+const taken = () => fail(409, "taken", "This closet already has an owner. Sign in with that email.");
+
+/** Makes the owner's account, or gives the owner a new password. Only call this once the access code was verified. */
+// deno-lint-ignore no-explicit-any
+export async function openAccount(db: any, input: { email?: unknown; password?: unknown }): Promise<{ email: string; created: boolean }> {
+  const email = String(input?.email ?? "").trim().toLowerCase(), password = typeof input?.password === "string" ? input.password : "";
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, "email", "That email address doesn't look right.");
+  if (password.length < 8) throw fail(400, "weak", "Use at least 8 characters for the password.");
+  if (new TextEncoder().encode(password).length > 72) throw fail(400, "weak", "That password is too long. Use 72 characters or fewer.");
+  const owner = async (): Promise<string | null> => {
+    const { data, error } = await db.from("members").select("user_id").maybeSingle();
+    if (error) throw error;
+    return data?.user_id ?? null;
+  };
+  // Supabase signs out every session of an account when an admin changes its password.
+  const setPassword = async (id: string) => check((await db.auth.admin.updateUserById(id, { password, email_confirm: true })).error);
+
+  const known = await owner();
+  if (known) {
+    const { data, error } = await db.auth.admin.getUserById(known);
+    if (error) throw error;
+    if (data.user.email?.toLowerCase() !== email) throw taken();
+    await setPassword(known);
+    return { email, created: false };
+  }
+
+  const make = () => db.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { valet: "owner" } });
+  let made = await make(), id: string | undefined = made.data?.user?.id;
+  if (made.error?.code === "email_exists" || made.error?.code === "user_already_exists") {
+    const { data, error } = await db.rpc("find_account", { p_email: email }).maybeSingle();
+    if (error) throw error;
+    if (data?.ours) { id = data.id; await setPassword(data.id); } // an earlier try stopped half way
+    else if (data) { // someone used public sign-up with this email. Start clean, so nothing they set up can sign in.
+      const gone = await db.auth.admin.deleteUser(data.id);
+      if (gone.error) throw gone.error;
+      made = await make(); check(made.error); id = made.data.user.id;
+    } else throw made.error;
+  } else check(made.error);
+
+  const { error } = await db.from("members").insert({ user_id: id });
+  if (error) {
+    if (error.code !== "23505") throw error;
+    if (await owner() !== id) { // another call finished first, with another email
+      await db.auth.admin.deleteUser(id);
+      throw taken();
+    }
+  }
+  return { email, created: true };
+}
+
+/** The user id behind `authorization: Bearer <token>` when it is the owner's, else null. Supabase Auth checks the token and its session. */
+// deno-lint-ignore no-explicit-any
+export async function memberFrom(req: Request, db: any): Promise<string | null> {
+  const token = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
+  if (!token) return null; // also the publishable key, which is not a token
+  const { data, error } = await db.auth.getUser(token);
+  if (error && !(error.status >= 400 && error.status < 500 && error.status !== 429)) throw fail(503, "busy", "Your account can't be checked right now. Try again in a minute.");
+  if (error || !data?.user?.id) return null;
+  const { data: row, error: broken } = await db.from("members").select("user_id").eq("user_id", data.user.id).maybeSingle();
+  if (broken) throw broken;
+  return row?.user_id ?? null;
+}

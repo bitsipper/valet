@@ -1,42 +1,198 @@
-// Keeps the closet on this phone, in IndexedDB.
+// Keeps the closet on this phone, in IndexedDB. Every change also leaves a note in the outbox, in the same
+// transaction, so js/sync.js can send it to the owner's account later. Nothing here talks to the network.
 const COLLECTIONS = ['items', 'wears', 'trips', 'settings'];
+// outbox: 'items/<id>' and friends for a changed record, 'photos/<id>' for a photo to upload, 'drops/<id>' for one that may be unused.
+// meta: 'cloud' holds the account this closet belongs to and how far it has read.
+const STORES = [...COLLECTIONS, 'photos', 'outbox', 'meta'];
+const GRACE = 10000; // Undo lasts about 6 seconds, so an unused photo is kept a little longer than that
+export const photosOf = r => r && !r.hidden ? [r.photo, r.original].filter(Boolean) : [];
+const split = key => { const i = key.indexOf('/'); return [key.slice(0, i), key.slice(i + 1)]; };
+const note = () => ({ n: crypto.randomUUID(), at: Date.now() });
+// The cloud returns keys in its own order, so compare without it.
+const plain = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
+const same = (a, b) => plain(a) === plain(b);
 
-function openLocal() {
+function openLocal(onBlocked) {
   return new Promise((resolve, reject) => {
-    const r = indexedDB.open('valet', 1);
-    r.onupgradeneeded = () => [...COLLECTIONS, 'photos'].forEach(n => r.result.createObjectStore(n));
-    r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error);
+    const r = indexedDB.open('valet', 2);
+    r.onupgradeneeded = e => {
+      if (e.oldVersion < 1) return STORES.forEach(n => r.result.createObjectStore(n));
+      const out = r.result.createObjectStore('outbox'); r.result.createObjectStore('meta');
+      // Everything saved before there was an outbox still has to reach the account once.
+      for (const n of [...COLLECTIONS, 'photos']) r.transaction.objectStore(n).getAllKeys().onsuccess = k => k.target.result.forEach(id => out.put(note(), `${n}/${id}`));
+    };
+    r.onblocked = () => onBlocked?.(); // an old tab is open. This finishes by itself once that one closes.
+    r.onsuccess = () => { const db = r.result; db.onversionchange = () => db.close(); resolve(db); };
+    r.onerror = () => reject(r.error);
   });
 }
 
-export async function openStore(onChange) {
-  try { return await local(await openLocal(), onChange); } catch (e) { return memory(onChange); }
+export async function openStore(onChange, { onBlocked } = {}) {
+  try { return await build(device(await openLocal(onBlocked)), 'device', onChange); } catch (e) { console.error(e); return build(memory(), 'memory', onChange); }
 }
 
-function wrap(maps, onChange, kind, write, erase, photo) {
-  const push = name => onChange(name, new Map(maps[name]));
-  const urls = new Map();
-  COLLECTIONS.forEach(push);
-  return {
-    kind,
-    async set(name, id, data) { await write(name, id, data); maps[name].set(id, data); push(name); },
-    async remove(name, id) { await erase(name, id); maps[name].delete(id); push(name); },
-    async savePhoto(blob) { const id = crypto.randomUUID(); await write('photos', id, blob); return id; },
-    async dropPhoto(id) { await erase('photos', id); URL.revokeObjectURL(urls.get(id)); urls.delete(id); },
-    async photoUrl(id) { if (!urls.has(id)) { const b = await photo(id); urls.set(id, b ? URL.createObjectURL(b) : ''); } return urls.get(id); },
-    photoBlob: photo,
+const ask = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+function device(idb) {
+  navigator.storage?.persist?.().catch(() => {});
+  return async (names, mode, fn) => {
+    let t;
+    try { t = idb.transaction(names, mode); }
+    catch (e) { if (e.name !== 'InvalidStateError') throw e; idb = await openLocal(); t = idb.transaction(names, mode); } // iOS can drop the connection in the background
+    const done = new Promise((ok, no) => { t.oncomplete = ok; t.onabort = () => no(t.error || new Error('Storage stopped')); });
+    done.catch(() => {});
+    let out;
+    try {
+      out = await fn(n => { const s = t.objectStore(n); return { get: id => ask(s.get(id)), has: async id => await ask(s.count(id)) > 0, keys: () => ask(s.getAllKeys()), all: () => ask(s.getAll()), put: (id, v) => ask(s.put(v, id)), delete: id => ask(s.delete(id)) }; });
+    } catch (e) { try { t.abort(); } catch { /* already over */ } throw e; }
+    await done;
+    return out;
   };
 }
-
-async function local(idb, onChange) {
-  const run = (name, mode, fn) => new Promise((resolve, reject) => { const t = idb.transaction(name, mode), r = fn(t.objectStore(name)); t.oncomplete = () => resolve(r.result); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error); });
-  const maps = {};
-  for (const n of COLLECTIONS) { const [k, v] = [await run(n, 'readonly', s => s.getAllKeys()), await run(n, 'readonly', s => s.getAll())]; maps[n] = new Map(k.map((id, i) => [id, v[i]])); }
-  navigator.storage?.persist?.().catch(() => {});
-  return wrap(maps, onChange, 'device', (n, id, d) => run(n, 'readwrite', s => s.put(d, id)), (n, id) => run(n, 'readwrite', s => s.delete(id)), id => run('photos', 'readonly', s => s.get(id)));
+function memory() {
+  const maps = Object.fromEntries(STORES.map(n => [n, new Map()]));
+  let turn = Promise.resolve();
+  return (names, mode, fn) => turn = turn.catch(() => {}).then(() => fn(n => { const m = maps[n]; return { get: async id => m.get(id), has: async id => m.has(id), keys: async () => [...m.keys()], all: async () => [...m.values()], put: async (id, v) => { m.set(id, v); }, delete: async id => { m.delete(id); } }; }));
 }
 
-function memory(onChange) {
-  const photos = new Map(), maps = Object.fromEntries(COLLECTIONS.map(n => [n, new Map()]));
-  return wrap(maps, onChange, 'memory', async (n, id, d) => { if (n === 'photos') photos.set(id, d); }, async (n, id) => { if (n === 'photos') photos.delete(id); }, async id => photos.get(id));
+async function build(tx, kind, onChange) {
+  const maps = {}, urls = new Map(), loose = new Map(); // loose: photos this phone has no room to keep
+  const push = name => onChange(name, new Map(maps[name]));
+  const load = names => tx(names, 'readonly', async at => { for (const n of names) { const [k, v] = await Promise.all([at(n).keys(), at(n).all()]); maps[n] = new Map(k.map((id, i) => [id, v[i]])); } });
+  let hooks = {}, arrived;
+  const others = kind === 'device' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('valet') : null;
+  const tell = names => { try { others?.postMessage(names); } catch { /* closing */ } };
+  if (others) others.onmessage = e => load(e.data).then(() => e.data.forEach(push)).catch(() => {});
+  await load(COLLECTIONS);
+  COLLECTIONS.forEach(push);
+
+  async function change(name, id, data) {
+    await tx([name, 'outbox'], 'readwrite', async at => {
+      const before = name === 'items' ? photosOf(await at(name).get(id)) : [], out = at('outbox');
+      await (data === undefined ? at(name).delete(id) : at(name).put(id, data));
+      await out.put(`${name}/${id}`, note());
+      const kept = name === 'items' ? photosOf(data) : [];
+      for (const p of before) if (!kept.includes(p)) await out.put(`drops/${p}`, note());
+    });
+    data === undefined ? maps[name].delete(id) : maps[name].set(id, data);
+    push(name); tell([name]); hooks.changed?.(true);
+  }
+  const local = id => tx(['photos'], 'readonly', at => at('photos').get(id)).then(b => b || loose.get(id));
+  const forget = id => { urls.get(id)?.then?.(u => URL.revokeObjectURL(u)); urls.delete(id); loose.delete(id); };
+  const wipe = async (at, id) => { await at('photos').delete(id); await at('outbox').delete(`photos/${id}`); };
+
+  return {
+    kind,
+    set: change,
+    remove: (name, id) => change(name, id, undefined),
+    async savePhoto(blob) {
+      const id = crypto.randomUUID();
+      await tx(['photos', 'outbox'], 'readwrite', async at => { await at('photos').put(id, blob); await at('outbox').put(`photos/${id}`, note()); });
+      return id;
+    },
+    async dropPhoto(id) {
+      await tx(['photos', 'outbox'], 'readwrite', async at => { await wipe(at, id); await at('outbox').put(`drops/${id}`, { ...note(), at: 0 }); });
+      forget(id); hooks.changed?.(false);
+    },
+    // Never waits for the network. A photo that isn't here gives '' now, is asked for, and onChange('items') follows when it lands.
+    photoUrl(id) {
+      if (urls.has(id)) return urls.get(id);
+      const url = local(id).then(b => { if (b) return URL.createObjectURL(b); urls.delete(id); hooks.want?.(id); return ''; }, e => { urls.delete(id); throw e; });
+      urls.set(id, url);
+      return url;
+    },
+    // Waits for the download when the photo isn't here. Undefined when it can't be had right now.
+    async photoBlob(id) { return await local(id) || await hooks.fetch?.(id)?.catch(() => undefined); },
+
+    // For js/sync.js only.
+    cloud: {
+      hook(h) { hooks = h; },
+      meta: () => tx(['meta'], 'readonly', at => at('meta').get('cloud')),
+      // Ties this closet to an account. `again` sends everything once more, for an account that was made anew.
+      claim: (user, email, again) => tx(STORES, 'readwrite', async at => {
+        const meta = { user, email, cursor: 0, first: true, at: null };
+        await at('meta').put('cloud', meta);
+        if (again) for (const n of [...COLLECTIONS, 'photos']) for (const id of await at(n).keys()) await at('outbox').put(`${n}/${id}`, note());
+        return meta;
+      }),
+      mark: patch => tx(['meta'], 'readwrite', async at => at('meta').put('cloud', { ...await at('meta').get('cloud'), ...patch })),
+      waiting: () => tx(['outbox'], 'readonly', async at => (await at('outbox').keys()).filter(k => COLLECTIONS.includes(split(k)[0])).length),
+      // Changed records with their current data, and the photos each one still has to upload.
+      pending: () => tx([...COLLECTIONS, 'outbox'], 'readonly', async at => {
+        const out = at('outbox'), [keys, notes] = await Promise.all([out.keys(), out.all()]), n = new Map(keys.map((k, i) => [k, notes[i].n]));
+        return Promise.all(keys.filter(k => COLLECTIONS.includes(split(k)[0])).map(async key => {
+          const [kind, id] = split(key), data = await at(kind).get(id);
+          return { key, n: n.get(key), kind, id, data, photos: (kind === 'items' ? photosOf(data) : []).filter(p => n.has(`photos/${p}`)).map(p => ({ id: p, key: `photos/${p}`, n: n.get(`photos/${p}`) })) };
+        }));
+      }),
+      blob: local,
+      // Clears notes that were sent, except where something changed again in the meantime.
+      settle: sent => tx(['outbox'], 'readwrite', async at => { for (const { key, n } of sent) if ((await at('outbox').get(key))?.n === n) await at('outbox').delete(key); }),
+
+      // Takes in one page from the cloud, with the new cursor, in one transaction. A record with a change waiting here is left alone.
+      async apply(rows, patch, first) {
+        const touched = new Set(), unused = [];
+        const changes = await tx([...COLLECTIONS, 'photos', 'outbox', 'meta'], 'readwrite', async at => {
+          const out = at('outbox'), changes = [];
+          const put = async (kind, id, data) => { await (data === undefined ? at(kind).delete(id) : at(kind).put(id, data)); changes.push([kind, id, data]); touched.add(kind); };
+          for (const { kind, id, data, deleted } of rows) {
+            if (!COLLECTIONS.includes(kind)) continue;
+            const mine = await at(kind).get(id), key = `${kind}/${id}`;
+            if (await out.has(key)) {
+              // The first time, this phone's settings are mostly defaults, so the account's own win.
+              if (first && kind === 'settings' && data) { const both = { ...mine, ...data }; if (!same(mine, both)) await put(kind, id, both); if (same(both, data)) await out.delete(key); }
+              // This phone's version goes up instead. The other one may already have cleared these photos from the cloud, so send them again.
+              if (kind === 'items' && mine) {
+                const now = { ...mine };
+                for (const k of ['photo', 'original']) if (mine[k] && mine[k] !== data?.[k]) {
+                  if (await at('photos').has(mine[k])) await out.put(`photos/${mine[k]}`, note());
+                  else if (data?.[k]) now[k] = data[k];
+                }
+                if (!same(now, mine)) await put(kind, id, now);
+              }
+              continue;
+            }
+            if (deleted) { if (mine !== undefined) await put(kind, id, undefined); } else if (!same(mine, data)) await put(kind, id, data);
+            if (kind === 'items') for (const p of photosOf(mine)) if (!photosOf(data).includes(p)) { await wipe(at, p); unused.push(p); }
+          }
+          await at('meta').put('cloud', { ...await at('meta').get('cloud'), ...patch });
+          return changes;
+        });
+        for (const [kind, id, data] of changes) data === undefined ? maps[kind].delete(id) : maps[kind].set(id, data);
+        unused.forEach(forget);
+        touched.forEach(push);
+        if (touched.size) tell([...touched]);
+      },
+
+      // Photos nothing uses any more, once every record change has been confirmed. `next` is how long until another may be ready.
+      drops: () => tx(['items', 'outbox'], 'readwrite', async at => {
+        const out = at('outbox'), keys = await out.keys(), due = []; let next = 0;
+        if (keys.some(k => COLLECTIONS.includes(split(k)[0]))) return { due, next };
+        const used = new Set((await at('items').all()).flatMap(photosOf));
+        for (const key of keys) {
+          const [kind, id] = split(key); if (kind !== 'drops') continue;
+          const left = (await out.get(key)).at + GRACE - Date.now();
+          if (left > 0) next = Math.min(next || left, left); else if (used.has(id)) await out.delete(key); else due.push(id);
+        }
+        return { due, next };
+      }),
+      async dropped(ids) {
+        await tx(['photos', 'outbox'], 'readwrite', async at => { for (const id of ids) { await wipe(at, id); await at('outbox').delete(`drops/${id}`); } });
+        ids.forEach(forget);
+      },
+
+      // Photos the closet uses that aren't on this phone, the ones on screen before the originals.
+      missing: () => tx(['items', 'photos'], 'readonly', async at => {
+        const have = new Set(await at('photos').keys()), items = (await at('items').all()).filter(i => photosOf(i).length);
+        return [...new Set([...items.map(i => i.photo), ...items.map(i => i.original)])].filter(p => p && !have.has(p) && !loose.has(p));
+      }),
+      // False when the phone is out of space. The photo still shows until the app is closed.
+      async keep(id, blob) {
+        let kept = true;
+        if (![...maps.items.values()].some(i => photosOf(i).includes(id))) return kept; // removed while it was downloading
+        try { await tx(['photos'], 'readwrite', at => at('photos').put(id, blob)); } catch { kept = false; loose.set(id, blob); }
+        clearTimeout(arrived); arrived = setTimeout(() => push('items'), 250);
+        return kept;
+      },
+    },
+  };
 }
