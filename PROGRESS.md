@@ -33,6 +33,12 @@ Already fails:
 | Redesign of Today, and layouts for every iPhone Duo pose. Fixes F5, and F6 when open sideways | cdcf37b to 5e680a0 | `npm test`: 56 of 56, Chromium with simulated insets. Reviewer passed it on the third round. The new layout tests fail on the earlier commits |
 | Function finds the Gemini key even when its saved name has a trailing space | 95ce654 | Deployed as version 6. `ping` returns `key: true`. First real calls on 2026-12-29: tag 200 in 2.0 s, studio 200 in 9.4 s |
 
+## For the next session
+
+- The user liked the redesign on 2026-12-29 and will bring feature feedback next. New features outside SPEC.md need its scope changed first, with their approval.
+- Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
+- `main` is what the phone shows. It holds everything up to 22aed77.
+
 ## In progress
 
 - Item 1: `npm test` exists and covers layout and Today. Still missing: `npm run lint`, and tests for adding a piece, trips, backup, offline and dark.

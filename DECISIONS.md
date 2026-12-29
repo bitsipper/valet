@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: What two failed reviews of the redesign taught (503cb84, 5e680a0)
+- The first tests ran without an access code, so they never saw the extra Style Me button that squeezed Wear Today. Layout tests now run connected, with a pinned piece and a long reason.
+- Letting the buttons wrap fixed the squeeze but made the card taller than a 368px screen. The reason text now has a height limit there and scrolls.
+- A sheet's main button is pinned to the bottom of the sheet, and messages appear above it. Before, it needed scrolling on most poses.
+
 ## 2026-12-29: Redesign around the outfit (cdcf37b)
 - The user opened the hosted app on an iPhone Duo, said it was "not looking too good", and pointed to a design reel. Its on-screen principles: one clear hierarchy, an 8px grid, a small type scale, a full-bleed hero, layered glass, ambient light. Read from the on-screen text only, no audio.
 - So: one large overlapping flat lay, one big number (the temperature), controls on glass over it, window light that shifts with the hour.

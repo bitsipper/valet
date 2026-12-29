@@ -47,6 +47,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - Run: `python3 -m http.server 8123`, then open `http://localhost:8123/`. Port 8123 is one of the two origins the server function allows.
 - Syntax check: `for f in js/*.js sw.js; do node --check $f; done`
 - Tests: `npm install`, `npx playwright install chromium`, then `npm test`. If Playwright can't download a browser, set `CHROMIUM_PATH` to one.
+- Pictures of every iPhone Duo pose, strip included: `npm run shots -- today` (or `closet`, `trips`, then `dark`, then part of a pose name). Look at them after any layout change.
 - Lint: none configured.
 
 ## Deployment facts
