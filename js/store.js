@@ -1,6 +1,5 @@
-// Keeps the closet. On the hosted site: this phone (IndexedDB). In the Claude preview: the page's private storage.
+// Keeps the closet on this phone, in IndexedDB.
 const COLLECTIONS = ['items', 'wears', 'trips', 'settings'];
-const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms, null))]);
 
 function openLocal() {
   return new Promise((resolve, reject) => {
@@ -11,30 +10,7 @@ function openLocal() {
 }
 
 export async function openStore(onChange) {
-  if (window.claude?.use) {
-    const [db, assets] = await within(Promise.all([window.claude.use('db'), window.claude.use('assets')]), 15000) || [];
-    if (db) return cloud(db, assets, onChange);
-  }
   try { return await local(await openLocal(), onChange); } catch (e) { return memory(onChange); }
-}
-
-async function cloud(db, assets, onChange) {
-  await Promise.all(COLLECTIONS.map(name => new Promise(done => {
-    const timer = setTimeout(done, 10000);
-    db.collection(name).onSnapshot(snap => {
-      clearTimeout(timer);
-      onChange(name, new Map(snap.docs.map(d => [d.id, d.data()])));
-      done();
-    }, () => { clearTimeout(timer); done(); });
-  })));
-  return {
-    kind: 'claude', canPhoto: !!assets,
-    set: (name, id, data) => db.doc(`${name}/${id}`).set(data),
-    remove: (name, id) => db.doc(`${name}/${id}`).delete(),
-    async savePhoto(blob) { return (await assets.upload(blob)).id; },
-    async dropPhoto(id) { try { await assets.delete(id); } catch { /* already gone */ } },
-    photoUrl: async id => '/_blob/' + id,
-  };
 }
 
 function wrap(maps, onChange, kind, write, erase, photo) {
@@ -42,7 +18,7 @@ function wrap(maps, onChange, kind, write, erase, photo) {
   const urls = new Map();
   COLLECTIONS.forEach(push);
   return {
-    kind, canPhoto: true,
+    kind,
     async set(name, id, data) { await write(name, id, data); maps[name].set(id, data); push(name); },
     async remove(name, id) { await erase(name, id); maps[name].delete(id); push(name); },
     async savePhoto(blob) { const id = crypto.randomUUID(); await write('photos', id, blob); return id; },

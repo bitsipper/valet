@@ -139,6 +139,17 @@ export function mainColor(cut) {
   return hex(sum);
 }
 
+// Gemini's shot usually arrives transparent. If it comes on plain white, cut it out here.
+export async function trimStudio(blob) {
+  const src = await readPhoto(blob), { width: w, height: h } = src, d = ctxOf(src).getImageData(0, 0, w, h).data;
+  let clear = 0;
+  for (let i = 3; i < d.length; i += 40) if (d[i] < 20) clear++;
+  let alpha = new Uint8ClampedArray(w * h);
+  if (clear > d.length / 40 * 0.08) for (let i = 0; i < alpha.length; i++) alpha[i] = d[i * 4 + 3];
+  else alpha = alphaFrom((await findGarment(src)).mask, w, h);
+  return compose(src, alpha, { light: false, size: 1100 });
+}
+
 export const toBlob = (c, type = 'image/webp', q = 0.88) => new Promise(r => c.toBlob(r, type, q));
 export async function smallJpeg(source, max = 1000) {
   const k = Math.min(1, max / Math.max(source.width, source.height)), c = canvas(Math.round(source.width * k), Math.round(source.height * k)), x = ctxOf(c);

@@ -2,7 +2,7 @@
 
 A personal closet. Photograph your clothes, get outfits for the weather and the day, and pack the smallest bag that covers a trip.
 
-There is no build step and no server. Everything here is static files.
+The app is static files with no build step. One small server function talks to Gemini.
 
 ## Put it on your phone
 
@@ -12,7 +12,8 @@ There is no build step and no server. Everything here is static files.
 
 ## What it does
 
-- **Photo cleanup on the phone.** A small model (U2-Net) finds the garment, then the app evens the light, trims and centers it. Photos aren't uploaded anywhere. The first cutout downloads about 20 MB, once.
+- **Photo cleanup on the phone.** A small model (U2-Net) finds the garment, then the app evens the light, trims and centers it. This part never uploads a photo. The first cutout downloads about 20 MB, once.
+- **Studio shots, optional.** Gemini redraws a hanging or folded piece as a clean product photo, reads its details, and styles outfits on request. Photos go to Google only when this is turned on.
 - **Outfits.** Rules score every combination on warmth, dressiness, color, pattern and what you wore recently. Swipe any piece to change it.
 - **Trips.** Finds the fewest pieces that cover every work day, casual day and evening.
 - **Works offline** after the first visit.
@@ -21,7 +22,13 @@ There is no build step and no server. Everything here is static files.
 
 On this site, clothes and photos stay in the phone's browser storage. Use **Closet, Settings, Save a Backup** now and then, because deleting the app deletes the closet. No photos are stored in this repo.
 
-When the same files run as a page inside Claude, data is saved privately with that page, and Claude can also read garment details from photos, look up style numbers and style outfits.
+## Turning on Gemini
+
+1. Create a key in Google AI Studio with billing on.
+2. In Supabase, project **valet**, add it as an Edge Function secret named `GEMINI_API_KEY`.
+3. In the app: **Closet, Settings**, enter the access code, **Connect**.
+
+The function only answers requests with a valid access code (stored as a hash in `access_codes`) and stops at 150 studio shots and 400 text requests a day.
 
 ## Files
 
@@ -31,15 +38,15 @@ When the same files run as a page inside Claude, data is saved privately with th
 | `js/engine.js` | Outfit scoring and trip packing |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup |
 | `js/art.js` | Drawn garments, used for samples and pieces without photos |
-| `js/store.js` | Saving, on the phone or in Claude |
-| `js/brain.js` | The Claude features |
+| `js/store.js` | Saving on the phone |
+| `js/brain.js` | Calls to the server function |
+| `supabase/functions/valet/index.ts` | The server function: Gemini, access code, daily caps |
 
 Run it locally with `python3 -m http.server`.
 
 ## Not built yet
 
-- Gemini cleanup that removes wrinkles and redraws a piece as a studio shot
-- Sync between devices on the hosted site
+- Sync between devices
 - Dresses and accessories
 
 ## Credits
