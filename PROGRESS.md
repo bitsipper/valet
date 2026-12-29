@@ -34,18 +34,18 @@ Already fails:
 | Function finds the Gemini key even when its saved name has a trailing space | 95ce654 | Deployed as version 6. `ping` returns `key: true`. First real calls on 2026-12-29: tag 200 in 2.0 s, studio 200 in 9.4 s |
 | Feedback round 1, item 1: outfits, shuffles, Style Me and trips without shoes | 3c12f5c, d68582a | `tests/engine.test.mjs`, `tests/screens.test.mjs`. No change for closets with shoes in 7,633 comparisons |
 | Feedback round 1, items 2 and 3: the store's own photo by style number or product link, and a listing page to tick | 0dbe027, d68582a | `tests/products.test.mjs`, `tests/brain.test.mjs`, `tests/screens.test.mjs`. **Only stand-ins and invented stores so far** |
-| Feedback round 1, item 4: sign-in, and a cloud copy that restores on any phone | 76c42b8, d68582a | `tests/account`, `sync`, `rls`, `signin`. Row level security checked in real Postgres. The real function ran in Deno against a fake Supabase. **Not live yet** |
+| Feedback round 1, item 4: sign-in, and a cloud copy that restores on any phone | 76c42b8, d68582a | `tests/account`, `sync`, `rls`, `signin`. Row level security checked in real Postgres. The real function ran in Deno against a fake Supabase. Live since 2026-12-29: migration 0002 applied, function version 7. With the public key or no sign-in, the function, all tables and the bucket refuse or return nothing |
 | Feedback round 1, item 5: brand and color filters | 3c12f5c, d68582a | `tests/filter.test.mjs`, `tests/screens.test.mjs` |
 | Fixes from the review of round 1 (8 bugs, 3 of which could lose photos) | d62af74 and the commit after it | `npm test`: 196 of 196. Ten of the new checks fail on d68582a. The reviewer confirmed all 8 in a second look |
 
 ## For the next session
 
-- Feedback round 1 (2026-12-29) is on `agent/work` only. To put it live, with the user's yes: apply migration 0002, deploy the function (three files, `verify_jwt` off), then merge to `main`. Then the user creates their account on the phone that has Gemini on, so no code is typed.
-- After it is live, check with the user: one real style number, one product link, one listing page, and the closet on a second browser.
-
+- Feedback round 1 went live on 2026-12-29 with the user's yes. The user still has to create their account on the phone that has Gemini on.
+- Their real backup (8 pieces, 16 photos) was restored, uploaded to the stand-in cloud and restored on a second browser with nothing missing.
+- Check with the user next: the account works, one real style number, one product link, one listing page, and the closet on a second browser.
 - The user liked the redesign on 2026-12-29 and will bring feature feedback next. New features outside SPEC.md need its scope changed first, with their approval.
 - Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
-- `main` is what the phone shows. It holds everything up to 22aed77.
+- `main` is what the phone shows. It holds everything in `agent/work` up to feedback round 1.
 - SPEC.md needs the user's approval for three changes that their feedback implies: (a) constraints and items 15 to 17 say "access code" where it is now the owner's sign-in, and photos are reached with that sign-in, not only through the server function, (b) an outfit needs a top and a bottom, shoes optional, (c) add store photos by style number, link and listing page, and the brand filter, to the acceptance items.
 
 ## In progress
@@ -53,7 +53,7 @@ Already fails:
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 is fixed with a test. F2 and F3 are open.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
-- Items 15 to 17: built and tested against stand-ins. Not live.
+- Items 15 to 17: live. The outsider half of 17 was checked against the live project. The rest waits for the user's account.
 - Item 3: tag and studio work live. Style and lookup have not been tried.
 - Items 18 and 19: pass in a resized browser. Not yet confirmed on the phone.
 - Item 20: open sideways has even columns and nothing on the fold on Today, the Closet grid, the trip bag and trip cards. Still open: open upright (the fold runs across the middle), the Also pack rows, Delete Trip, the empty Trips drawing, and a piece opening beside the grid.
@@ -69,7 +69,7 @@ Small leftovers from the reviews:
 
 ## Next
 
-SPEC.md is approved. First put feedback round 1 live (see above). Then finish item 1 and item 2. Items 1, 2, 5 to 10, 12 to 15 and 18 to 21 can be built and tested with stand-ins while the blocked items wait.
+SPEC.md is approved. Finish item 1, then item 2. Items 1, 2, 5 to 10, 12 to 15 and 18 to 21 can be built and tested with stand-ins while the blocked items wait.
 
 ## Blocked
 
