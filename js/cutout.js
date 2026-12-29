@@ -108,7 +108,8 @@ export function compose(source, alpha, { light = true, size = 900 } = {}) {
   // Even the light using the brightest part of the fabric. One gain for all channels, so hue is untouched.
   bright.sort((a, b) => a - b);
   const top = bright[Math.floor(bright.length * 0.95)] || 255, middle = bright[bright.length >> 1] || 128;
-  const gain = light ? Math.min(1.35, Math.max(1, middle > 105 ? 246 / top : 1.06)) : 1;
+  // Only pale fabric gets a real lift. Lifting a dark coat would change its color.
+  const gain = light ? (middle > 165 ? Math.min(1.18, Math.max(1, 244 / top)) : 1.04) : 1;
   for (let i = 0; i < alpha.length; i++) {
     const o = i * 4;
     if (gain !== 1) for (let c = 0; c < 3; c++) d[o + c] *= gain;
