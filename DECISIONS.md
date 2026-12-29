@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: The user clears every release
+- The user wants to test first: "it should only merge once I clear it so we test correctly". The standing permission to merge after a passing review is gone. The one for deploying the function and its database went with it, because those also change the live app without a merge.
+
 ## 2026-12-29: One plan, in SPEC.md
 - ROADMAP.md existed for a few minutes. The user had it merged into SPEC.md so there are no competing files that a new session has to reconcile. Item numbers 1 to 23 kept their meaning, new items follow from 24.
 - The user's three requests are quoted in SPEC.md. The details under them (one call a day, rules underneath, no trained model, the 20 morning test) are proposals they saw and had merged.

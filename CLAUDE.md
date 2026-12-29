@@ -63,14 +63,17 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 ## Deployment facts
 
 - Hosting is meant to be GitHub Pages from `main`, at `https://bitsipper.github.io/valet/`. Pushing to `main` deploys once Pages is on. `agent/work` does not deploy.
-- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs approval unless SPEC.md gives standing permission. Deploy all three of its files together, with `verify_jwt` off.
+- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy all three of its files together, with `verify_jwt` off.
 - Order for the account release: migration 0002, then the function, then `main`. After it, never put an older `js/store.js` back: it can't open the upgraded phone database and would show an empty closet.
 
 ## WORKING RULES
 
 One path:
-- `main` is the truth, for the code and for these files. Start every session from it: bring `agent/work` up to `main` first.
-- `agent/work` only holds work in progress, because `main` is what the phone loads. When a piece of work is finished and checked, merge it to `main` in the same session, notes included. End with both at the same commit, or say plainly what is unfinished and why.
+- `main` is the truth, for the code and for these files. Start every session from it: bring `agent/work` up to `main` first, and look for work there that still waits for clearance.
+- All work happens on `agent/work`, because `main` is what the phone loads.
+- Never merge to `main` until the user clears that merge. Passing tests, a passing review or an earlier yes is not clearance. This includes notes.
+- When work is ready, say so and ask: what changed, how it was checked, pictures of changed screens, what could not be tested, and what the user should try. After their yes, merge in the same session, notes included, so both end at the same commit.
+- If a session ends with something waiting for clearance, say so and put it at the top of "For the next session" in PROGRESS.md.
 
 Start of every session, and after any compaction:
 - Read SPEC.md, PROGRESS.md and recent entries in DECISIONS.md.

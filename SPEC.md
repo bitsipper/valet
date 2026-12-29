@@ -29,8 +29,7 @@ After that, the suggestions come from something that understands the clothes and
 
 ## Standing permissions for this spec
 
-- Deploy the `valet` server function and its database changes, without asking. Deleting the user's data still needs a yes.
-- Merge `agent/work` to `main` once the reviewer has passed the items in the merge.
+- None for releases. Merging to `main`, deploying the `valet` server function and changing its database each need the user's yes, every time, so they can test first.
 - Spend up to $5 in total on Gemini for testing, counted from `daily_usage`. The user's own use doesn't count.
 
 ## Out of scope
