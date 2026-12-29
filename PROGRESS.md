@@ -38,16 +38,15 @@ Already fails:
 | Feedback round 1, item 5: brand and color filters | 3c12f5c, d68582a | `tests/filter.test.mjs`, `tests/screens.test.mjs` |
 | Fixes from the review of round 1 (8 bugs, 3 of which could lose photos) | d62af74 and the commit after it | `npm test`: 196 of 196. Ten of the new checks fail on d68582a. The reviewer confirmed all 8 in a second look |
 | Blank screen after the round 1 release, and a real app icon | 268006d | `tests/update.test.mjs`, `npm test`: 201 of 201. The phone's path replayed with the real backup, 8 of 8 pieces back |
-| Item 35, code for the dev copy | the commit after 97236ec, on `agent/work` | `tests/dev.test.mjs`, `npm test`: 207 of 207. Both closets side by side in real Postgres, neither owner reaches the other. The dev function ran in Deno against a fake Supabase and touched no real table |
 
 ## For the next session
 
-- Waiting for clearance on `agent/work`: the rule that the user clears every release, and the code for the dev copy (item 35). The user should try it as Valet Dev first. See `git log origin/main..origin/agent/work`.
-- Item 35 still needs, each with the user: their yes to create the `dev_` tables, `photos-dev` and `valet-dev` in Supabase, a dev access code, and a Vercel project named `valet-dev` that follows `agent/work`. Until the Vercel project follows `agent/work` it would serve `main`, which has no `js/place.js` and talks to the real closet, so nobody should sign in there before that.
 - Follow "Order of work" in SPEC.md. First is item 30, recording suggestions and choices. Its migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
 - Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
+- Nothing is waiting for clearance. Check with `git log origin/main..origin/agent/work`.
+- Open gap: the user can't try unmerged work on their phone, because only `main` is hosted. A preview needs an address of its own. Another path on `bitsipper.github.io` would share the real closet's storage and could damage it.
 
 ## In progress
 

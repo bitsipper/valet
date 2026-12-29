@@ -13,7 +13,7 @@ const taken = () => fail(409, "taken", "This closet already has an owner. Sign i
 
 /** Makes the owner's account, or gives the owner a new password. Only call this once the access code was verified. */
 // deno-lint-ignore no-explicit-any
-export async function openAccount(db: any, input: { email?: unknown; password?: unknown }, dev = false): Promise<{ email: string; created: boolean }> {
+export async function openAccount(db: any, input: { email?: unknown; password?: unknown }): Promise<{ email: string; created: boolean }> {
   const email = String(input?.email ?? "").trim().toLowerCase(), password = typeof input?.password === "string" ? input.password : "";
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, "email", "That email address doesn't look right.");
   if (password.length < 8) throw fail(400, "weak", "Use at least 8 characters for the password.");
@@ -35,13 +35,12 @@ export async function openAccount(db: any, input: { email?: unknown; password?: 
     return { email, created: false };
   }
 
-  const make = () => db.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { valet: dev ? "dev-owner" : "owner" } });
+  const make = () => db.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { valet: "owner" } });
   let made = await make(), id: string | undefined = made.data?.user?.id;
   if (made.error?.code === "email_exists" || made.error?.code === "user_already_exists") {
     const { data, error } = await db.rpc("find_account", { p_email: email }).maybeSingle();
     if (error) throw error;
     if (data?.ours) { id = data.id; await setPassword(data.id); } // an earlier try stopped half way
-    else if (data && dev) throw fail(409, "taken", "That email is used in the real app. Pick another one for the dev copy."); // never touch the real account
     else if (data) { // someone used public sign-up with this email. Start clean, so nothing they set up can sign in.
       const gone = await db.auth.admin.deleteUser(data.id);
       if (gone.error) throw gone.error;

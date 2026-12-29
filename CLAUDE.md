@@ -21,7 +21,6 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup. The model runs in a worker |
 | `js/brain.js` | Calls to the server function: tag, studio, lookup, page, photo, style |
 | `js/store.js` | IndexedDB: `items`, `wears`, `trips`, `settings`, `photos`, plus `outbox` (changes not in the cloud yet) and `meta` |
-| `js/place.js` | Decides from the web address whether this is the real app or the dev copy, and which tables, bucket and function go with it |
 | `js/account.js` | The owner's sign-in, through Supabase Auth with plain fetch |
 | `js/sync.js` | Keeps the phone and the cloud copy the same. The phone always works alone |
 | `js/art.js`, `js/samples.js` | Drawn garments and the sample closet |
@@ -29,10 +28,8 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `sw.js` | Offline support. Lists every file in the app shell, and keeps each version whole |
 | `index.html` | Also holds the small script that explains and repairs a failed start. It must not depend on any other file |
 | `tests/` | Logic, browser and database tests. `helpers.mjs` holds every iPhone Duo size, with its strip. `cloud.mjs` is a stand-in for the Supabase project |
-| `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `products.ts` (reads store pages safely), `accounts.ts` (one owner), `place.ts` (real or dev) |
+| `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `products.ts` (reads store pages safely), `accounts.ts` (one owner) |
 | `supabase/migrations/` | Database, photo bucket and row level security |
-| `supabase/dev-copy.mjs` | Turns a migration into the dev copy's version of it |
-| `vercel.json` | Hosting settings for the dev copy: plain files, no build |
 
 ## Conventions the code follows
 
@@ -56,7 +53,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 
 ## Commands
 
-- Run: `python3 -m http.server 8123`, then open `http://localhost:8123/`. It counts as the dev copy, like every address except the live one.
+- Run: `python3 -m http.server 8123`, then open `http://localhost:8123/`. Port 8123 is one of the two origins the server function allows.
 - Syntax check: `for f in js/*.js sw.js; do node --check $f; done`
 - Function type check: `deno check supabase/functions/valet/index.ts`. The npm package `deno` works when Deno isn't installed.
 - Tests: `npm install`, `npx playwright install chromium`, then `npm test`. If Playwright can't download a browser, set `CHROMIUM_PATH` to one.
@@ -66,10 +63,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 ## Deployment facts
 
 - Hosting is meant to be GitHub Pages from `main`, at `https://bitsipper.github.io/valet/`. Pushing to `main` deploys once Pages is on. `agent/work` does not deploy.
-- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy all of its files together, with `verify_jwt` off.
-- The dev copy is hosted by Vercel from `agent/work`, so a push there updates it. It has its own tables (`dev_...`), bucket (`photos-dev`), function (`valet-dev`), account and access code, inside the same Supabase project. It shares the Gemini key, with lower daily caps.
-- `valet-dev` is deployed from the same files as `valet`, with `DEV` in `place.ts` set to true. Never commit it as true.
-- Every migration runs in the dev copy first: `node supabase/dev-copy.mjs supabase/migrations/<file>`. It refuses anything that would touch a real table.
+- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy all three of its files together, with `verify_jwt` off.
 - Order for the account release: migration 0002, then the function, then `main`. After it, never put an older `js/store.js` back: it can't open the upgraded phone database and would show an empty closet.
 
 ## WORKING RULES
@@ -78,7 +72,7 @@ One path:
 - `main` is the truth, for the code and for these files. Start every session from it: bring `agent/work` up to `main` first, and look for work there that still waits for clearance.
 - All work happens on `agent/work`, because `main` is what the phone loads.
 - Never merge to `main` until the user clears that merge. Passing tests, a passing review or an earlier yes is not clearance. This includes notes.
-- When work is ready, push it to `agent/work` so it reaches the dev copy, check that it opens there, then ask: what changed, how it was checked, what could not be tested, and what to try on the phone in Valet Dev. Updating the dev copy needs no yes, the live app always does. After their yes, merge in the same session, notes included, so both end at the same commit.
+- When work is ready, say so and ask: what changed, how it was checked, pictures of changed screens, what could not be tested, and what the user should try. After their yes, merge in the same session, notes included, so both end at the same commit.
 - If a session ends with something waiting for clearance, say so and put it at the top of "For the next session" in PROGRESS.md.
 
 Start of every session, and after any compaction:

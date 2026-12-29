@@ -14,15 +14,6 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png?2">
 <link rel="icon" href="icons/icon-180.png?2">
 <link rel="stylesheet" href="css/app.css">
-<script>
-// The dev copy gets its own name and icon on the Home Screen. js/place.js decides everything else about it.
-if (location.hostname !== 'bitsipper.github.io') {
-  document.title = 'Valet Dev';
-  document.querySelector('meta[name=apple-mobile-web-app-title]').content = 'Valet Dev';
-  document.querySelector('link[rel=manifest]').remove();
-  [].forEach.call(document.querySelectorAll('link[rel$=icon]'), function (l) { l.href = 'icons/icon-dev-180.png'; });
-}
-</script>
 </head>
 <body>
 <main id="view" tabindex="-1"><p class="boot">Opening Valet…</p></main>
@@ -46,7 +37,7 @@ if (location.hostname !== 'bitsipper.github.io') {
     if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('valet-') === 0 && n.indexOf('model') < 0; }).map(function (n) { return caches.delete(n); })); }));
     if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
     var files = [].slice.call(document.querySelectorAll('link[rel=stylesheet], script[src]')).map(function (e) { return e.href || e.src; });
-    ['account', 'art', 'brain', 'color', 'cutout', 'engine', 'filter', 'icons', 'place', 'samples', 'store', 'sync'].forEach(function (n) { files.push(new URL('js/' + n + '.js', location.href).href); });
+    ['account', 'art', 'brain', 'color', 'cutout', 'engine', 'filter', 'icons', 'samples', 'store', 'sync'].forEach(function (n) { files.push(new URL('js/' + n + '.js', location.href).href); });
     jobs = jobs.concat(files.map(function (f) { return fetch(f, { cache: 'reload' }); }));
     var wait = new Promise(function (ok) { setTimeout(ok, 15000); });
     Promise.race([Promise.all(jobs).catch(function () {}), wait]).then(function () { location.reload(); });

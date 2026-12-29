@@ -5,7 +5,6 @@ import { paperFor, toLch, colorName } from './color.js';
 import { filterCloset, brandOptions, colorOptions } from './filter.js';
 import { outfits, reason, packTrip, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
 import { openStore } from './store.js';
-import { DEV } from './place.js';
 import { startSync } from './sync.js';
 import { account, signIn, createAccount, signOut, onAccount } from './account.js';
 import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, styleMe, studioShot } from './brain.js';
@@ -123,7 +122,7 @@ const flat = (list, cls = '') => `<span class="flat ${cls} ${shape(list)}">${lis
 const more = () => S.queue.map((q, i) => [q, i]).filter(([q]) => !q.pieces.every(p => S.outfit.some(o => o.id === p.id))).slice(0, 3).map(([q, i]) => `<button type="button" class="look" data-look="${i}" style="${mat(q.pieces)}" aria-label="${esc(q.pieces.map(p => p.name).join(', '))}">${flat(q.pieces)}</button>`).join('');
 function drawToday() {
   const day = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  const lead = `<header class="lead"><h1>${day}${DEV ? ' · Dev' : ''}</h1><button type="button" class="deg" data-do="weather" aria-label="${S.temp} degrees. Change the weather, layer and shoes.">${S.temp}<span>°</span></button></header>`;
+  const lead = `<header class="lead"><h1>${day}</h1><button type="button" class="deg" data-do="weather" aria-label="${S.temp} degrees. Change the weather, layer and shoes.">${S.temp}<span>°</span></button></header>`;
   const need = missing();
   if (need.length || !S.outfit) {
     view.innerHTML = `<section class="today none">${lead}<div class="empty"><div class="ghost">${[['shirt', '#f4f4f1'], ['trousers', '#cfc3a9'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>${need.length === 2 ? 'Your closet is empty' : 'Almost enough for an outfit'}</h2><p class="quiet">An outfit needs a top and a bottom. Shoes and layers are welcome, not required. ${need.length === 1 ? `Still missing: a ${need[0]}.` : ''}</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div></section>`;
@@ -600,12 +599,11 @@ const syncLine = () => {
 };
 function settingsSheet() {
   const a = account(), stored = store?.kind === 'device';
-  openSheet('Settings', `${DEV ? '<p class="small" id="dev-note">This is the dev copy. It has its own closet and account, and can’t reach your real one.</p>' : ''}${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
+  openSheet('Settings', `${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
     : `<div class="offer"><h2>Keep your closet for good</h2><p class="quiet small">Right now it’s only on this phone. With an account, every piece, photo, outfit and trip is saved, and comes back on any phone you sign in to.</p><button type="button" class="btn main wide" data-do="sign-in">${savedCode() ? 'Create Account' : 'Sign In'}</button></div>`}
   <div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}</div>
   <p class="quiet small">${a || savedCode() ? 'Gemini finds store photos, makes studio shots and styles outfits. Your photos go to Google when it’s on. Each studio shot costs about 3 cents on your key.' : 'An account also turns on store photos, studio shots, automatic details and Style Me.'}</p>
   ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
-  if (DEV) globalThis.caches?.keys().then(k => { const v = k.find(n => /^valet-[0-9a-f]{12}$/.test(n)); if (v) $('#dev-note')?.append(` Version ${v.slice(6, 12)}.`); }).catch(() => {}); // to tell versions apart while testing
 }
 // mode: in, new (first account), reset (forgot password). The last two need the access code, which this phone may already have.
 function signSheet(mode = account() || !savedCode() ? 'in' : 'new', email = account()?.email || $('#s-email')?.value || '') {
@@ -613,7 +611,6 @@ function signSheet(mode = account() || !savedCode() ? 'in' : 'new', email = acco
   openSheet(t[0], `<form id="sign" data-mode="${mode}" novalidate>
   <p id="sign-note" role="alert" hidden></p>
   ${mode === 'new' ? '<p class="quiet">Your closet on this phone moves into the account. After this, you only ever need your email and password.</p>' : ''}
-  ${DEV && mode !== 'in' ? '<p class="quiet small">Use a different email than in the real app, such as you+dev@example.com.</p>' : ''}
   <div class="field"><label for="s-email">Email</label><input class="in" id="s-email" type="email" name="email" value="${esc(email)}" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"></div>
   <div class="field"><label for="s-pass">${mode === 'in' ? 'Password' : 'New password, 10 characters or more'}</label><input class="in" id="s-pass" type="password" name="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" maxlength="72"></div>
   ${code ? '<div class="field"><label for="s-code">Access code</label><input class="in" id="s-code" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="24"></div><p class="quiet small">Only needed for this step. It proves the closet is yours.</p>' : ''}
@@ -785,7 +782,6 @@ function onChange(name, map) {
   itemCache = null;
   if (S.loaded) later();
 }
-document.body.toggleAttribute('data-dev', DEV);
 fit(); ambient(); refill(); drawDock(); go('today');
 window.valetStarted = true; // index.html steps in when this line is never reached
 const ready = (async () => {
