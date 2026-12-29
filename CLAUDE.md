@@ -16,15 +16,19 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `index.html`, `css/app.css` | Page shell and all styles |
 | `js/app.js` | State (`S`), screens, sheets, events. The only file that touches the page |
 | `js/engine.js` | Outfit scoring, outfit reason text, trip packing. Pure functions |
-| `js/color.js` | OKLCH conversion, color names, paper color. Pure functions |
+| `js/color.js` | OKLCH conversion, color names and families, paper color. Pure functions |
+| `js/filter.js` | Closet filters by category, brand and color. Pure functions |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup. The model runs in a worker |
-| `js/brain.js` | Calls to the server function: tag, studio, lookup, style |
-| `js/store.js` | IndexedDB: `items`, `wears`, `trips`, `settings`, `photos` |
+| `js/brain.js` | Calls to the server function: tag, studio, lookup, page, photo, style |
+| `js/store.js` | IndexedDB: `items`, `wears`, `trips`, `settings`, `photos`, plus `outbox` (changes not in the cloud yet) and `meta` |
+| `js/account.js` | The owner's sign-in, through Supabase Auth with plain fetch |
+| `js/sync.js` | Keeps the phone and the cloud copy the same. The phone always works alone |
 | `js/art.js`, `js/samples.js` | Drawn garments and the sample closet |
 | `model/` | ONNX Runtime Web and the U2-Net model. Vendored, don't edit |
 | `sw.js` | Offline support. Lists every file in the app shell |
-| `tests/` | Browser tests. `helpers.mjs` holds every iPhone Duo size, with its strip |
-| `supabase/` | The Edge Function `valet` and the database migration |
+| `tests/` | Logic, browser and database tests. `helpers.mjs` holds every iPhone Duo size, with its strip. `cloud.mjs` is a stand-in for the Supabase project |
+| `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `products.ts` (reads store pages safely), `accounts.ts` (one owner) |
+| `supabase/migrations/` | Database, photo bucket and row level security |
 
 ## Conventions the code follows
 
@@ -33,7 +37,10 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - Text from people, Gemini or files goes through `esc()` or `textContent`. Never into HTML raw.
 - Gemini output is validated in `clean()` and `styleMe()` in `js/brain.js` before use.
 - Writes go through `write()`, which waits for storage and shows a message when saving fails.
-- Every Gemini feature has an on-phone fallback. The app must work with no access code.
+- Every Gemini feature has an on-phone fallback. The app must work with no account and no access code.
+- Every change goes through `store.set`, `remove`, `savePhoto` or `dropPhoto`, which also queue it for the cloud. Never write to IndexedDB another way.
+- An outfit needs a top and a bottom. Shoes and a layer are optional, so code must cope with neither.
+- A picture from a store is used as it is. Nothing is redrawn unless the user asks.
 - The interface is black and white. Color comes from the clothes and `paperFor()`. No brand color.
 - Title case for buttons, sentence case elsewhere, plain words, no em dashes. Touch targets are at least 44px.
 - Spacing sits on an 8px grid. Type has four sizes (`--big`, `--title`, `--text`, `--small`), plus 11px for tab labels.
@@ -46,6 +53,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 
 - Run: `python3 -m http.server 8123`, then open `http://localhost:8123/`. Port 8123 is one of the two origins the server function allows.
 - Syntax check: `for f in js/*.js sw.js; do node --check $f; done`
+- Function type check: `deno check supabase/functions/valet/index.ts`. The npm package `deno` works when Deno isn't installed.
 - Tests: `npm install`, `npx playwright install chromium`, then `npm test`. If Playwright can't download a browser, set `CHROMIUM_PATH` to one.
 - Pictures of every iPhone Duo pose, strip included: `npm run shots -- today` (or `closet`, `trips`, then `dark`, then part of a pose name). Look at them after any layout change.
 - Lint: none configured.
@@ -53,7 +61,8 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 ## Deployment facts
 
 - Hosting is meant to be GitHub Pages from `main`, at `https://bitsipper.github.io/valet/`. Pushing to `main` deploys once Pages is on. `agent/work` does not deploy.
-- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs approval unless SPEC.md gives standing permission.
+- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs approval unless SPEC.md gives standing permission. Deploy all three of its files together, with `verify_jwt` off.
+- Order for the account release: migration 0002, then the function, then `main`. After it, never put an older `js/store.js` back: it can't open the upgraded phone database and would show an empty closet.
 
 ## WORKING RULES
 

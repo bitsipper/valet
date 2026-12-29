@@ -47,4 +47,9 @@ test('Style: shoes are optional, and stay out when they are not wanted', async (
   says({ outfits: [{ ids: ['s', 'b', 't'], why: 'x' }, { ids: ['t', 'b'] }, { ids: ['t', 's'] }, { ids: ['w', 'b'] }, null, { ids: 7 }] }); const ids = o => o.pieces.map(i => i.id).join('');
   assert.deepEqual((await brain.styleMe(items, ctx, '')).map(ids), ['tbs', 'tb']); assert.equal(sent.shoes, true); assert.deepEqual(sent.clothes.map(c => c.id), ['t', 'b', 's', 'l']);
   assert.deepEqual((await brain.styleMe(items, { ...ctx, shoes: false }, '')).map(ids), ['tb', 'tb']); assert.equal(sent.shoes, false); assert.deepEqual(sent.clothes.map(c => c.id), ['t', 'b', 'l']);
+  assert.deepEqual((await brain.styleMe(items, { ...ctx, shoes: false, around: 's' }, '')).map(ids), ['tbs', 'tb'], 'shoes you build around stay in'); assert.equal(sent.shoes, true); assert.deepEqual(sent.clothes.map(c => c.id), ['t', 'b', 's', 'l']);
+});
+test('A list entry keeps only a real category as its guess', async () => {
+  const p = { name: 'Tee', url: 'https://store.com/1', images: ['https://a.store.com/1.jpg'] }; says({ kind: 'list', products: [{ ...p, guess: { category: 'top', kind: 'tee' } }, { ...p, name: 'Hat', guess: { category: 'hat', kind: '<b>' } }] });
+  assert.deepEqual((await brain.readPage('https://store.com/')).products.map(x => x.guess), [{ category: 'top', kind: 'tee' }, {}]);
 });

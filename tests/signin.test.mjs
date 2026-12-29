@@ -65,3 +65,14 @@ test('A session that ended says so and keeps everything', async () => {
   await page.click('.note [data-do=sign-in]'); assert.equal(await page.inputValue('#s-email'), EMAIL); await page.fill('#s-pass', PASS); await page.click('[data-do=sign-go]'); await closed(page); await until(() => [...cloud.live('items').values()].some(i => i.name === 'Later Shirt'), 'the change made meanwhile was not sent');
   await context.close();
 });
+test('Only the owner’s sign-in opens the server function', async () => {
+  const { memberFrom } = await import('../supabase/functions/valet/accounts.ts'), cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); cloud.addStranger('stranger@example.com', PASS); cloud.actions.lookup = async () => ({ name: 'Secret' });
+  const enter = async email => { const { page, context } = await browser(cloud); const got = await page.evaluate(async ([e, p]) => { const a = await import('./js/account.js'), b = await import('./js/brain.js'); await a.signIn(e, p); return [await a.token(), await b.lookUp('x').then(r => r.name, x => x.code)]; }, [email, PASS]); await context.close(); return got; };
+  const from = token => memberFrom(new Request('https://x.example/', { headers: { authorization: `Bearer ${token}` } }), cloud.db), [stranger, no] = await enter('stranger@example.com'), [owner, yes] = await enter(EMAIL);
+  assert.equal(await from(stranger), null); assert.equal(no, 'code'); assert.equal(await from(owner), cloud.owner); assert.equal(yes, 'Secret'); assert.equal(await from('not.a.token'), null);
+});
+test('It never claims a closet is saved when it is not', async () => {
+  const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); cloud.addStranger('stranger@example.com', PASS); const { page, context } = await browser(cloud); await addDrawn(page, 'My Shirt');
+  await settings(page); await page.click('dialog [data-do=sign-in]'); await fill(page, 'stranger@example.com', PASS); await closed(page); await page.waitForFunction(() => /owner’s account/.test(document.querySelector('#toast').textContent)); assert.equal(cloud.live('items').size, 0);
+  await page.waitForSelector('.note:has-text("owner’s account")', { timeout: 20000 }); await context.close();
+});

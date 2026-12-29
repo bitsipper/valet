@@ -2,6 +2,27 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: Email and password, one owner, no emails sent (76c42b8, d68582a)
+- The user asked for "real sign in rather than a code based sign up so storage is permanent". A sign-in alone would not have saved anything, because the closet was only in the phone's browser. So it came with a cloud copy.
+- Email and password over Google or Apple sign-in: no outside setup, and it stays inside the Home Screen app, where a link from an email would open Safari instead.
+- Supabase's public sign-up can't be the way in. The repo and its key are public, so a stranger could sign up and spend on the Gemini key. The server function makes the one account, after checking the access code. A stranger's account can read and write nothing (`tests/rls.test.mjs`).
+- The phone that already has the code sends it by itself, so the user never types it there. The code is then forgotten on that phone. It is needed again only for a forgotten password.
+- This replaces SPEC.md's rule that photos are reachable only through the server function with an access code. They are now reachable with the owner's sign-in, enforced by the database.
+
+## 2026-12-29: The phone is the master copy, the cloud follows (76c42b8)
+- Every change is written with a note in an outbox, in one transaction, and the note goes only when the account has confirmed it. Closing the app at any point loses nothing.
+- When two phones change the same piece, the change still waiting on a phone replaces the whole piece. Merging field by field was judged not worth it for one person.
+
+## 2026-12-29: Store pictures come from the store's page, never from the model (0dbe027)
+- The user wants the stock picture, not an illustration. Gemini may name the product and its page, but a picture counts only if it was found on a page that was fetched and it downloaded as an image. A wrong product's photo is worse than none.
+- Image search in Gemini is documented only for the image model, with display rules, so it isn't used.
+- Stores that refuse apps are not worked around. Valet looks for the product in another store, then says so and suggests a screenshot.
+- Known gap: the server checks a website's address before fetching, but the fetch looks it up again, so a hostile site could switch it in between. Limited by the sign-in and by requiring https.
+
+## 2026-12-29: Shoes optional (3c12f5c)
+- Shoes are used when the closet has a clean pair, unless they are switched off in the Weather sheet or by tapping them. Missing shoes count as an ordinary pair for warmth, so the clothes chosen stay about the same.
+- Closets with shoes get exactly the outfits they got before: no difference in 7,633 comparisons with the old code.
+
 ## 2026-12-29: What two failed reviews of the redesign taught (503cb84, 5e680a0)
 - The first tests ran without an access code, so they never saw the extra Style Me button that squeezed Wear Today. Layout tests now run connected, with a pinned piece and a long reason.
 - Letting the buttons wrap fixed the squeeze but made the card taller than a 368px screen. The reason text now has a height limit there and scrolls.

@@ -48,6 +48,7 @@ function link(v) {
   return u.protocol === 'https:' && !u.port && !u.username && !u.password && /\.[a-z][a-z0-9-]+\.?$/i.test(u.hostname) ? u.href : null;
 }
 const pictures = v => [...new Set((Array.isArray(v) ? v : []).map(link).filter(Boolean))].slice(0, 6);
+const sort = g => { const { category, kind } = clean(g); return category ? { category, kind } : {}; }; // a list entry's category, going by its name
 const fail = (code, message) => Object.assign(new Error(message), { code });
 // A pasted link, alone or inside share text, as a full https address. Names and style numbers give null.
 export function isLink(text) {
@@ -67,7 +68,7 @@ export async function readPage(url) {
   const raw = await (await call('page', { url })).json(), kind = raw?.kind === 'list' ? 'list' : 'product', seen = new Set();
   const products = (Array.isArray(raw?.products) ? raw.products : []).slice(0, kind === 'list' ? 60 : 1).map(p => {
     const details = kind === 'product' ? clean(p?.details) : null;
-    return { name: words(p?.name, 120) || details?.name || '', brand: words(p?.brand, 60) || details?.brand || '', url: link(p?.url) || '', images: pictures(p?.images), details };
+    return { name: words(p?.name, 120) || details?.name || '', brand: words(p?.brand, 60) || details?.brand || '', url: link(p?.url) || '', images: pictures(p?.images), details, ...(kind === 'list' && { guess: sort(p?.guess) }) };
   }).filter(p => {
     if (kind === 'product') return p.name || p.images.length;
     const key = `${p.url}|${p.name}|${p.images[0]}`; return p.name && p.images.length && !seen.has(key) && seen.add(key);
@@ -83,9 +84,9 @@ export async function productPhoto(url) {
 export const studioShot = async (jpeg, about) => (await call('studio', { image: await b64(jpeg), ...about })).blob();
 
 export async function styleMe(items, ctx, request) {
-  const wanted = i => !i.laundry && (ctx.shoes !== false || i.category !== 'shoes');
+  const wanted = i => !i.laundry && (ctx.shoes !== false || i.category !== 'shoes' || i.id === ctx.around); // shoes you build around are always in
   const clothes = items.filter(wanted).map(i => ({ id: i.id, name: i.name, category: i.category, color: i.color, pattern: i.pattern, warmth: i.warmth, formality: i.formality, lastWorn: ctx.lastWorn[i.id] || null }));
-  const raw = await (await call('style', { clothes, request, temp: ctx.temp, plan: ctx.plan, today: ctx.today, around: ctx.around, shoes: ctx.shoes !== false })).json();
+  const raw = await (await call('style', { clothes, request, temp: ctx.temp, plan: ctx.plan, today: ctx.today, around: ctx.around, shoes: ctx.shoes !== false || clothes.some(c => c.category === 'shoes') })).json();
   const byId = new Map(items.map(i => [i.id, i])), rank = { layer: 0, top: 1, bottom: 2, shoes: 3 };
   return (Array.isArray(raw?.outfits) ? raw.outfits : []).map(o => {
     const seen = {};

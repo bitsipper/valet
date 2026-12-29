@@ -531,7 +531,7 @@ export async function readPage(raw: unknown, net: Net, ai: Ai) {
   let found = read.found;
   if (!found && read.pictures.length && read.page.length > 80) found = picked(await ai.scan(read.page), read, opened.url);
   if (!found) throw nothing();
-  if (found.kind === "list") return { kind: "list", products: found.products.map((p) => send({ ...p, images: p.images.slice(0, SHOWN) }, { details: null })) };
+  if (found.kind === "list") return { kind: "list", products: found.products.map((p) => send({ ...p, images: p.images.slice(0, SHOWN) }, { details: null, guess: guess(p) })) };
   const p = found.products[0], { raw: told, images } = await study(p, "", net, ai);
   if (told && !plain(told.name)) throw nothing("That page isn't for clothes or shoes.");
   return { kind: "product", products: [send({ ...p, images }, { details: told ? details(told) : guess(p) })] };

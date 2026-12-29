@@ -3,16 +3,17 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, open, POSES } from './helpers.mjs';
 
-let app, jeans;
+let app, jeans, sweater;
 const phone = POSES['closed, app'];
 before(async () => {
   app = await start();
   const { page, context } = await open(app, phone);
-  jeans = Buffer.from(await page.evaluate(async () => { // a drawn garment on white stands in for a store's photo
-    const { draw } = await import('./js/art.js'), img = Object.assign(new Image(), { src: draw('jeans', '#2f4368') }); await img.decode();
+  const picture = (kind, color) => page.evaluate(async ([kind, color]) => { // a drawn garment on white stands in for a store's photo
+    const { draw } = await import('./js/art.js'), img = Object.assign(new Image(), { src: draw(kind, color) }); await img.decode();
     const c = Object.assign(document.createElement('canvas'), { width: 600, height: 800 }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 600, 800); x.drawImage(img, 130, 60, 340, 616);
     return c.toDataURL('image/png').split(',')[1];
-  }), 'base64');
+  }, [kind, color]).then(b => Buffer.from(b, 'base64'));
+  jeans = await picture('jeans', '#2f4368'); sweater = await picture('knit', '#8c1f2f');
   await context.close();
 });
 after(() => app.stop());
@@ -106,7 +107,7 @@ test('With no store photo it says so, and offers a photo instead', async () => {
 });
 test('A listing page is ticked, then added one after another, past a picture that fails', async () => {
   const { page, context, errors } = await open(app, phone, { connected: true });
-  const products = ['One', 'Two', 'Three', 'Four'].map((n, i) => ({ name: `Jeans ${n}`, brand: 'Example', url: `https://shop.example/p/${i}`, images: [shot('l' + i)], details: null }));
+  const products = ['One', 'Two', 'Three', 'Four'].map((n, i) => ({ name: `Jeans ${n}`, brand: 'Example', url: `https://shop.example/p/${i}`, images: [shot('l' + i)], details: null, guess: { category: 'bottom', kind: 'jeans' } }));
   await shop(page, { page: { kind: 'list', products }, photo: b => b.url === shot('l2') ? { status: 502, body: { code: 'image', message: 'x' } } : jeans });
   await find(page, 'https://shop.example/jeans'); await page.waitForSelector('.picks'); assert.ok(await page.isDisabled('[data-do=add-picks]'));
   for (const i of [3, 0, 2, 1]) await page.click(`[data-pick-product="${i}"]`); await page.click('[data-pick-product="1"]');
@@ -138,6 +139,84 @@ test('One unreadable photo in a batch does not drop the ones after it', async ()
   await cutout(page); assert.equal(await page.textContent('#sheet-title'), '1 of 3'); await page.click('dialog [data-do=save]');
   await page.waitForFunction(() => document.querySelector('#sheet-title')?.textContent === '3 of 3', null, { timeout: 60000 }); await cutout(page); await page.click('dialog [data-do=save]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
   assert.equal((await saved(page)).length, 2); await context.close();
+});
+
+/* Nothing is lost or doubled. Each of these happened once. */
+const sheetGone = page => page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
+const file = (buffer, name = 'a.png') => ({ name, mimeType: 'image/png', buffer });
+async function addPhoto(page, buffer, name) { await page.setInputFiles('#files', [file(buffer)]); await cutout(page); await page.fill('#f-name', name); await page.click('dialog [data-do=save]'); await sheetGone(page); }
+const edit = async (page, name) => { await page.click('[data-tab-to=closet]'); await page.click(`.piece:has-text("${name}")`); await page.click('dialog [data-do=edit]'); };
+test('A form left open does not undo a new photo, or bring back a removed piece', async () => {
+  const { page, context } = await open(app, phone); await addPhoto(page, jeans, 'My Jeans');
+  const other = await context.newPage(); await other.goto(app.url); await other.waitForSelector('.hero img'); await edit(other, 'My Jeans');
+  await page.evaluate(async bytes => { const { openStore } = await import('./js/store.js'); let items; const s = await openStore((n, m) => { if (n === 'items') items = m; }), [id, it] = [...items][0], photo = await s.savePhoto(new Blob([new Uint8Array(bytes)], { type: 'image/png' })); await s.set('items', id, { ...it, photo }); await s.dropPhoto(it.photo); }, [...sweater]);
+  await other.waitForTimeout(300); await other.fill('#f-name', 'Renamed Jeans'); await other.click('dialog [data-do=save]'); await sheetGone(other);
+  let [it] = await saved(page); assert.equal(it.name, 'Renamed Jeans'); assert.equal(it.bytes, sweater.length, 'the newer photo is kept');
+  await edit(other, 'Renamed Jeans'); await page.evaluate(async id => { const { openStore } = await import('./js/store.js'); await (await openStore(() => {})).remove('items', id); }, it.id);
+  await other.waitForTimeout(300); await other.click('dialog [data-do=save]'); assert.match(await other.textContent('#toast'), /removed somewhere else/); assert.equal((await saved(page)).length, 0);
+  await context.close();
+});
+test('Tapping Save twice, or Cancel while saving, never doubles or skips a piece', async () => {
+  const { page, context, errors } = await open(app, phone, { connected: true });
+  await page.addInitScript(() => { const real = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (f, ...a) { real.call(this, b => setTimeout(() => f(b), 500), ...a); }; }); await page.reload(); await page.waitForSelector('.hero img');
+  let answer; const products = ['One', 'Two'].map((n, i) => ({ name: `Jeans ${n}`, brand: 'Example', url: 'https://shop.example/' + i, images: [shot(i)], details: null, guess: { category: 'bottom', kind: 'jeans' } }));
+  await shop(page, { page: { kind: 'list', products } }); await page.route('**/functions/v1/**', async r => { if (r.request().method() === 'POST' && r.request().postDataJSON().action === 'tag') await new Promise(ok => { answer = ok; }); await r.fallback(); });
+  await find(page, 'https://shop.example/all'); await page.waitForSelector('.picks'); await page.click('[data-pick-product="0"]'); await page.click('[data-pick-product="1"]'); await page.click('[data-do=add-picks]'); await cutout(page);
+  for (let i = 0; !answer && i < 100; i++) await page.waitForTimeout(50); await page.click('dialog [data-do=save]'); answer(); await page.waitForTimeout(120); assert.ok(await page.isDisabled('dialog [data-do=save]'), 'redrawing the form must not wake the button'); await page.evaluate(() => document.querySelector('dialog [data-do=save]').click());
+  await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Jeans Two', null, { timeout: 60000 }); await cutout(page); answer?.(); await page.waitForTimeout(100);
+  await page.click('dialog [data-do=save]'); await page.click('dialog [data-do=close]'); await page.waitForSelector('#toast.on:has-text("Added Jeans Two")', { timeout: 10000 }); await page.waitForTimeout(300);
+  assert.deepEqual((await saved(page)).map(i => i.name).sort(), ['Jeans One', 'Jeans Two']); assert.deepEqual(errors, []); await context.close();
+});
+test('Photos of a removed piece wait for Undo, not only for the clock', async () => {
+  const { page, context } = await open(app, phone);
+  const due = await page.evaluate(async bytes => {
+    const { openStore } = await import('./js/store.js'), s = await openStore(() => {}), photo = await s.savePhoto(new Blob([new Uint8Array(bytes)])), real = Date.now; await s.set('items', 'x', { name: 'X', photo }); s.hold([photo]); await s.remove('items', 'x');
+    await s.cloud.settle((await s.cloud.pending()).map(({ key, n }) => ({ key, n }))); Date.now = () => real() + 60000; const held = (await s.cloud.drops()).due.length; s.release([photo]); return [held, (await s.cloud.drops()).due.length];
+  }, [...jeans]); assert.deepEqual(due, [0, 1]);
+  await addPhoto(page, jeans, 'My Jeans'); await page.click('[data-tab-to=closet]'); await page.click('.piece:has-text("My Jeans")'); await page.click('dialog [data-do=delete]'); await page.click('#toast button'); await page.waitForTimeout(7500);
+  assert.equal((await saved(page))[0].bytes > 2000, true, 'undo brings the photo back for good'); await context.close();
+});
+test('A listing piece gets its category from its name, and says when details could not be read', async () => {
+  const { page, context } = await open(app, phone, { connected: true }); const base = { brand: 'Example', url: 'https://shop.example/1', images: [shot(1)], details: null };
+  await shop(page, { tag: { status: 429, body: { code: 'cap', message: 'x' } }, page: { kind: 'list', products: [{ ...base, name: 'Slim Jeans', guess: { category: 'bottom', kind: 'jeans' } }, { ...base, url: 'https://shop.example/2', name: 'Mystery', guess: {} }] } });
+  await find(page, 'https://shop.example/all'); await page.waitForSelector('.picks'); await page.click('[data-pick-product="0"]'); await page.click('[data-pick-product="1"]'); await page.click('[data-do=add-picks]'); await page.waitForSelector('dialog:has-text("couldn’t be read")', { timeout: 60000 });
+  assert.equal(await page.getAttribute('dialog [data-seg=category][data-value=bottom]', 'aria-pressed'), 'true'); await page.click('dialog [data-do=save]'); await page.waitForSelector('dialog:has-text("check the category")', { timeout: 60000 }); await context.close();
+});
+test('Restoring a backup that lacks a photo keeps the one on the phone, and a crafted one runs nothing', async () => {
+  const { page, context, errors } = await open(app, phone); await addPhoto(page, jeans, 'My Jeans'); const [it] = await saved(page), { id, bytes, ...item } = it, bad = '"><img src=x onerror="window.ran=1">';
+  const load = async data => { await page.click('[data-tab-to=closet]'); await page.click('[data-do=settings]'); await page.setInputFiles('#backup-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'valet', version: 1, wears: [], trips: [], photos: {}, settings: {}, ...data })) }); await sheetGone(page); };
+  await load({ items: [[id, item]] }); assert.equal((await saved(page))[0].bytes, bytes); 
+  await load({ items: [['evil', { name: bad, brand: bad, category: 'top', kind: bad, color: bad, pattern: bad, warmth: bad, formality: bad, added: 7 }], ['evil2', { name: 'Two', category: bad, kind: 'tee', color: '#fff' }]], trips: [['t', { place: bad, start: '2026-12-30', days: bad, temp: bad, looks: [{ date: '2026-12-30', plan: 'work', ids: ['evil'] }], ids: ['evil'] }]], settings: { temp: bad, layer: bad, plan: bad } });
+  await page.reload(); await page.waitForSelector('.hero img, .empty'); await page.click('.deg'); await shut(page); await page.click('[data-tab-to=closet]'); await page.locator('.piece').first().click(); await page.click('dialog [data-do=edit]'); await shut(page); for (const n of await page.locator('.piece').all()) { await n.click(); await shut(page); }
+  await page.click('[data-list=brands]'); await shut(page); await page.click('[data-tab-to=trips]'); await page.click('.trip'); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.ran), undefined); assert.deepEqual(errors, []); await context.close();
+});
+test('Names and picture addresses from a store are never run as code', async () => {
+  const { page, context } = await open(app, phone, { connected: true }); const bad = '<img src=x onerror="window.ran=1">', images = [`https://img.shop.example/a.png?"onerror="window.ran=1`, shot(2)];
+  await shop(page, { page: { kind: 'list', products: [{ name: bad, brand: bad, url: 'https://shop.example/1', images, details: null, guess: {} }] } }); await find(page, 'https://shop.example/all'); await page.waitForSelector('.picks'); await page.evaluate(async () => { const { SAMPLES } = await import('./js/samples.js'); return SAMPLES.length; });
+  assert.equal(await page.locator('.picks img').count(), 1); await page.click('[data-pick-product="0"]'); await page.click('[data-do=add-picks]'); await cutout(page); assert.equal(await page.locator('.shots img').count(), 2); assert.equal(await page.evaluate(() => window.ran), undefined); await context.close();
+});
+test('Switching pictures while one is loading shows the last one chosen', async () => {
+  const { page, context } = await open(app, phone, { connected: true }); let slow; const asked = await shop(page, { lookup: { ...DETAILS, images: [shot(1), shot(2)] }, photo: b => b.url === shot(1) ? jeans : sweater });
+  await page.route('**/functions/v1/**', async r => { if (r.request().method() === 'POST' && r.request().postDataJSON().url === shot(1)) await new Promise(ok => { slow = ok; }); await r.fallback(); });
+  await find(page, 'x'); await page.click('[data-shot="1"]'); await cutout(page); slow(); await page.waitForTimeout(4000);
+  const [r, , b] = await page.$eval('#cut', c => [...c.getContext('2d').getImageData(c.width / 2, c.height * 0.6, 1, 1).data]); assert.ok(r > b + 30, `the sweater stays (${r}, ${b})`); assert.ok(asked.length); await context.close();
+});
+test('Backing out of a photo for one piece does not change what is added next, and a filter never hides it', async () => {
+  const { page, context } = await open(app, phone); await page.click('#add'); await page.click('[data-do=manual]'); await page.fill('#f-name', 'Drawn One'); await page.click('dialog [data-do=save]'); await sheetGone(page);
+  await edit(page, 'Drawn One'); await Promise.all([page.waitForEvent('filechooser'), page.click('dialog [data-do=use-photo]')]); await shut(page);
+  await page.click('[data-list=colors]'); await page.click('[data-narrow=red]'); await shut(page, 'dialog .main'); await addPhoto(page, jeans, 'Second'); const list = await saved(page); assert.equal(list.length, 2); assert.equal(list.find(i => i.name === 'Drawn One').bytes, 0);
+  assert.ok((await names(page)).includes('Second')); 
+  await page.click('#add'); await page.click('[data-do=manual]'); await Promise.all([page.waitForEvent('filechooser'), page.click('dialog [data-do=use-photo]')]); // chooser closed without a photo, form still open
+  await page.fill('#f-name', 'Third'); await page.click('dialog [data-do=save]'); await sheetGone(page); await addPhoto(page, jeans, 'Fourth'); assert.equal((await saved(page)).length, 4); await context.close();
+});
+test('Long brands, names and emails stay readable and tappable', async () => {
+  for (const name of ['small iPhone', 'closed, app', 'closed sideways, Safari']) {
+    const { page, context } = await open(app, POSES[name]); await page.click('[data-tab-to=closet]'); await tag(page, 'Navy Blazer', 'Maison Extraordinairement Longue de Paris');
+    await page.click('[data-list=brands]'); await page.locator('dialog [data-narrow]').first().click(); await shut(page, 'dialog .main'); await page.click('[data-list=colors]'); await page.click('[data-narrow=navy]'); await shut(page, 'dialog .main');
+    const [brand, color] = await boxes(page, '.pill'); assert.ok(brand.w >= 44 && color.w >= 44, `${name}: ${brand.w | 0} and ${color.w | 0}`); assert.equal(await page.$eval('.pill[data-list=colors] span', e => e.scrollWidth <= e.clientWidth + 1), true, `${name}: Navy is cut off`);
+    await context.close();
+  }
 });
 
 /* Every new sheet, in every pose */

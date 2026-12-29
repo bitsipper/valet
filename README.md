@@ -2,7 +2,7 @@
 
 A personal closet. Photograph your clothes, get outfits for the weather and the day, and pack the smallest bag that covers a trip.
 
-The app is static files with no build step. One small server function talks to Gemini.
+The app is static files with no build step. One small server function talks to Gemini and reads store pages. Supabase keeps the account and the cloud copy.
 
 ## Put it on your phone
 
@@ -14,21 +14,25 @@ The app is static files with no build step. One small server function talks to G
 
 - **Photo cleanup on the phone.** A small model (U2-Net) finds the garment, then the app evens the light, trims and centers it. This part never uploads a photo. The first cutout downloads about 20 MB, once.
 - **Studio shots, optional.** Gemini redraws a hanging or folded piece as a clean product photo, reads its details, and styles outfits on request. Photos go to Google only when this is turned on.
-- **Outfits.** Rules score every combination on warmth, dressiness, color, pattern and what you wore recently. Swipe any piece to change it.
+- **Store photos.** Paste a product link, or type a brand and style number, and the piece arrives with the store's own picture. A link to a listing page shows everything on it, to tick what you own.
+- **Outfits.** Rules score every combination on warmth, dressiness, color, pattern and what you wore recently. Swipe any piece to change it. Shoes are optional.
+- **Closet.** Narrow it by category, brand and color, alone or together.
 - **Trips.** Finds the fewest pieces that cover every work day, casual day and evening.
 - **Works offline** after the first visit.
 
 ## Where your data lives
 
-On this site, clothes and photos stay in the phone's browser storage. Use **Closet, Settings, Save a Backup** now and then, because deleting the app deletes the closet. No photos are stored in this repo.
+Everything is on the phone first, so the app works offline. After signing in under **Closet, Settings**, every piece, photo, worn outfit and trip is also saved to the owner's account and comes back on any phone that signs in. Without an account the closet is only on the phone, and deleting the app deletes it. No photos are stored in this repo.
+
+There is one owner. Making the account takes the access code once, which a phone that already had Gemini on supplies by itself. The code is also how a forgotten password is replaced.
 
 ## Turning on Gemini
 
 1. Create a key in Google AI Studio with billing on.
 2. In Supabase, project **valet**, add it as an Edge Function secret named `GEMINI_API_KEY`.
-3. In the app: **Closet, Settings**, enter the access code, **Connect**.
+3. In the app: **Closet, Settings**, sign in.
 
-The function only answers requests with a valid access code (stored as a hash in `access_codes`) and stops at 150 studio shots and 400 text requests a day.
+The function answers the owner's account, or a phone with the access code (stored as a hash in `access_codes`). It stops at 150 studio shots, 400 text requests and 600 store pictures a day.
 
 ## Files
 
@@ -38,15 +42,17 @@ The function only answers requests with a valid access code (stored as a hash in
 | `js/engine.js` | Outfit scoring and trip packing |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup |
 | `js/art.js` | Drawn garments, used for samples and pieces without photos |
+| `js/filter.js` | Brand and color filters |
 | `js/store.js` | Saving on the phone |
+| `js/account.js`, `js/sync.js` | Sign-in, and the copy in the account |
 | `js/brain.js` | Calls to the server function |
-| `supabase/functions/valet/index.ts` | The server function: Gemini, access code, daily caps |
+| `supabase/functions/valet/` | The server function: Gemini, store pages, the account, daily caps |
+| `supabase/migrations/` | Tables, the photo bucket and who may read them |
 
 Run it locally with `python3 -m http.server`.
 
 ## Not built yet
 
-- Sync between devices
 - Dresses and accessories
 
 ## Credits

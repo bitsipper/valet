@@ -58,7 +58,7 @@ async function build(tx, kind, onChange) {
   const maps = {}, urls = new Map(), loose = new Map(); // loose: photos this phone has no room to keep
   const push = name => onChange(name, new Map(maps[name]));
   const load = names => tx(names, 'readonly', async at => { for (const n of names) { const [k, v] = await Promise.all([at(n).keys(), at(n).all()]); maps[n] = new Map(k.map((id, i) => [id, v[i]])); } });
-  let hooks = {}, arrived;
+  let hooks = {}, arrived; const held = new Set(); // photos that Undo may still bring back
   const others = kind === 'device' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('valet') : null;
   const tell = names => { try { others?.postMessage(names); } catch { /* closing */ } };
   if (others) others.onmessage = e => load(e.data).then(() => e.data.forEach(push)).catch(() => {});
@@ -93,6 +93,8 @@ async function build(tx, kind, onChange) {
       await tx(['photos', 'outbox'], 'readwrite', async at => { await wipe(at, id); await at('outbox').put(`drops/${id}`, { ...note(), at: 0 }); });
       forget(id); hooks.changed?.(false);
     },
+    hold: ids => ids.forEach(id => held.add(id)),
+    release: ids => ids.forEach(id => held.delete(id)),
     // Never waits for the network. A photo that isn't here gives '' now, is asked for, and onChange('items') follows when it lands.
     photoUrl(id) {
       if (urls.has(id)) return urls.get(id);
@@ -170,6 +172,7 @@ async function build(tx, kind, onChange) {
         const used = new Set((await at('items').all()).flatMap(photosOf));
         for (const key of keys) {
           const [kind, id] = split(key); if (kind !== 'drops') continue;
+          if (held.has(id)) { next = Math.min(next || GRACE, GRACE); continue; }
           const left = (await out.get(key)).at + GRACE - Date.now();
           if (left > 0) next = Math.min(next || left, left); else if (used.has(id)) await out.delete(key); else due.push(id);
         }

@@ -22,9 +22,17 @@ const S = {
   temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0,
   filter: 'all', brands: [], colors: [], sort: 'new', trip: null, sync: { state: 'off', waiting: 0 },
 };
-let store, urls = new Map();
+let store, sync, trouble = 0, urls = new Map();
 
 /* Data */
+// Records can come from a backup file or another phone, so nothing in them is trusted to be the right kind of value.
+const num = (v, d) => Number.isFinite(+v) && v !== null && v !== '' ? +v : d, level = (v, d) => Math.max(1, Math.min(5, Math.round(num(v, d))));
+function safeItem(i) {
+  const category = Object.hasOwn(KINDS, i?.category) ? i.category : 'top';
+  return { ...i, category, kind: Object.hasOwn(KINDS[category], i?.kind) ? i.kind : Object.keys(KINDS[category])[0], color: /^#[0-9a-f]{6}$/i.test(i?.color) ? i.color : '#8a8f98', warmth: level(i?.warmth, 2), formality: level(i?.formality, 3), name: String(i?.name ?? ''), brand: String(i?.brand ?? ''), added: String(i?.added ?? '') };
+}
+const safeTrip = t => ({ ...t, temp: num(t?.temp, 55), days: num(t?.days, 1), looks: Array.isArray(t?.looks) ? t.looks : [], ids: Array.isArray(t?.ids) ? t.ids : [] });
+const each = (map, fn) => new Map([...map].map(([k, v]) => [k, fn(v)]));
 const samplesOn = () => S.settings.samples !== false;
 let itemCache;
 function items() {
@@ -55,15 +63,16 @@ async function write(fn) {
 }
 
 /* Small pieces */
-let toastTimer;
-function toast(text, action, run) {
-  clearTimeout(toastTimer);
+// `gone` runs once the message can no longer be undone.
+let toastTimer, toastGone = null;
+function toast(text, action, run, gone) {
+  clearTimeout(toastTimer); const last = toastGone; toastGone = gone || null; last?.();
   toastEl.innerHTML = `<span></span>${action ? `<button type="button">${esc(action)}</button>` : ''}`;
   toastEl.firstChild.textContent = text;
-  if (action) toastEl.lastChild.onclick = () => { toastEl.classList.remove('on'); run(); };
+  if (action) toastEl.lastChild.onclick = () => { toastGone = null; toastEl.lastChild.onclick = null; toastEl.classList.remove('on'); run(); };
   (sheet.open ? sheet : document.body).append(toastEl);
   requestAnimationFrame(() => toastEl.classList.add('on'));
-  toastTimer = setTimeout(() => toastEl.classList.remove('on'), action ? 6000 : 3200);
+  toastTimer = setTimeout(() => { toastEl.classList.remove('on'); if (action) toastEl.lastChild.onclick = null; const g = toastGone; toastGone = null; g?.(); }, action ? 6000 : 3200);
 }
 const seg = (name, options, value, label) => `<div class="seg" role="group" aria-label="${label}">${Object.entries(options).map(([k, v]) => `<button type="button" data-seg="${name}" data-value="${k}" aria-pressed="${String(k) === String(value)}">${v}</button>`).join('')}</div>`;
 const longDate = k => fromKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -215,7 +224,7 @@ function drawCloset() {
   if (S.sort === 'color') { const k = i => { const c = toLch(i.color); return c.c < 0.035 ? 1000 - c.l * 100 : c.h; }; list.sort((a, b) => k(a) - k(b)); }
   const own = all.some(i => !i.sample);
   view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><span class="quiet">${narrowed ? `${list.length} of ${all.length}` : all.length || ''}</span>${narrowed ? '<button type="button" class="text small" data-do="clear-filters">Clear</button>' : ''}<button type="button" class="round" data-do="settings" aria-label="Settings">${icon('more')}</button></header>
-  ${!account() && own || account()?.expired ? `<div class="note"><p class="small">${account() ? 'You’re signed out, so new changes stay on this phone.' : 'Your closet is only on this phone. Sign in to keep it for good.'}</p><button type="button" class="text small" data-do="sign-in">Sign In</button></div>` : samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
+  ${!account() && own || account()?.expired ? `<div class="note"><p class="small">${account() ? 'You’re signed out, so new changes stay on this phone.' : 'Your closet is only on this phone. Sign in to keep it for good.'}</p><button type="button" class="text small" data-do="sign-in">Sign In</button></div>` : account() && S.unsaved ? `<div class="note"><p class="small">${esc(S.sync.message || 'Your latest changes aren’t in your account yet.')}</p><button type="button" class="text small" data-do="sync">Try Again</button></div>` : samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
   ${all.length ? `<div class="stick">${seg('filter', { all: 'All', ...{ top: 'Tops', layer: 'Layers', bottom: 'Bottoms', shoes: 'Shoes' } }, S.filter, 'Category')}</div>
   <div class="row"><span class="narrow">${pill('brands', 'Brand', brandOptions(all, picked()).filter(o => S.brands.includes(o.key)))}${pill('colors', 'Color', colorOptions(all, picked()).filter(o => S.colors.includes(o.id)))}</span><select class="pick" id="sort" aria-label="Sort">${Object.entries({ new: 'Recently Added', least: 'Least Worn', color: 'By Color' }).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
   <div class="grid">${list.map(i => `<button type="button" class="piece ${i.laundry ? 'wash' : ''}" data-item="${esc(i.id)}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}<span>${esc(i.name)}</span>${i.laundry ? '<small>In the wash</small>' : S.sort === 'least' ? `<small>${count[i.id] ? `Worn ${count[i.id]}×` : 'Never worn'}</small>` : ''}</button>`).join('')}</div>${list.length ? '' : narrowed ? '<div class="empty"><h2>Nothing matches</h2><p class="quiet">No piece has that mix of brand and color here.</p><button type="button" class="btn" data-do="clear-filters">Clear Filters</button></div>' : '<p class="quiet">Nothing here yet.</p>'}` : `<div class="empty"><h2>Start with what you wore this week</h2><p class="quiet">Five or six pieces are enough for the first outfits. Lay each one flat and take a photo.</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div>`}</section>`;
@@ -244,8 +253,8 @@ function weatherSheet() {
   openSheet('Weather', `<div class="field"><span>Feels like <output id="t-out">${S.temp}</output>°F</span><input type="range" id="temp" min="0" max="105" value="${S.temp}" aria-label="Temperature"></div>
   <button type="button" class="btn wide" data-do="locate">Use My Location</button>
   <fieldset><legend>Layer</legend>${seg('layer', { auto: 'By Weather', on: 'Always', off: 'Never' }, S.layer, 'Layer')}</fieldset>
-  <p class="quiet small">Outfits add a layer below 66°.</p>
-  <fieldset><legend>Shoes</legend>${seg('shoes', { on: 'Include', off: 'Leave Out' }, S.shoes, 'Shoes')}</fieldset>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { refill(); render(); saveSettings({ temp: S.temp, layer: S.layer, shoes: S.shoes, tempDay: today() }); } });
+  <fieldset><legend>Shoes</legend>${seg('shoes', { on: 'Include', off: 'Leave Out' }, S.shoes, 'Shoes')}</fieldset>
+  <p class="quiet small">Outfits add a layer below 66°.</p>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { refill(); render(); saveSettings({ temp: S.temp, layer: S.layer, shoes: S.shoes, tempDay: today() }); } });
 }
 async function locate(quiet) {
   try {
@@ -297,9 +306,11 @@ async function removeItem(id) {
   const set = v => { v ? S.own.set(id, v) : S.own.delete(id); itemCache = null; if (S.around === id) S.around = null; refill(); render(); };
   const gone = it.sample ? { ...it, hidden: true } : null;
   set(gone);
-  if (await write(() => gone ? store.set('items', id, gone) : store.remove('items', id)) === false) return set(old);
-  const drop = setTimeout(() => { if (it.photo) store.dropPhoto(it.photo); if (it.original) store.dropPhoto(it.original); }, 6500);
-  toast(`Removed ${it.name}`, 'Undo', () => { clearTimeout(drop); set(old); write(() => old ? store.set('items', id, old) : store.remove('items', id)); });
+  const photos = [it.photo, it.original].filter(Boolean);
+  store?.hold(photos); // for as long as Undo is on screen, however long the phone sleeps
+  if (await write(() => gone ? store.set('items', id, gone) : store.remove('items', id)) === false) { store?.release(photos); return set(old); }
+  toast(`Removed ${it.name}`, 'Undo', () => { set(old); write(() => old ? store.set('items', id, old) : store.remove('items', id)).finally(() => store.release(photos)); },
+    () => { store.release(photos); for (const p of photos) if (![...S.own.values()].some(i => i.photo === p || i.original === p)) store.dropPhoto(p); });
 }
 
 /* Adding clothes */
@@ -321,12 +332,12 @@ let usePhoto = null;
 
 /* Finding a piece in a store: by link or by style number */
 let F = null; // the search on screen, and the piece it is for, if that piece exists already
-function findSheet(text = '', piece = null) {
+function findSheet(text = '', piece = null, back = false) {
   F = { piece, on: new Set() };
   openSheet('Find in a Store', `<div class="field"><label for="find">Link, or brand and style number</label><input class="in" id="find" value="${esc(text)}" placeholder="Paste a link, or type Uniqlo 455957" maxlength="2000" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search"></div>
   <p id="find-note" role="status" hidden></p>
   <p class="quiet small">A product page brings its own photo and details. A page with many products lists them all, so you can ${piece ? 'pick the right one' : 'tick the ones you own'}.</p>
-  <button type="button" class="btn main wide" data-do="find-go">Find It</button>`, { left: piece && !piece.id ? '<button type="button" class="text" data-do="find-back">Back</button>' : '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { F = null; D = null; } });
+  <button type="button" class="btn main wide" data-do="find-go">Find It</button>`, { left: back ? '<button type="button" class="text" data-do="find-back">Back</button>' : '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { F = null; D = null; } });
 }
 async function findGo() {
   const f = F, q = $('#find').value.trim(), btn = $('[data-do=find-go]'), note = $('#find-note'); if (!q) return $('#find').focus();
@@ -367,7 +378,7 @@ function addProducts(list, piece) {
   D.files = null; D.note = 'No store photo turned up, so this is a drawing for now.'; fillIn(facts(list[0])); formSheet();
 }
 // What the store says about a product wins. The color comes from the picture, because stores name colors freely.
-const facts = (p, t) => ({ ...t, ...(p.details?.category ? p.details : {}), name: p.details?.name || p.name || t?.name, brand: p.details?.brand || p.brand || t?.brand, color: t?.color || p.details?.color, pattern: t?.pattern || p.details?.pattern || '' });
+const facts = (p, t) => ({ ...t, ...(p.details?.category ? p.details : t?.category ? {} : p.guess), name: p.details?.name || p.name || t?.name, brand: p.details?.brand || p.brand || t?.brand, color: t?.color || p.details?.color, pattern: t?.pattern || p.details?.pattern || '' });
 const photoOf = item => { if (!item.images) return Promise.resolve(item); const i = item.pick || 0; item.got ||= {}; return item.got[i] ||= productPhoto(item.images[i]); };
 async function read(item, turns) {
   const c = await readPhoto(await photoOf(item), turns);
@@ -402,7 +413,7 @@ async function loadPhoto() {
   if (item.images) fillIn(facts(item));
   if (!job) return;
   d.tagging = true; status();
-  try { const t = await job.tag; if (live()) fillIn(item.images ? facts(item, t) : t); } catch (e) { console.warn('tagging', e?.code || e); }
+  try { const t = await job.tag; if (live()) fillIn(item.images ? facts(item, t) : t); } catch (e) { console.warn('tagging', e?.code || e); if (live()) { d.note = `The details couldn’t be read${d.sure ? '' : ', so check the category and type'}.`; d.tagging = false; formSheet(true); } }
   if (live()) { d.tagging = false; status(); begin(d.files[d.n + 1]); }
 }
 // One bad picture never costs the ones after it.
@@ -436,6 +447,7 @@ function fillIn(t) {
     D[k] = t[k];
     if (k === 'color') D.colorKnown = true; // corrected for warm indoor light, so better than raw pixels
   }
+  if (t.category) D.sure = true;
   D.pattern = D.touched.has('pattern') ? D.pattern : t.pattern || '';
   formSheet(true);
 }
@@ -478,7 +490,7 @@ function formSheet(keepScroll) {
   <div class="row"><label for="f-color" style="font-weight:600;font-size:.875rem">Main color</label><input type="color" id="f-color" value="${D.color}"></div>
   <label class="field"><span>Brand (optional)</span><input class="in" id="f-brand" value="${esc(D.brand)}" maxlength="40" autocomplete="off"></label>
   ${many && D.n < D.files.length - 1 ? '<button type="button" class="btn wide" data-do="skip">Skip This One</button>' : ''}`,
-  { left: '<button type="button" class="text" data-do="close">Cancel</button>', right: `<button type="button" class="btn main" data-do="save" ${D.busy ? 'disabled' : ''}>${many && D.n < D.files.length - 1 ? 'Save, Next' : 'Save'}</button>`, closed: () => { D = null; } });
+  { left: '<button type="button" class="text" data-do="close">Cancel</button>', right: `<button type="button" class="btn main" data-do="save" ${D.busy || D.saving ? 'disabled' : ''}>${many && D.n < D.files.length - 1 ? 'Save, Next' : 'Save'}</button>`, closed: () => { D = null; } });
   paintPreview(); status();
   if (top) $('.body', sheet).scrollTop = top;
   if (keepScroll && focus) document.getElementById(focus)?.focus({ preventScroll: true });
@@ -504,15 +516,17 @@ function paintTouch() {
   c.onpointerup = c.onpointercancel = () => { if (!last) return; last = null; recut(); paintTouch(); const u = $('[data-do=undo-brush]'); if (u) u.disabled = false; };
 }
 async function saveItem() {
-  const d = D, btn = $('[data-do=save]', sheet);
+  const d = D, btn = $('[data-do=save]', sheet), now = S.own.get(d.id); if (d.saving) return;
+  if (d.id && !now && !SAMPLES.some(s => s.id === d.id)) return toast('This piece was removed somewhere else, so it can’t be saved.');
+  if (d.tagging && !d.sure && !d.touched.has('category')) return toast('Still reading the details. Wait a moment, or pick the category yourself.');
   const use = d.mode === 'studio' || d.mode === 'original' && d.shot ? d.shot : d.cut || d.files?.[d.n]?.images && d.source;
   if (d.source && d.mode === 'studio' && !d.shot) return toast('The studio shot is still on its way. Wait a moment, or pick Cutout to save now.');
   if (d.source && !use) return toast('The cutout is empty. Drag the slider toward Keep More first.');
-  const old = [d.photo, d.original];
-  btn.disabled = true;
+  const old = [now?.photo, now?.original];
+  d.saving = true; btn.disabled = true;
   const kindName = `${colorName(d.color)} ${KINDS[d.category][d.kind]}`.replace(/\b[a-z]/g, c => c.toUpperCase());
   const it = { name: d.name.trim() || kindName, brand: d.brand.trim(), category: d.category, kind: d.kind, color: d.color, pattern: d.pattern, warmth: +d.warmth, formality: +d.formality, added: d.added || new Date().toISOString() };
-  for (const k of ['photo', 'original', 'laundry', 'sample']) if (d[k] != null) it[k] = d[k];
+  for (const k of ['photo', 'original', 'laundry', 'sample']) if ((now || d)[k] != null) it[k] = (now || d)[k]; // this form may have been open while another phone changed the piece
   const ok = await write(async () => {
     if (d.source) { it.photo = await store.savePhoto(await toBlob(use)); it.original = await store.savePhoto(await smallJpeg(d.source)); await learn([it]); }
     const id = d.id || 'i-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -520,9 +534,12 @@ async function saveItem() {
     if (d.source && d.id) for (const p of old) if (p) store.dropPhoto(p);
     return true;
   });
-  if (!ok) { btn.disabled = false; return; }
+  d.saving = false;
+  if (!ok) { const b = $('[data-do=save]', sheet); if (b && D === d) b.disabled = false; return; }
   if (S.outfit) S.outfit = S.outfit.map(p => byId(p.id) || p);
+  if (!d.id && !filterCloset([it], picked()).length) { S.filter = 'all'; S.brands = []; S.colors = []; } // never hide what was just added
   refill(wornNow()); render();
+  if (D !== d) return toast(`Added ${it.name}`); // the form was closed while this was saving
   if (d.files && d.n < d.files.length - 1) return nextPhoto();
   closeSheet(); toast(d.id ? 'Saved' : `Added ${it.name}`);
 }
@@ -575,6 +592,7 @@ function saveTrip(patch) { const t = { ...S.trips.get(S.trip), ...patch }; S.tri
 /* Settings and backup */
 const ago = at => { const m = Math.round((Date.now() - new Date(at)) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : longDate(dayKey(new Date(at))); };
 const syncLine = () => {
+  if (store?.kind === 'memory') return 'This browser isn’t letting Valet save, so nothing from here reaches your account.';
   const { state, waiting: n, at, message } = S.sync, changes = `${n} ${n === 1 ? 'change' : 'changes'}`;
   if (account()?.expired) return 'Signed out. New changes stay on this phone until you sign in.';
   return { saving: n ? `Saving ${changes}…` : 'Checking your account…', offline: n ? `Offline. ${changes} will be saved later.` : 'Offline. Everything so far is saved.', error: message || 'Couldn’t reach your account. Trying again soon.' }[state] || message || (at ? `Everything is saved, ${ago(at)}.` : 'Your closet is saved to this account.');
@@ -583,7 +601,7 @@ function settingsSheet() {
   const a = account(), stored = store?.kind === 'device';
   openSheet('Settings', `${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
     : `<div class="offer"><h2>Keep your closet for good</h2><p class="quiet small">Right now it’s only on this phone. With an account, every piece, photo, outfit and trip is saved, and comes back on any phone you sign in to.</p><button type="button" class="btn main wide" data-do="sign-in">${savedCode() ? 'Create Account' : 'Sign In'}</button></div>`}
-  <div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${a || savedCode() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}</div>
+  <div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}</div>
   <p class="quiet small">${a || savedCode() ? 'Gemini finds store photos, makes studio shots and styles outfits. Your photos go to Google when it’s on. Each studio shot costs about 3 cents on your key.' : 'An account also turns on store photos, studio shots, automatic details and Style Me.'}</p>
   ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
 }
@@ -599,18 +617,19 @@ function signSheet(mode = account() || !savedCode() ? 'in' : 'new', email = acco
   <div class="links">${mode === 'in' ? '<button type="button" class="text" data-sign="new">Create Account</button><button type="button" class="text" data-sign="reset">Forgot Password?</button>' : '<button type="button" class="text" data-sign="in">I Have an Account</button>'}</div>
   <button type="submit" class="btn main wide" data-do="sign-go">${t[1]}</button></form>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>' });
 }
+let joining = false; // until the first answer after a sign-in
 async function signGo(form) {
   const { mode } = form.dataset, email = $('#s-email').value.trim(), pass = $('#s-pass').value, code = $('#s-code')?.value.trim() || savedCode(), btn = $('[data-do=sign-go]'), label = btn.textContent, note = $('#sign-note');
-  const say = (text, box) => { note.textContent = text; note.hidden = false; note.scrollIntoView({ block: 'nearest' }); box?.focus({ preventScroll: true }); };
+  const say = (text, box) => { note.textContent = text; note.hidden = false; box?.focus({ preventScroll: true }); $('.body', sheet).scrollTop = 0; };
   if (!/^\S+@\S+\.\S+$/.test(email)) return say('Enter your email address.', $('#s-email'));
   if (mode === 'in' ? !pass : pass.length < 10) return say(mode === 'in' ? 'Enter your password.' : 'Use at least 10 characters.', $('#s-pass'));
   if (mode !== 'in' && !code) return say('Enter the access code.', $('#s-code'));
   btn.disabled = true; btn.textContent = mode === 'in' ? 'Signing In…' : 'Saving…'; note.hidden = true;
   try {
     await (mode === 'in' ? signIn(email, pass) : createAccount(email, pass, code));
-    forgetCode();
+    forgetCode(); joining = true;
     if (form.isConnected) closeSheet();
-    toast('Signed in. Your closet is being saved to your account.');
+    toast(store?.kind === 'memory' ? 'Signed in, but this browser isn’t letting Valet save.' : 'Signed in. Saving your closet…');
   } catch (e) { if (form.isConnected) { btn.disabled = false; btn.textContent = label; say(e?.code ? e.message : 'That didn’t work. Try again in a moment.'); } }
 }
 const b64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
@@ -628,10 +647,11 @@ async function importAll(file) {
     const d = JSON.parse(await file.text()); if (d.app !== 'valet') throw 0;
     const map = {};
     for (const [id, url] of Object.entries(d.photos || {})) if (String(url).startsWith('data:image/')) map[id] = await store.savePhoto(await (await fetch(url)).blob());
-    for (const [id, i] of d.items) await store.set('items', id, { ...i, ...(i.photo && { photo: map[i.photo] }), ...(i.original && { original: map[i.original] }) });
+    let lost = 0; const photo = (id, i, k) => { if (!i[k]) return {}; const p = map[i[k]] || S.own.get(id)?.[k]; if (!p) lost++; return { [k]: p }; }; // a photo the file lacks stays as it is here
+    for (const [id, i] of d.items) await store.set('items', id, { ...i, ...photo(id, i, 'photo'), ...photo(id, i, 'original') });
     for (const [id, w] of d.wears) await store.set('wears', id, w);
     for (const [id, t] of d.trips) await store.set('trips', id, t);
-    await store.set('settings', 'main', d.settings || {}); closeSheet(); toast('Backup restored');
+    await store.set('settings', 'main', d.settings || {}); closeSheet(); toast(lost ? `Backup restored, but ${lost} ${lost === 1 ? 'photo was' : 'photos were'} not in the file.` : 'Backup restored');
   } catch { toast('That file isn’t a Valet backup.'); }
 }
 
@@ -640,14 +660,14 @@ const DO = {
   close: closeSheet, weather: weatherSheet, locate: () => locate(), ask: () => askSheet(), 'ask-go': askGo, shuffle, wear,
   unpin() { S.around = null; refill(); render(); },
   add: addSheet, photos() { usePhoto = null; $('#files').click(); }, manual() { D = blank(); formSheet(); }, save: saveItem, skip: nextPhoto,
-  find(b) { const piece = b.dataset.id ? blank(byId(b.dataset.id)) : $('#f-name') ? D : null; findSheet(piece ? [piece.brand, piece.name].filter(Boolean).join(' ') : '', piece); }, 'find-go': findGo, 'find-back'() { D = F.piece; F = null; formSheet(); },
+  find(b) { const piece = b.dataset.id ? blank(byId(b.dataset.id)) : $('#f-name') ? D : null; findSheet(piece ? [piece.brand, piece.name].filter(Boolean).join(' ') : '', piece, !!piece && !b.dataset.id); }, 'find-go': findGo, 'find-back'() { D = F.piece; F = null; formSheet(); },
   'add-picks'() { addProducts([...F.on].sort((a, b) => a - b).map(i => F.list[i])); }, 'use-photo'() { usePhoto = D; $('#files').click(); },
   reshoot, touch() { D.mode = 'touch'; formSheet(true); }, 'touch-done'() { D.mode = 'clean'; formSheet(true); },
   rotate() { D.turns = (D.turns + 1) % 4; loadPhoto(); }, light() { D.light = !D.light; recut(); formSheet(true); },
   erase() { D.tool = -1; formSheet(true); }, restore() { D.tool = 1; formSheet(true); }, 'undo-brush'() { D.brush = D.strokes.pop() || null; recut(); formSheet(true); },
   settings: settingsSheet, export: exportAll, import: () => $('#backup-file').click(),
   async samples(b) { const on = !samplesOn(); b.setAttribute('aria-checked', on); await swapSamples(on); },
-  'sign-in': () => signSheet(),
+  'sign-in': () => signSheet(), sync() { sync?.now(); toast('Trying again…'); },
   async 'sign-out'() { await signOut(); settingsSheet(); toast('Signed out. Your clothes are still on this phone.'); },
   gemini(b) { setGemini(!connected()); b.setAttribute('aria-checked', connected()); render(); },
   async restudio(b) { // give a saved piece a new studio shot from its original photo
@@ -750,14 +770,14 @@ const later = () => { clearTimeout(queued); queued = setTimeout(async () => {
 }, 30); };
 function useSettings() { // at the start, and when another phone changed them
   const s = S.settings, was = [S.temp, S.plan, S.layer, S.shoes].join();
-  if (s.temp != null) S.temp = s.temp;
+  S.temp = Math.round(num(s.temp, S.temp));
   if (PLANS[s.plan]) S.plan = s.plan;
-  if (s.layer) S.layer = s.layer;
-  if (s.shoes) S.shoes = s.shoes;
+  if (['auto', 'on', 'off'].includes(s.layer)) S.layer = s.layer;
+  if (['on', 'off'].includes(s.shoes)) S.shoes = s.shoes;
   if (was !== [S.temp, S.plan, S.layer, S.shoes].join() && !wornNow()) { itemCache = null; refill(); }
 }
 function onChange(name, map) {
-  if (name === 'items') S.own = map; else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = map;
+  if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, safeTrip);
   else { S.settings = map.get('main') || {}; if (S.loaded && !sheet.open) useSettings(); }
   itemCache = null;
   if (S.loaded) later();
@@ -775,7 +795,12 @@ const ready = (async () => {
 ready.catch(e => { console.error(e); S.loaded = true; });
 ready.then(() => {
   if (S.settings.geo) locate(true);
-  if (store.kind === 'device') startSync(store, { onStatus(s) { S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine(); } });
+  if (store.kind === 'device') sync = startSync(store, { onStatus(s) {
+    S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
+    if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
+    if (s.state === 'saved' || s.state === 'off') { clearTimeout(trouble); trouble = 0; if (S.unsaved) { S.unsaved = false; render(); } }
+    else if (s.state === 'error' && !trouble) trouble = setTimeout(() => { S.unsaved = true; if (S.tab === 'closet') render(); }, 15000); // short hiccups sort themselves out
+  } });
 });
 onAccount(() => { if (S.loaded) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
