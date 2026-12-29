@@ -1,19 +1,22 @@
 # Spec: prove Valet with 50 real pieces, then make it a stylist
 
-Status: approved by the user on 2026-12-29. Extended the same day at their request: sign-in, store photos, optional shoes and the brand filter (all live), and smart recommendation, a learning loop and visual polish (items 26 to 34). This is the only plan. Don't start a separate roadmap file.
+Status: approved by the user on 2026-12-29. Extended the same day at their request: sign-in, store photos, optional shoes and the brand filter (all live), and smart recommendation, a learning loop and visual polish (items 26 to 34). Changed again that day after a review with the user: Settings as a tab, pill controls and motion (33 to 36), the suitcase (37 to 43), a fairer test of the agent (29), and a new order. This is the only plan. Don't start a separate roadmap file.
 
 ## Objective
 
 The user adds 50 of their own pieces from an iPhone in one go. Each gets a clean picture and correct details without tapping through them one by one. The closet is easy to search, survives a lost phone, and suggests an outfit for tomorrow from the real forecast.
 
-After that, the suggestions come from something that understands the clothes and the day, and get better with use, in an app that is a pleasure to touch.
+After that, the suggestions come from something that understands the clothes, the day and where the user is, and get better with use, in an app that is a pleasure to touch. On a trip they come from the packed suitcase, not the closet at home.
 
 ## Order of work
 
-1. Item 30, recording. It is small, and days that pass without it can't be recovered.
-2. Items 1 to 14 and 18 to 21. A full closet comes before a smart stylist: 8 pieces make 8 outfits for any given weather, too few for any stylist to choose from.
-3. Items 26 to 29, then 31 and 32.
-4. Items 33 and 34 fit in anywhere, but not in parallel with other work on `css/app.css` or `js/app.js`.
+1. Items 33 to 36: Settings as a tab, pill controls, motion. One small release.
+2. Items 5 to 11 with 26: many photos at once, each with its profile, then finding things in a full closet. 8 pieces make 8 outfits for any given weather, too few for any stylist to choose from.
+3. Items 12 to 14, 30 and 37 to 43: weather by place, the suitcase, and recording. They share the same weather work, and what was packed is part of the record. Recording waited because the user starts using it once more photos are in.
+4. Items 27 to 29: the daily agent and its test.
+5. Items 31 and 32: learning.
+
+Items 1 to 4, 15 to 21, 24 and 25 fit in alongside, but not in parallel with other work on `css/app.css` or `js/app.js`.
 
 ## Constraints
 
@@ -34,7 +37,7 @@ After that, the suggestions come from something that understands the clothes and
 
 ## Out of scope
 
-Accessories, dresses, calendar links, trip changes beyond fixing F2, sharing, other users, selling or shopping features. Also a dev copy of the app: the user wants one when Valet becomes more than a pet project, not before.
+Accessories, dresses, calendar links (looked at again if the user skips confirming the bag on 2 of their first 3 trips), suggesting pieces the user doesn't own, sharing, other users, selling or shopping features. Also a dev copy of the app: the user wants one when Valet becomes more than a pet project, not before.
 
 ## Must keep working
 
@@ -86,24 +89,35 @@ Store photos
 25. The user tries 10 pieces from brands they wear. At least 7 arrive with the right photo. If fewer do, record which stores refuse and decide with the user what replaces this.
 
 Smart recommendation. The user: "rather than doing rule based, having a lightweight agent understanding my clothes and making recommendation based on context"
-26. Each piece gets a short profile from its photo (fit, fabric, weight, texture, what it suits, what to avoid), made once, stored with the piece and synced. Pieces added before this get one too.
-27. Today opens with the agent's pick already there: one Gemini call a day, not a chain of steps, given the profiles, forecast, plan, recent wears and what was learned. It returns a ranked few with a reason each, kept for the day.
+26. Each piece gets a short profile from its photo (fit, fabric, weight, texture, what it suits, what to avoid), made once, in the same request that reads its type and color when it is added, stored with the piece and synced. Pieces added before this get one too.
+27. Today opens with the agent's pick already there: one Gemini call a day, not a chain of steps, given the profiles, forecast, recent wears and what was learned. It returns a ranked few for each of the three plans, with a reason each, kept for the day, so changing the plan needs no new call. It runs on the server early in the morning, where the user is that day: their home city, or the trip's city. Only the city is stored, never a position.
 28. The rules in `js/engine.js` stay underneath. They answer when offline, signed out or when the agent fails, and they check the agent: only clean pieces that exist, nothing absurd for the weather. Test: a stand-in agent that returns bad outfits never reaches the screen.
-29. Over 20 mornings, the user wears the agent's first pick more often than they would have worn the rules' first pick. Both are recorded, one is shown, alternating by day. If the agent doesn't win, it goes.
+29. Over 20 mornings, Today shows the agent's first pick and the rules' first pick side by side, in random order and without saying which is which. The agent stays if the user chooses it on at least 15. Mornings when both are the same, or neither is worn, don't count. Alternating by day was dropped: with 10 mornings each it would miss a real 70% against 40% about three times in four.
 
 Learning loop. The user: "Recommendation learning loop"
-30. One record per day, synced: what was suggested and by whom (rules or agent), swaps with from and to, shuffles, what was worn, temperature and plan. Needs a new record kind, so a small database migration. Test: a day of swiping, shuffling and wearing gives the right record, also offline.
+30. One record per day, synced: what was suggested and by whom (rules or agent), swaps with from and to and an optional reason (too warm, too dressy), shuffles, what was worn, temperature, plan, place, and which pieces were clean and at hand. If nothing was logged, the next morning asks once "Did you wear this?". Days with sample clothes are left out. Needs a new record kind, so a small database migration. Test: a day of swiping, shuffling and wearing gives the right record, also offline.
 31. A short written summary of habits, refreshed weekly by Gemini from those records, is given to the daily call. Small nudges do the same for the rules. About 30 choices a month is too few to train a model, so none is trained. The user can read, correct and clear the summary.
-32. A habit shown for two weeks changes the suggestions and the reason says so. Clearing it puts them back. One of the picks is always a deliberate stretch, and trip days don't count as habits. Test: made-up histories.
+32. A habit shown for two weeks changes the suggestions and the reason says so. Clearing it puts them back. One of the picks is always a deliberate stretch. Trip days count, judged against what was in the suitcase, and habits for work and for leisure are kept apart. Pieces packed but not worn count too. Test: made-up histories.
 
 Visual polish. The user: "Visual enhancement on buttons, animation, etc. to make it more appealing"
-33. Buttons press like objects, outfits arrive piece by piece and settle, logging a wear has a clear moment, a piece grows from the grid into its sheet, and sheets, filters and tabs share one rhythm. Black, white and glass stay, color comes from the clothes, motion answers a touch, and reduced motion is respected.
-34. Checked in every iPhone Duo pose, light and dark, and smooth on the user's phone. The user confirms it against a reference they chose.
+33. Buttons press like objects, outfits arrive piece by piece and settle, logging a wear has a clear moment, a piece grows from the grid into its sheet, and sheets, filters and tabs share one rhythm: one small set of springs that pick up the finger's speed, can be interrupted, and close as well as open. Black, white and glass stay, color comes from the clothes, motion answers a touch, and reduced motion is respected.
+34. Checked in every iPhone Duo pose, light and dark, and smooth on the user's phone. The user confirms it against the reference: a card opening in Apple Wallet.
+35. Settings is a fourth tab, in the side column on iPhone Duo and in the bottom bar elsewhere, in every pose, clear of the clock and camera strip. It is a page, not a sheet. The user: "settings only available in closet but it should be available as side bar for iPhone Duo and nav bar for normal iPhone".
+36. Every control (buttons, segmented controls, one-line fields, menus) is a pill. Rounded rectangles are for things that hold content. The user: "some of the buttons are rectangle, but it should be a rounded edge rectangle or pill that fits iPhone design principle".
+
+Suitcase. The user: "when I'm traveling, it should choose from my 'suitcase' rather than closet. It should allow me to 'pack suitcase' in the app, and log where I'm going so you can pull weather for that city to help me pack". Every piece is in one place: at home, in the suitcase or in the wash.
+37. A new trip asks for a city, the leaving date, the length, and business or leisure. Business starts at 3 work days and no evenings, leisure at 4 casual days and one evening. Any day can then be changed on its own: work, casual, or with an evening. Trips made before this still open. "Repeat Last Trip" fills in a city already visited.
+38. The city brings its own forecast for each day of the trip. Beyond the 16 days a forecast covers, it shows what is usual there and says so, then refreshes when the trip comes within reach. With no connection, the temperature can be set by hand.
+39. Valet proposes an outfit per day and the smallest bag that covers them, for each day's own weather. Pieces can be swapped, added or left out. "Everything's In" or ticking pieces one by one puts them in the suitcase. Carry-on is assumed: two pairs of shoes at most, counting the pair worn.
+40. From the leaving date to the return date, Today suggests only from the suitcase, for the trip's city, and says so. Dates decide, and the phone's location only confirms: far from home with no trip, it asks. If the bag was never confirmed, it asks before suggesting. Test: with a packed bag, no piece from home reaches the screen.
+41. A top worn on the trip isn't suggested again on it. Bottoms, layers and shoes are. "Staying Longer" adds days, and "Left It at Home" takes a piece out of the suitcase.
+42. After the return date, one tap on "Unpack" sends worn pieces to the wash and the rest back to the closet. A second trip can be planned while one is under way, and pieces still away or in the wash are not proposed for it unless they will be back in time.
+43. On the user's next real trip, they pack from Valet, dress from it each day and unpack, and report what was wrong.
 
 ## Needed from the user
 
 - For item 4: your 7 test photos, attached again.
 - For item 25: 10 style numbers or links from brands you wear.
-- For item 27: whether the agent may use your calendar (now out of scope), and whether it may suggest pieces you don't own.
-- For items 33 and 34: an app or reel whose feel you like. Work on them starts after that.
+- For item 33: the iOS version on your iPhone. Springs run smoothly from Safari 27.3.
+- For item 43: at least 4 or 5 work tops and 2 pairs of pants in Valet before the trip.
 - 50 photos added from the iPhone for items 11 and 22.

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: Review of items 26 to 34 with the user
+- Trips become the suitcase, ahead of the daily agent, because the user travels for work regularly. Dates switch it on and location only confirms, because a web app can read the location only while it is open.
+- The agent stays one call a day. Estimated at 50 pieces with January 2027 prices: about $1.15 a month on gemini-3.8-flash, $0.35 on 3.5-flash-lite, about $6 for a chain of steps, which is not expected to dress anyone better. Estimates, not measured.
+- Code sets limits (clean, owned, right for the weather), the agent has taste. The rules don't choose its candidates.
+- No calendar, and no suggestions of pieces the user doesn't own, for now. A line of text like "client dinner" gives most of what a calendar would.
+- The taste skill (github.com/Leonxlnx/taste-skill, 033b4aa) was read and not installed. It is for websites, asks for eight sections, and adds a check that runs at every stop. The Apple design skill (github.com/dickwu/apple-design-skill) leads, with phone-app-design for the poses.
+- Motion before this: one curve everywhere, which covers two thirds of the way in the first fifth of the time, no closing animation, and swipes that ignore the finger's speed. Springs need `linear()`, which Safari ran on the main thread until 27.3 (WebKit bug 312407, Safari 27.3 release notes).
+
 ## 2026-12-29: No dev copy for now
 - The user asked for one, then dropped it as too much for a pet project. They want it when Valet becomes more than that. Nothing was ever created in Supabase or with a host.
 - It was built and tested, then undone. The code is in be9681a and can be brought back from there. What it taught: a dev copy needs its own web address, because two apps on `bitsipper.github.io` share browser storage and one could damage the other's closet, and its own tables, bucket, function and account.

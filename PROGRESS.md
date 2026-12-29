@@ -42,9 +42,9 @@ Already fails:
 
 ## For the next session
 
-- **Waiting for the user's clearance:** ddcc83b, the square around Done. On `agent/work` only.
-- **SPEC.md needs an edit, once the user approves the travel flow.** They agreed on 2026-12-29 to: picks for all three plans in the one daily call (27), both picks shown unlabeled each morning, kept at 15 of 20 (29), profiles made during the 50 photo upload (26), Settings as a fourth tab, every control a pill, one set of springs that follow the finger. Also new from them: suggestions use location, and while away they come from a packed suitcase. Recording (30) is no longer urgent, they will use it once more photos are in. A trip has a length the user sets and a type, business or leisure. Their usual trip is business, 3 days.
-- "Order of work" in SPEC.md still starts with item 30, recording suggestions and choices, but see the line above. Its migration needs the user's yes before it goes live.
+- Nothing is waiting for clearance as of the release of ddcc83b, which the user cleared on 2026-12-29. Ask them whether the square around Done is gone.
+- Follow "Order of work" in SPEC.md, rewritten on 2026-12-29 with the user. First is the small visual release, items 33 to 36.
+- Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
 - Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
@@ -52,7 +52,7 @@ Already fails:
 
 ## In progress
 
-- Items 24 and 25: built and live, no real store tried yet. Items 26 to 34: not started.
+- Items 24 and 25: built and live, no real store tried yet. Items 26 to 43: not started.
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 is fixed with a test. F2 and F3 are open.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
@@ -72,12 +72,12 @@ Small leftovers from the reviews:
 
 ## Next
 
-Item 30, then item 1, then item 2. Items 1, 2, 5 to 10, 12 to 15, 18 to 21, 26 to 28 and 30 to 32 can be built and tested with stand-ins while the blocked items wait.
+Items 33 to 36, then 5 to 11 with 26. Items 1, 2, 5 to 10, 12 to 15, 18 to 21, 26 to 28, 30 to 32 and 37 to 42 can be built and tested with stand-ins while the blocked items wait.
 
 ## Blocked
 
-- Items 11, 22, 23 and 29 need the user on their phone.
-- Item 4 needs their 7 test photos again. Item 25 needs 10 style numbers or links. Items 33 and 34 need a reference they like. Item 27 has two questions for them. All are listed in SPEC.md under "Needed from the user".
+- Items 11, 22, 23, 29, 34 and 43 need the user on their phone.
+- Item 4 needs their 7 test photos again. Item 25 needs 10 style numbers or links. Item 33 needs the iOS version on their iPhone, and can be built without it. All are listed in SPEC.md under "Needed from the user".
 
 ## Unverified
 
