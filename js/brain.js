@@ -2,7 +2,8 @@
 // Everything here is optional: without an account the app uses its on-phone tools.
 import { KINDS } from './art.js';
 import { account, token } from './account.js';
-const URL_ = 'https://tojmshajldcwlxrvjqeg.supabase.co/functions/v1/valet';
+import { CLOUD, FUNCTION } from './place.js';
+const URL_ = `${CLOUD}/functions/v1/${FUNCTION}`;
 const KEY = 'valet-code', OFF = 'valet-gemini-off';
 let code = '', off = false;
 try { code = localStorage.getItem(KEY) || ''; off = !!localStorage.getItem(OFF); } catch { /* private mode */ }

@@ -1,6 +1,5 @@
 // The owner's account, through Supabase Auth. The session stays in this browser, the password is never kept.
-export const CLOUD = 'https://tojmshajldcwlxrvjqeg.supabase.co';
-export const PUBLIC_KEY = 'sb_publishable_1MDjvxbs0reu0bw1_Fw0IQ_204Dme_P'; // public by design, it opens nothing without a sign-in
+import { CLOUD, PUBLIC_KEY, FUNCTION } from './place.js';
 const KEY = 'valet-account', SPARE = 60000;
 const fault = (code, message) => Object.assign(new Error(message), { code });
 const listeners = new Set();
@@ -43,7 +42,7 @@ export async function createAccount(email, password, code) {
   const typed = String(email).trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)) throw fault('email', 'Check the email address.');
   if (String(password).length < 8) throw fault('weak', 'Use at least 8 characters for the password.');
-  const r = await post(`${CLOUD}/functions/v1/valet`, { action: 'account', email: typed, password }, { 'x-valet-code': String(code).toUpperCase().replace(/[^A-Z0-9]/g, '') });
+  const r = await post(`${CLOUD}/functions/v1/${FUNCTION}`, { action: 'account', email: typed, password }, { 'x-valet-code': String(code).toUpperCase().replace(/[^A-Z0-9]/g, '') });
   if (!r.ok) throw r.json?.code && r.json.message && r.status < 500 ? fault(r.json.code, r.json.message) : later();
   return signIn(typed, password);
 }

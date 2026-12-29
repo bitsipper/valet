@@ -100,11 +100,12 @@ export function makeCloud({ code = 'TEST-CODE', life = 3600 } = {}) {
   }
 
   async function answer(route) {
-    const req = route.request(), url = new URL(req.url()), method = req.method(), headers = req.headers(), raw = req.postDataBuffer() || Buffer.alloc(0);
+    const req = route.request(), asked = new URL(req.url()), url = new URL(asked.href.replace('/v1/valet-dev', '/v1/valet').replace('/dev_records', '/records').replace('/object/photos-dev', '/object/photos')), method = req.method(), headers = req.headers(), raw = req.postDataBuffer() || Buffer.alloc(0);
     const send = r => route.fulfill({ status: r.status, headers: { ...cors, 'content-type': r.type }, body: r.body });
     if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     const line = `${method} ${url.pathname}${url.search}`;
     log.push(line);
+    if (!asked.pathname.startsWith('/auth/')) (asked.href === url.href ? self.real : self.dev).push(line); // which copy's tables, photos and function were used
     const fault = faults.find(f => f.left > 0 && (!f.match || f.match.test(line)) && (!f.method || f.method === method));
     if (fault) {
       fault.left--;
@@ -122,7 +123,7 @@ export function makeCloud({ code = 'TEST-CODE', life = 3600 } = {}) {
   }
 
   const self = {
-    db, users, sessions, records, photos, log, actions: { ping: async () => ({ ok: true, key: true }) },
+    real: [], dev: [], db, users, sessions, records, photos, log, actions: { ping: async () => ({ ok: true, key: true }) },
     attach: target => target.route(`${PROJECT}/**`, answer),
     addOwner(email, password) { const u = { id: randomUUID(), email, password: hash(password), app_metadata: { valet: 'owner' } }; users.set(u.id, u); owner = u.id; return u.id; },
     addStranger(email, password) { const u = { id: randomUUID(), email, password: hash(password), app_metadata: {} }; users.set(u.id, u); return u.id; },

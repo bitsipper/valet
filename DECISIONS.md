@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: The dev copy lives in the same Supabase project, on another host
+- It needs its own web address. Two apps on `bitsipper.github.io` share browser storage, so a dev copy there could upgrade or damage the real closet on the phone.
+- It needs its own data. Signed in to the real account, a bad test would sync into the real closet.
+- A second Supabase project would be cleaner, but the free plan allows two running ones and both are used (`valet` and `block-arcade`). So: same project, separate `dev_` tables, bucket, function and account. A separate schema was rejected, because exposing one changes a setting the live app depends on.
+- Weak spot: a mistake in a hand-written dev migration could still reach real tables. `supabase/dev-copy.mjs` makes them from the real files and refuses anything else. If the plan is ever upgraded, move the dev copy to its own project.
+- The address decides, and anything unknown is dev. A forgotten setting then shows an empty closet, never the real one.
+
 ## 2026-12-29: The user clears every release
 - The user wants to test first: "it should only merge once I clear it so we test correctly". The standing permission to merge after a passing review is gone. The one for deploying the function and its database went with it, because those also change the live app without a merge.
 

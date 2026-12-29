@@ -1,6 +1,7 @@
 // Keeps the closet on this phone and the copy in the owner's account the same. The phone always works alone:
 // changes wait in the store's outbox until the account has confirmed them, so closing the app at any point loses nothing.
-import { CLOUD, PUBLIC_KEY, account, userId, token, onAccount } from './account.js';
+import { account, userId, token, onAccount } from './account.js';
+import { CLOUD, PUBLIC_KEY, TABLE, BUCKET } from './place.js';
 const PAGE = 200, BATCH = 25, SOON = 800, LONGEST = 300000;
 const SAY = {
   offline: 'You’re offline. Changes are kept on this phone and sent later.',
@@ -92,7 +93,7 @@ export function startSync(store, { onStatus = () => {} } = {}) {
     }
     const pull = async () => {
       for (;;) {
-        const rows = await ask(`/rest/v1/records?select=kind,id,data,deleted,seq&user_id=eq.${user}&seq=gt.${meta.cursor}&order=seq.asc&limit=${PAGE}`);
+        const rows = await ask(`/rest/v1/${TABLE}?select=kind,id,data,deleted,seq&user_id=eq.${user}&seq=gt.${meta.cursor}&order=seq.asc&limit=${PAGE}`);
         if (!Array.isArray(rows)) throw fault('busy');
         still();
         if (!rows.length) break;
@@ -101,7 +102,7 @@ export function startSync(store, { onStatus = () => {} } = {}) {
       }
       if (meta.first) { await box.mark({ first: false }); meta.first = false; }
     };
-    const send = rows => ask('/rest/v1/records?on_conflict=user_id,kind,id', { method: 'POST', as: 'none', headers: { 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.map(({ kind, id, data }) => ({ user_id: user, kind, id, data: data ?? null, deleted: data === undefined }))) });
+    const send = rows => ask(`/rest/v1/${TABLE}?on_conflict=user_id,kind,id`, { method: 'POST', as: 'none', headers: { 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.map(({ kind, id, data }) => ({ user_id: user, kind, id, data: data ?? null, deleted: data === undefined }))) });
     const fine = e => stuck.get(e.key) !== e.n;
     const confirm = async rows => {
       if (!meta.sent) { await box.mark({ sent: true }); meta.sent = true; }
@@ -111,7 +112,7 @@ export function startSync(store, { onStatus = () => {} } = {}) {
     const upload = async p => {
       const blob = await box.blob(p.id);
       if (blob) try {
-        await ask(`/storage/v1/object/photos/${photoPath(user, p.id)}`, { method: 'POST', wait: 120000, headers: { 'content-type': blob.type || 'image/jpeg', 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }, body: await blob.arrayBuffer() });
+        await ask(`/storage/v1/object/${BUCKET}/${photoPath(user, p.id)}`, { method: 'POST', wait: 120000, headers: { 'content-type': blob.type || 'image/jpeg', 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }, body: await blob.arrayBuffer() });
       } catch (e) { if (e.code !== 'bad') throw e; stuck.set(p.key, p.n); return; }
       stuck.delete(p.key);
       await box.settle([p]);
@@ -136,7 +137,7 @@ export function startSync(store, { onStatus = () => {} } = {}) {
     const { due: unused, next } = await box.drops();
     for (let i = 0; i < unused.length; i += 100) {
       const ids = unused.slice(i, i + 100); still();
-      await ask('/storage/v1/object/photos', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: ids.map(id => photoPath(user, id)) }) });
+      await ask(`/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: ids.map(id => photoPath(user, id)) }) });
       await box.dropped(ids);
     }
     return next;
@@ -145,7 +146,7 @@ export function startSync(store, { onStatus = () => {} } = {}) {
   // Photos come down after the records, a few at a time. One that fails is tried again later and holds up nothing.
   function getPhoto(id) {
     if (!getting.has(id)) getting.set(id, (async () => {
-      const blob = await ask(`/storage/v1/object/photos/${photoPath(userId(), id)}`, { as: 'blob', wait: 120000 });
+      const blob = await ask(`/storage/v1/object/${BUCKET}/${photoPath(userId(), id)}`, { as: 'blob', wait: 120000 });
       if (!blob.size || !blob.type.startsWith('image/')) throw fault('busy');
       if (!await box.keep(id, blob)) { full = true; say({ message: SAY.full }); }
       later.delete(id); refills = 0;

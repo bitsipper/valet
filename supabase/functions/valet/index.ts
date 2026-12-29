@@ -4,15 +4,19 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { memberFrom, openAccount } from "./accounts.ts";
+import { DEV } from "./place.ts";
 import { type Ai, Fail, lookUp, type Net, readPage, readPhoto } from "./products.ts";
 
 const IMAGE_MODEL = "gemini-nano-banana-3";
 const TAG_MODEL = "gemini-3.5-flash-lite";
 const STYLE_MODEL = "gemini-3.8-flash";
-const CAPS: Record<string, number> = { studio: 150, text: 400, fetch: 600 };
-const ORIGINS = ["https://bitsipper.github.io", "http://localhost:8123"];
+const CAPS: Record<string, number> = DEV ? { studio: 30, text: 100, fetch: 200 } : { studio: 150, text: 400, fetch: 600 }; // both use the same Gemini key
+const LIVE = "https://bitsipper.github.io", allowed = (origin: string) => DEV ? origin === "http://localhost:8123" || /^https:\/\/valet-dev[a-z0-9-]*\.vercel\.app$/.test(origin) : origin === LIVE;
 
-const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+// The dev copy's tables and database functions have the same names with dev_ in front.
+// deno-lint-ignore no-explicit-any
+const db: any = DEV ? { auth: client.auth, from: (t: string) => client.from(`dev_${t}`), rpc: (f: string, a: unknown) => client.rpc(`dev_${f}` as never, a as never) } : client;
 
 const KINDS: Record<string, string[]> = {
   top: ["tee", "polo", "shirt", "knit", "hoodie"], layer: ["jacket", "blazer", "coat"],
@@ -124,7 +128,7 @@ const ACTIONS: Record<string, { kind: string; run: (b: any) => Promise<unknown> 
     const p = await readPhoto(b.url, net);
     return new Response(p.bytes as BodyInit, { headers: { "content-type": p.type, "x-content-type-options": "nosniff" } });
   } },
-  account: { kind: "", run: (b) => openAccount(db, b) },
+  account: { kind: "", run: (b) => openAccount(db, b, DEV) },
   style: { kind: "text", run: (b) => {
     const clothes = (Array.isArray(b.clothes) ? b.clothes : []).slice(0, 400).map((i: any) => ({ id: text(i.id, 40), name: text(i.name, 60), category: text(i.category, 10), color: text(i.color, 10), pattern: text(i.pattern, 12), warmth: +i.warmth || 2, formality: +i.formality || 3, lastWorn: i.lastWorn ? text(i.lastWorn, 10) : null })).filter((i: any) => b.shoes !== false || i.category !== "shoes");
     return json(STYLE_MODEL, [{ text: `You are a sharp, practical personal stylist. Build 3 clearly different outfits using only these clothes.
@@ -147,7 +151,7 @@ async function checkCode(req: Request, opening: boolean) {
 
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin") ?? "", cors: Record<string, string> = {
-    "access-control-allow-origin": ORIGINS.includes(origin) ? origin : ORIGINS[0], "vary": "origin",
+    "access-control-allow-origin": allowed(origin) ? origin : LIVE, "vary": "origin",
     "access-control-allow-headers": "authorization, content-type, x-valet-code", "access-control-allow-methods": "POST, OPTIONS", "access-control-max-age": "86400",
   };
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });

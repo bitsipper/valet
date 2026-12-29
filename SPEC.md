@@ -10,10 +10,11 @@ After that, the suggestions come from something that understands the clothes and
 
 ## Order of work
 
-1. Item 30, recording. It is small, and days that pass without it can't be recovered.
-2. Items 1 to 14 and 18 to 21. A full closet comes before a smart stylist: 8 pieces make 8 outfits for any given weather, too few for any stylist to choose from.
-3. Items 26 to 29, then 31 and 32.
-4. Items 33 and 34 fit in anywhere, but not in parallel with other work on `css/app.css` or `js/app.js`.
+1. Item 35, the dev copy, so everything after it can be tried on the phone first.
+2. Item 30, recording. It is small, and days that pass without it can't be recovered.
+3. Items 1 to 14 and 18 to 21. A full closet comes before a smart stylist: 8 pieces make 8 outfits for any given weather, too few for any stylist to choose from.
+4. Items 26 to 29, then 31 and 32.
+5. Items 33 and 34 fit in anywhere, but not in parallel with other work on `css/app.css` or `js/app.js`.
 
 ## Constraints
 
@@ -29,6 +30,7 @@ After that, the suggestions come from something that understands the clothes and
 
 ## Standing permissions for this spec
 
+- Updating the dev copy: pushing to `agent/work`, deploying `valet-dev`, and changing `dev_` tables or the `photos-dev` bucket.
 - None for releases. Merging to `main`, deploying the `valet` server function and changing its database each need the user's yes, every time, so they can test first.
 - Spend up to $5 in total on Gemini for testing, counted from `daily_usage`. The user's own use doesn't count.
 
@@ -99,6 +101,9 @@ Learning loop. The user: "Recommendation learning loop"
 Visual polish. The user: "Visual enhancement on buttons, animation, etc. to make it more appealing"
 33. Buttons press like objects, outfits arrive piece by piece and settle, logging a wear has a clear moment, a piece grows from the grid into its sheet, and sheets, filters and tabs share one rhythm. Black, white and glass stay, color comes from the clothes, motion answers a touch, and reduced motion is respected.
 34. Checked in every iPhone Duo pose, light and dark, and smooth on the user's phone. The user confirms it against a reference they chose.
+
+Trying before releasing. The user: "we should set up a dev version of the app so I can test it before we push to main"
+35. A dev copy on its own address, installed on the user's phone beside the real one, with its own name, icon, closet, account and server function. Nothing done there can reach the real closet. A push to `agent/work` updates it. Every change is tried there before it is cleared for `main`.
 
 ## Needed from the user
 
