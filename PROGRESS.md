@@ -41,15 +41,15 @@ Already fails:
 
 ## For the next session
 
-- Start by asking the user which comes first: the rest of SPEC.md, or something from ROADMAP.md. The roadmap holds their three requests of 2026-12-29 (smart recommendation, learning loop, visual polish) with a proposed order. New features outside SPEC.md need its scope changed first, with their approval.
+- Follow "Order of work" in SPEC.md. First is item 30, recording suggestions and choices. Its migration needs deploying, see the limits in CLAUDE.md and the standing permissions in SPEC.md.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
 - Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
 - `main` is what the phone shows. It holds everything up to 268006d. Later commits on `agent/work` may be notes only: check with `git log origin/main..origin/agent/work`.
-- SPEC.md needs the user's approval for three changes that their feedback implies: (a) constraints and items 15 to 17 say "access code" where it is now the owner's sign-in, and photos are reached with that sign-in, not only through the server function, (b) an outfit needs a top and a bottom, shoes optional, (c) add store photos by style number, link and listing page, and the brand filter, to the acceptance items.
 
 ## In progress
 
+- Items 24 and 25: built and live, no real store tried yet. Items 26 to 34: not started.
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 is fixed with a test. F2 and F3 are open.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
@@ -69,11 +69,12 @@ Small leftovers from the reviews:
 
 ## Next
 
-SPEC.md is approved. Finish item 1, then item 2. Items 1, 2, 5 to 10, 12 to 15 and 18 to 21 can be built and tested with stand-ins while the blocked items wait.
+Item 30, then item 1, then item 2. Items 1, 2, 5 to 10, 12 to 15, 18 to 21, 26 to 28 and 30 to 32 can be built and tested with stand-ins while the blocked items wait.
 
 ## Blocked
 
-- Items 22 and 23 need the user on their phone. GitHub Pages is on since 2026-12-29.
+- Items 11, 22, 23 and 29 need the user on their phone.
+- Item 4 needs their 7 test photos again. Item 25 needs 10 style numbers or links. Items 33 and 34 need a reference they like. Item 27 has two questions for them. All are listed in SPEC.md under "Needed from the user".
 
 ## Unverified
 

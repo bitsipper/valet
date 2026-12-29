@@ -7,7 +7,7 @@ This repo is public. Never commit photos of the user's clothes, the access code,
 @SPEC.md
 @PROGRESS.md
 
-Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of a session. What the user wants after the current spec is in ROADMAP.md. Don't build from it until SPEC.md's scope has been changed with their approval.
+Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of a session. SPEC.md is the only plan: what to build, in which order. PROGRESS.md is where things stand. New requests become numbered items in SPEC.md, with the user's approval, never a new planning file.
 
 ## Structure
 

@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: One plan, in SPEC.md
+- ROADMAP.md existed for a few minutes. The user had it merged into SPEC.md so there are no competing files that a new session has to reconcile. Item numbers 1 to 23 kept their meaning, new items follow from 24.
+- The user's three requests are quoted in SPEC.md. The details under them (one call a day, rules underneath, no trained model, the 20 morning test) are proposals they saw and had merged.
+
 ## 2026-12-29: The round 1 release left the phone with a blank screen
 - The user reopened Valet minutes after the release and saw only empty glass. Reproduced: one old file (`brain.js`) beside a new `app.js` stops every script before the closet is opened. `sw.js` fetched file by file through the browser's cache, and GitHub Pages lets files be kept for 10 minutes, so versions could mix. One stalled file on slow Wi-Fi looks the same. Which of the two happened on the phone is not known.
 - Now a version is downloaded whole, past every cache, before any of it is used, and the phone runs only from that copy. The cost: an update shows up on the next open after it was downloaded, not at once.
