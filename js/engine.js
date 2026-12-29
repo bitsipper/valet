@@ -23,7 +23,7 @@ function pairScore(a, b) {
 
 export function score(pieces, ctx) {
   const { temp, plan, lastWorn = {}, today } = ctx, by = Object.fromEntries(pieces.map(p => [p.category, p]));
-  const warmth = by.top.warmth * 1.4 + by.bottom.warmth + (by.layer?.warmth || 0) * 1.6 + by.shoes.warmth * 0.4;
+  const warmth = by.top.warmth * 1.4 + by.bottom.warmth + (by.layer?.warmth || 0) * 1.6 + (by.shoes?.warmth ?? 2) * 0.4;
   let s = -Math.abs(warmth - target(temp)) * 0.5, lo = 9, hi = 0;
   for (const p of pieces) {
     s -= Math.abs(p.formality - FORMAL[plan]) * (p.category === 'shoes' ? 0.8 : 0.95);
@@ -42,21 +42,21 @@ export function score(pieces, ctx) {
 
 const single = (p, ctx) => -Math.abs(p.formality - FORMAL[ctx.plan]) - (ctx.lastWorn?.[p.id] === ctx.today ? 1 : 0);
 function pools(items, ctx, layer) {
-  const out = {};
+  const out = {}, must = ctx.around && items.find(i => i.id === ctx.around);
   for (const cat of ['layer', 'top', 'bottom', 'shoes']) {
     let list = items.filter(i => i.category === cat && !i.laundry);
-    const must = ctx.around && items.find(i => i.id === ctx.around);
     if (must?.category === cat) list = [must];
     out[cat] = list.sort((a, b) => single(b, ctx) - single(a, ctx)).slice(0, 14);
   }
-  const forced = ctx.around && items.find(i => i.id === ctx.around)?.category === 'layer';
-  if ((!layer && !forced) || !out.layer.length) out.layer = [null];
+  if ((!layer && must?.category !== 'layer') || !out.layer.length) out.layer = [null];
+  if ((ctx.shoes === false && must?.category !== 'shoes') || !out.shoes.length) out.shoes = [null];
   return out;
 }
 
+// Shoes are optional: ctx.shoes false leaves them out, and a closet with no clean pair still gets outfits.
 export function outfits(items, ctx, count = 12) {
   const p = pools(items, ctx, ctx.layer ?? wantsLayer(ctx.temp)), all = [];
-  if (!p.top.length || !p.bottom.length || !p.shoes.length) return [];
+  if (!p.top.length || !p.bottom.length) return [];
   for (const l of p.layer) for (const t of p.top) for (const b of p.bottom) for (const s of p.shoes) {
     const pieces = [l, t, b, s].filter(Boolean);
     all.push({ pieces, s: score(pieces, ctx) });
@@ -76,7 +76,7 @@ export function reason(pieces, { temp, plan }) {
   const by = Object.fromEntries(pieces.map(p => [p.category, p]));
   const names = [...new Set([by.layer, by.top, by.bottom].filter(Boolean).map(p => colorName(p.color)))];
   const colors = cap(names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : 'all ' + names[0]);
-  const warmth = by.top.warmth * 1.4 + by.bottom.warmth + (by.layer?.warmth || 0) * 1.6 + by.shoes.warmth * 0.4, gap = warmth - target(temp);
+  const warmth = by.top.warmth * 1.4 + by.bottom.warmth + (by.layer?.warmth || 0) * 1.6 + (by.shoes?.warmth ?? 2) * 0.4, gap = warmth - target(temp);
   const feel = gap > 2.6 ? `On the warm side for ${temp}°` : gap < -2.6 ? `Light for ${temp}°, so add a layer` : `Right for ${temp}°`;
   const off = pieces.filter(p => Math.abs(p.formality - FORMAL[plan]) > 1.8);
   return `${colors}. ${feel}.` + (off.length ? ` The ${colorName(off[0].color)} ${{ top: 'top', layer: 'layer', bottom: 'pair of bottoms', shoes: 'pair of shoes' }[off[0].category]} is a stretch for ${PLANS[plan].toLowerCase()}.` : '');
@@ -96,10 +96,10 @@ export function packTrip(items, trip, seed = 0) {
   const cost = { layer: 3.2, bottom: 2, top: 0.4, shoes: 3.5 }, layer = wantsLayer(trip.temp);
   const order = [...looks].sort((a, b) => FORMAL[b.plan] - FORMAL[a.plan]);
   for (const look of order) {
-    const ctx = { temp: trip.temp, plan: look.plan }, p = pools(items, ctx, layer);
-    if (!p.top.length || !p.bottom.length || !p.shoes.length) return null;
+    const ctx = { temp: trip.temp, plan: look.plan, shoes: trip.shoes !== 0 }, p = pools(items, ctx, layer);
+    if (!p.top.length || !p.bottom.length) return null;
     const shoesOut = [...packed.values()].filter(x => x.category === 'shoes').length >= trip.shoes;
-    if (shoesOut) p.shoes = [...packed.values()].filter(x => x.category === 'shoes');
+    if (shoesOut && p.shoes[0]) p.shoes = [...packed.values()].filter(x => x.category === 'shoes');
     let best, bs = -Infinity;
     for (const l of p.layer) for (const t of p.top) for (const b of p.bottom) for (const s of p.shoes) {
       const pieces = [l, t, b, s].filter(Boolean);
