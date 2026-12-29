@@ -1,0 +1,83 @@
+# Valet
+
+A personal closet web app for one user, used from an iPhone Home Screen. Photograph clothes, get outfits for the weather and the day, pack the smallest bag for a trip. Static files, no build step, plus one Supabase Edge Function that talks to Gemini.
+
+This repo is public. Never commit photos of the user's clothes, the access code, API keys or personal details, in code or in these files.
+
+@SPEC.md
+@PROGRESS.md
+
+Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of a session.
+
+## Structure
+
+| Path | Job |
+| --- | --- |
+| `index.html`, `css/app.css` | Page shell and all styles |
+| `js/app.js` | State (`S`), screens, sheets, events. The only file that touches the page |
+| `js/engine.js` | Outfit scoring, outfit reason text, trip packing. Pure functions |
+| `js/color.js` | OKLCH conversion, color names, paper color. Pure functions |
+| `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup. The model runs in a worker |
+| `js/brain.js` | Calls to the server function: tag, studio, lookup, style |
+| `js/store.js` | IndexedDB: `items`, `wears`, `trips`, `settings`, `photos` |
+| `js/art.js`, `js/samples.js` | Drawn garments and the sample closet |
+| `model/` | ONNX Runtime Web and the U2-Net model. Vendored, don't edit |
+| `sw.js` | Offline support. Lists every file in the app shell |
+| `supabase/` | The Edge Function `valet` and the database migration |
+
+## Conventions the code follows
+
+- Plain ES modules, no framework, no dependencies to install, 2-space indent, single quotes, semicolons.
+- Screens are template strings. Buttons carry `data-do="name"` and are handled by the `DO` table in `js/app.js`.
+- Text from people, Gemini or files goes through `esc()` or `textContent`. Never into HTML raw.
+- Gemini output is validated in `clean()` and `styleMe()` in `js/brain.js` before use.
+- Writes go through `write()`, which waits for storage and shows a message when saving fails.
+- Every Gemini feature has an on-phone fallback. The app must work with no access code.
+- The interface is black and white. Color comes from the clothes and `paperFor()`. No brand color.
+- Title case for buttons, sentence case elsewhere, plain words, no em dashes. Touch targets are at least 40px.
+- Light and dark follow the system through `light-dark()`. Reduced motion, transparency and contrast are handled in `css/app.css`.
+- A new app file must also be added to `SHELL` in `sw.js`.
+
+## Commands
+
+- Run: `python3 -m http.server 8123`, then open `http://localhost:8123/`. Port 8123 is one of the two origins the server function allows.
+- Syntax check: `for f in js/*.js sw.js; do node --check $f; done`
+- Tests: none in the repo yet.
+- Lint: none configured.
+
+## Deployment facts
+
+- Hosting is meant to be GitHub Pages from `main`, at `https://bitsipper.github.io/valet/`. Pushing to `main` deploys once Pages is on. `agent/work` does not deploy.
+- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs approval unless SPEC.md gives standing permission.
+
+## WORKING RULES
+
+Start of every session, and after any compaction:
+- Read SPEC.md, PROGRESS.md and recent entries in DECISIONS.md.
+- Check PROGRESS.md against git log and the code. If they disagree, trust the code and fix PROGRESS.md.
+
+When asked to continue the work, for each item:
+- Do the next unfinished item with the smallest change that works, following existing patterns. No unrelated refactoring.
+- Run the tests and compare with the baseline. Introduce no new failures.
+- Commit, update PROGRESS.md with the commit and evidence, then commit that and push to agent/work.
+- Record decisions and dead ends in DECISIONS.md as they happen. Anything not written to a file is lost.
+- Go straight to the next item without stopping for a summary.
+
+Subagents:
+- Use them for codebase searches, log reading, research and other noisy work. Ask for conclusions, not raw output.
+- Run them in parallel only when their work is independent. Only one agent edits a given file at a time.
+- Give each one the objective, relevant files, constraints and expected output.
+- Only the main session edits PROGRESS.md and DECISIONS.md. If you are a subagent, do your assigned task only and report back.
+- Have the reviewer check each acceptance item before it is marked done. Fix what it fails.
+
+Limits:
+- Never edit SPEC.md without my approval. If it looks wrong, record why under blocked.
+- Never weaken or delete a test just to make it pass.
+- Ask before deploying, spending money, deleting data, changing credentials or touching production.
+- If an external action has an unclear result, check whether it happened before retrying.
+
+Stop only when:
+- Ready: every acceptance item passed review.
+- Blocked: every remaining item needs a decision or access from me.
+- Stalled: three attempts at the same problem without new evidence.
+Say which one it is and what you need from me.
