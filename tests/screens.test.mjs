@@ -108,7 +108,7 @@ test('Looking up a style number brings the store’s photo, and nothing is redra
   const { page, context, errors } = await open(app, phone, { connected: true });
   const asked = await shop(page, { lookup: { ...DETAILS, url: 'https://shop.example/p/1', images: [shot(1), shot(2)] } });
   await find(page, 'Example 511'); await cutout(page);
-  assert.equal(await page.inputValue('#f-name'), DETAILS.name); assert.equal(await page.inputValue('#f-brand'), DETAILS.brand); assert.equal(await page.locator('.shots button').count(), 2);
+  assert.equal(await page.inputValue('#f-name'), `${DETAILS.brand} ${DETAILS.name}`); assert.equal(await page.inputValue('#f-brand'), DETAILS.brand); assert.equal(await page.locator('.shots button').count(), 2);
   await page.click('[data-shot="1"]'); await cutout(page); assert.deepEqual(asked.filter(a => a.action === 'photo').map(a => a.url), [shot(1), shot(2)]);
   await page.click('dialog [data-do=save]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
   const [it] = await saved(page); assert.equal(it.category, 'bottom'); assert.ok(it.bytes > 2000, 'a real picture is saved'); assert.ok(!asked.some(a => a.action === 'studio'), 'no studio shot was made');
@@ -118,7 +118,7 @@ test('With no store photo it says so, and offers a photo instead', async () => {
   const { page, context } = await open(app, phone, { connected: true });
   await shop(page, { lookup: { ...DETAILS, url: '', images: [] } });
   await find(page, 'Example 511'); await page.waitForSelector('dialog [data-do=use-photo]');
-  assert.match(await page.textContent('dialog'), /No store photo turned up/); assert.equal(await page.inputValue('#f-name'), DETAILS.name);
+  assert.match(await page.textContent('dialog'), /No store photo turned up/); assert.equal(await page.inputValue('#f-name'), `${DETAILS.brand} ${DETAILS.name}`);
   await page.fill('#f-name', 'My Jeans'); await page.setInputFiles('#files', []); const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('dialog [data-do=use-photo]')]);
   await chooser.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: jeans }); await page.waitForSelector('dialog #ghost, dialog #cut, dialog #shot', { timeout: 60000 }); assert.equal(await page.inputValue('#f-name'), 'My Jeans', 'typed details stay');
   await context.close();
@@ -130,8 +130,8 @@ test('A listing page is ticked, then added one after another, past a picture tha
   await find(page, 'https://shop.example/jeans'); await page.waitForSelector('.picks'); assert.ok(await page.isDisabled('[data-do=add-picks]'));
   for (const i of [3, 0, 2, 1]) await page.click(`[data-pick-product="${i}"]`); await page.click('[data-pick-product="1"]');
   assert.equal(await page.textContent('[data-do=add-picks]'), 'Add 3 Pieces'); await page.click('[data-do=add-picks]');
-  await cutout(page); assert.equal(await page.inputValue('#f-name'), 'Jeans One'); await page.click('dialog [data-do=save]');
-  await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Jeans Four', null, { timeout: 60000 }); await cutout(page); await page.click('dialog [data-do=save]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
+  await cutout(page); assert.equal(await page.inputValue('#f-name'), 'Example Indigo Jeans One'); await page.click('dialog [data-do=save]');
+  await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Example Indigo Jeans Four', null, { timeout: 60000 }); await cutout(page); await page.click('dialog [data-do=save]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
   assert.deepEqual((await saved(page)).map(i => i.name).sort(), ['Jeans Four', 'Jeans One']); assert.deepEqual(errors, []); await context.close();
 });
 test('A store that says no is reported, and typed details survive going back', async () => {
@@ -181,8 +181,8 @@ test('Tapping Save twice, or Cancel while saving, never doubles or skips a piece
   await shop(page, { page: { kind: 'list', products } }); await page.route('**/functions/v1/**', async r => { if (r.request().method() === 'POST' && r.request().postDataJSON().action === 'tag') await new Promise(ok => { answer = ok; }); await r.fallback(); });
   await find(page, 'https://shop.example/all'); await page.waitForSelector('.picks'); await page.click('[data-pick-product="0"]'); await page.click('[data-pick-product="1"]'); await page.click('[data-do=add-picks]'); await cutout(page);
   for (let i = 0; !answer && i < 100; i++) await page.waitForTimeout(50); await page.click('dialog [data-do=save]'); answer(); await page.waitForTimeout(120); assert.ok(await page.isDisabled('dialog [data-do=save]'), 'redrawing the form must not wake the button'); await page.evaluate(() => document.querySelector('dialog [data-do=save]').click());
-  await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Jeans Two', null, { timeout: 60000 }); await cutout(page); answer?.(); await page.waitForTimeout(100);
-  await page.click('dialog [data-do=save]'); await page.click('dialog [data-do=close]'); await page.waitForSelector('#toast.on:has-text("Added Jeans Two")', { timeout: 10000 }); await page.waitForTimeout(300);
+  await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Example Indigo Jeans Two', null, { timeout: 60000 }); await cutout(page); answer?.(); await page.waitForTimeout(100);
+  await page.click('dialog [data-do=save]'); await page.click('dialog [data-do=close]'); await page.waitForSelector('#toast.on:has-text("Added Example Indigo Jeans Two")', { timeout: 10000 }); await page.waitForTimeout(300);
   assert.deepEqual((await saved(page)).map(i => i.name).sort(), ['Jeans One', 'Jeans Two']); assert.deepEqual(errors, []); await context.close();
 });
 test('Photos of a removed piece wait for Undo, not only for the clock', async () => {

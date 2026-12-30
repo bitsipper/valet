@@ -137,6 +137,7 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
       await save(id, i.original, was => {
         const next = { ...was, todo: without(was.todo, 'details'), check: without(was.check, 'type'), ...(t.profile && { profile: t.profile }) }, own = was.mine || [], other = sorted(was) && was.category !== t.category;
         for (const k of ['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color']) if (t[k] != null && t[k] !== '' && !own.includes(k) && !(k === 'kind' && other)) next[k] = t[k];
+        if (!own.includes('name')) next.typed = false; // see js/names.js
         if (t.color) next.read = t.color;
         return next;
       });
@@ -154,7 +155,7 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
     },
   };
   const WHY = { details: 'type', cut: 'cut', shot: 'shot' };
-  const give = (id, i, step) => save(id, i.original, was => ({ ...was, todo: without(was.todo, step), ...(step === 'details' && sorted(was) ? { name: named(was) } : { check: plus(was.check, WHY[step]) }) }));
+  const give = (id, i, step) => save(id, i.original, was => ({ ...was, todo: without(was.todo, step), ...(step === 'details' && sorted(was) ? { name: named(was), ...(was.name === NEW && { typed: false }) } : { check: plus(was.check, WHY[step]) }) }));
 
   // Pieces get their details and cutout first, so the closet is usable early. A studio shot needs both: it is told what the piece is, and is compared with the photo.
   function next(net) {

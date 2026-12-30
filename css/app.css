@@ -124,7 +124,8 @@ body:not([data-ready]) :is(.hero, .why, .looks) { opacity: 0; } /* until the clo
 @media (max-height: 640px) { body:not([data-book]) { --big: 3rem; } } /* leaves room for the clothes under the number */
 .today { position: relative; height: 100dvh; min-height: 520px; max-width: 1200px; margin: 0 auto; padding: var(--top) var(--right) var(--under) var(--left); display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); row-gap: 8px; }
 .lead { grid-area: 1 / 1; align-self: start; justify-self: start; position: relative; z-index: 2; display: grid; justify-items: start; }
-.lead h1 { font-family: inherit; font-size: var(--text); font-weight: 600; line-height: 1.5; letter-spacing: 0; }
+.lead h1 { font-family: inherit; font-size: var(--text); font-weight: 600; line-height: 1.5; letter-spacing: 0; display: flex; flex-wrap: wrap; height: 1lh; overflow: hidden; } .lead h1 span { white-space: pre; } /* a first name that doesn't fit beside the day wraps, and fitNames in js/app.js leaves it out */
+body:not([data-book]) .today:not(.none) .lead { max-width: 46%; }
 .deg { font: 640 var(--big)/1 "Mona Title", -apple-system, sans-serif; letter-spacing: -0.05em; margin-left: -4px; display: flex; min-width: 48px; min-height: max(var(--big), 48px); font-variant-numeric: tabular-nums; }
 .deg span { font-size: 0.6em; line-height: 1.15; color: var(--ink-2); font-weight: 600; }
 .hero { grid-area: 1 / 1; margin: 0 0 -32px -8px; }
@@ -146,8 +147,8 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; } .acts .main { flex: 100 0 144px; padding: 0 8px; } /* when Wear Today would get squeezed, the round buttons drop below it */
 .also { display: flex; gap: 8px; flex: 1 0 auto; } .also .round { flex: 1 0 48px; }
 .case span svg { display: inline-block; vertical-align: -2px; margin-right: 8px; }
-.around span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.around.case { gap: 8px; } @media (min-height: 641px) { .around.case span { white-space: normal; } } .around.case span { line-height: 1.25; } .around.case .text { padding: 0 12px; flex: none; }
+.around span { overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; } .around.case span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } /* two lines are as tall as the button beside them */
+.around.case { gap: 8px; } .around.case .text { padding: 0 12px; flex: none; }
 .more { display: none; }
 .looks { display: grid; align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .today.none { display: flex; flex-direction: column; }
@@ -193,6 +194,7 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 .piece { text-align: center; display: block; width: 100%; }
 .piece img { width: 100%; aspect-ratio: 0.9; object-fit: contain; filter: drop-shadow(0 8px 10px rgb(0 0 0 / 0.14)); display: block; }
 .piece span { display: block; overflow-wrap: anywhere; margin-top: 8px; font-size: var(--small); line-height: 1.35; font-weight: 600; }
+[data-name] { max-height: 2lh; overflow: hidden; } /* fitNames in js/app.js takes out the middle of a name that needs more */
 .piece small { display: block; font-size: var(--small); color: var(--ink-2); }
 .piece.wash img { opacity: 0.4; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -219,6 +221,7 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 .list > * { width: 100%; min-height: 56px; padding: 4px 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; text-align: start; position: relative; }
 .list > * + *::before { content: ""; position: absolute; left: 16px; right: 0; top: 0; height: 0.5px; background: var(--line); }
 .thumb { display: flex; align-items: center; gap: 16px; min-width: 0; } .thumb img { width: 40px; height: 48px; object-fit: contain; flex: none; } .thumb span { overflow-wrap: anywhere; }
+.value { display: flex; align-items: center; gap: 8px; color: var(--ink-2); } .value span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list :focus-visible { outline-offset: -3px; }
 .box { width: 24px; height: 24px; border-radius: 12px; border: 1.5px solid var(--ink-3); display: grid; place-items: center; color: transparent; flex: none; }
 [aria-pressed=true] > .box { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
@@ -236,7 +239,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.34); animation: fade 0.3s; }
 @media (min-width: 700px) and (min-height: 700px) { body:not([data-side]) dialog { margin: auto; border-radius: 32px; max-height: 90dvh; } }
 .bar { flex: none; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 8px; padding: 16px 16px 8px; touch-action: none; position: relative; }
 .bar::before { content: ""; position: absolute; top: 6px; left: 50%; translate: -50% 0; width: 36px; height: 5px; border-radius: 3px; background: var(--ink-3); }
-.bar h2 { text-align: center; } .bar > :first-child { justify-self: start; } .bar > :last-child { justify-self: end; }
+.bar h2 { text-align: center; line-height: 1.25; overflow-wrap: anywhere; } .bar > :first-child { justify-self: start; } .bar > :last-child { justify-self: end; }
 .bar .btn { min-height: 48px; padding: 0 16px; }
 .body { overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px calc(var(--bottom) + 16px); display: grid; gap: 16px; align-content: start; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 .body > .main.wide:last-child, .body > form > .main.wide:last-child { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 0 0 8px var(--wall), 0 12px 0 8px var(--wall); }

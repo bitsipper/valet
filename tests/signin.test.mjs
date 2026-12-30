@@ -60,7 +60,7 @@ test('Gemini answers a signed-in phone, can be turned off, and stops at sign-out
   const { page, context, errors } = await browser(cloud); assert.equal(await page.locator('[data-do=ask]').count(), 0);
   await settings(page); await page.click('.settings [data-do=sign-in]'); await fill(page, EMAIL, PASS); await closed(page); await page.click('[data-tab-to=today]'); assert.equal(await page.locator('[data-do=ask]').count(), 1);
   cloud.expireTokens(); // the token ran out while the app was open
-  await page.click('#add'); await page.click('[data-do=find]'); await page.fill('#find', 'Example 1'); await page.click('[data-do=find-go]'); await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Found Jeans'); await page.click('dialog [data-do=close]'); await closed(page);
+  await page.click('#add'); await page.click('[data-do=find]'); await page.fill('#find', 'Example 1'); await page.click('[data-do=find-go]'); await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Example Indigo Found Jeans'); await page.click('dialog [data-do=close]'); await closed(page);
   await settings(page); await page.click('.settings [data-do=gemini]'); assert.equal(await page.getAttribute('.settings [data-do=gemini]', 'aria-checked'), 'false'); await page.click('[data-tab-to=today]'); assert.equal(await page.locator('[data-do=ask]').count(), 0);
   await settings(page); await page.click('.settings [data-do=gemini]'); await page.click('.settings [data-do=sign-out]'); await page.waitForSelector('.settings [data-do=sign-in]'); assert.equal(await page.locator('.settings [data-do=gemini]').count(), 0);
   assert.deepEqual(errors, []); await context.close();

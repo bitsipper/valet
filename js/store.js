@@ -165,6 +165,8 @@ async function build(tx, kind, onChange) {
             if (await out.has(key)) {
               // The first time, this phone's settings are mostly defaults, so the account's own win.
               if (first && kind === 'settings' && data) { const both = { ...mine, ...data }; if (!same(mine, both)) await put(kind, id, both); if (same(both, data)) await out.delete(key); }
+              // Later, a setting that this phone has never heard of is kept, or changing the weather here would erase a name given elsewhere.
+              else if (kind === 'settings' && data) { const both = { ...data, ...mine }; if (!same(mine, both)) await put(kind, id, both); }
               // This phone's version goes up instead. The other one may already have cleared these photos from the cloud, so send them again.
               if (kind === 'items' && mine) {
                 const now = { ...mine };

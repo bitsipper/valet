@@ -16,8 +16,10 @@ export async function findCity(name) {
   const q = String(name || '').trim(); if (q.length < 2) return [];
   const { results } = await ask('geocoding-api', 'search', { name: q, count: 6, language: 'en', format: 'json' });
   return (Array.isArray(results) ? results : []).filter(r => Number.isFinite(r?.latitude) && Number.isFinite(r?.longitude) && r.name).slice(0, 5)
-    .map(r => ({ name: text(r.name), region: text(r.country_code === 'US' ? r.admin1 : r.country), lat: part(r.latitude), lon: part(r.longitude) }));
+    .map(r => ({ name: text(r.name), region: text(r.country_code === 'US' ? r.admin1 : r.country), lat: part(r.latitude), lon: part(r.longitude), ...(r.timezone && { zone: text(r.timezone) }) }));
 }
+// A city from settings, a backup file or another phone, or null when it isn't one.
+export const saneCity = c => Number.isFinite(c?.lat) && Number.isFinite(c?.lon) ? { name: text(c.name), region: text(c.region), lat: c.lat, lon: c.lon, ...(c.zone && { zone: text(c.zone) }) } : null;
 
 // What a day feels like while people are out: 8 AM to 8 PM, in Fahrenheit, and the highest chance of rain in those hours.
 export function byDay(hourly) {

@@ -4,7 +4,7 @@
 // looks ({ date, plan, ids }), ids (all that goes in the bag), extra and out (added and refused by the user), packed (what is ticked),
 // in (when the bag was confirmed), again (worn tops may repeat), set (layer and shoes while away), home (when it was unpacked) and off (never went).
 import { packTrip, score, wantsLayer } from './engine.js';
-import { addDays, daysBetween } from './weather.js';
+import { addDays, daysBetween, saneCity } from './weather.js';
 
 export const TYPES = { business: { days: 3, plan: 'work', evenings: 0 }, leisure: { days: 4, plan: 'casual', evenings: 1 } };
 export const plansFor = (type, days) => Array.from({ length: days }, (_, n) => ({ plan: TYPES[type]?.plan || 'casual', evening: n < (TYPES[type]?.evenings || 0) }));
@@ -15,10 +15,10 @@ const DAY = /^\d{4}-\d\d-\d\d$/;
 export function saneTrip(t) {
   const days = Math.max(1, Math.min(30, Math.round(num(t?.days, 1)))), start = DAY.test(t?.start) ? t.start : '2026-01-01', plan = p => ['work', 'casual'].includes(p) ? p : 'casual';
   const given = Array.isArray(t?.plans) ? t.plans : Array.from({ length: days }, (_, n) => ({ plan: n < num(t?.work, 0) ? 'work' : 'casual', evening: n < num(t?.evenings, 0) }));
-  const c = t?.city, w = {}; for (const [k, d] of Object.entries(t?.weather?.days && typeof t.weather.days === 'object' ? t.weather.days : {})) if (DAY.test(k) && Number.isFinite(d?.temp)) w[k] = { temp: Math.round(d.temp), rain: Math.max(0, Math.min(100, num(d.rain, 0))), ...(d.usual && { usual: true }), ...(d.hand && { hand: true }) };
+  const w = {}; for (const [k, d] of Object.entries(t?.weather?.days && typeof t.weather.days === 'object' ? t.weather.days : {})) if (DAY.test(k) && Number.isFinite(d?.temp)) w[k] = { temp: Math.round(d.temp), rain: Math.max(0, Math.min(100, num(d.rain, 0))), ...(d.usual && { usual: true }), ...(d.hand && { hand: true }) };
   return {
     ...t, place: String(t?.place ?? 'Trip'), start, days, temp: Math.round(num(t?.temp, 55)), shoes: Math.max(0, Math.min(3, num(t?.shoes, 2))), type: Object.hasOwn(TYPES, t?.type) ? t.type : num(t?.work, 0) ? 'business' : 'leisure',
-    city: Number.isFinite(c?.lat) && Number.isFinite(c?.lon) ? { name: String(c.name ?? ''), region: String(c.region ?? ''), lat: c.lat, lon: c.lon } : null,
+    city: saneCity(t?.city),
     plans: Array.from({ length: days }, (_, n) => ({ plan: plan(given[n]?.plan ?? given.at(-1)?.plan), evening: !!given[n]?.evening })), weather: { at: num(t?.weather?.at, 0), days: w },
     looks: (Array.isArray(t?.looks) ? t.looks : []).filter(l => l && DAY.test(l.date) && daysBetween(start, l.date) >= 0 && daysBetween(start, l.date) < days).map(l => ({ ...l, plan: ['work', 'casual', 'evening'].includes(l.plan) ? l.plan : 'casual', ids: ids(l.ids) })), ids: ids(t?.ids), set: { ...(['auto', 'on', 'off'].includes(t?.set?.layer) && { layer: t.set.layer }), ...(['on', 'off'].includes(t?.set?.shoes) && { shoes: t.set.shoes }) }, extra: ids(t?.extra), out: ids(t?.out), packed: t?.packed && typeof t.packed === 'object' ? t.packed : {}, seed: Math.round(num(t?.seed, 0)), moved: ids(t?.moved).filter(d => DAY.test(d)),
   };
