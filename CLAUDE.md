@@ -20,6 +20,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `js/filter.js` | Closet filters by category, brand and color. Pure functions |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup. The model runs in a worker |
 | `js/brain.js` | Calls to the server function: tag, studio, lookup, page, photo, style |
+| `js/batch.js` | Adding many photos: saves them first, then details, cutout and studio shot, each step saved with its piece |
 | `js/store.js` | IndexedDB: `items`, `wears`, `trips`, `settings`, `photos`, plus `outbox` (changes not in the cloud yet) and `meta` |
 | `js/account.js` | The owner's sign-in, through Supabase Auth with plain fetch |
 | `js/sync.js` | Keeps the phone and the cloud copy the same. The phone always works alone |
@@ -40,7 +41,8 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - Gemini output is validated in `clean()` and `styleMe()` in `js/brain.js` before use.
 - Writes go through `write()`, which waits for storage and shows a message when saving fails.
 - Every Gemini feature has an on-phone fallback. The app must work with no account and no access code.
-- Every change goes through `store.set`, `remove`, `savePhoto` or `dropPhoto`, which also queue it for the cloud. Never write to IndexedDB another way.
+- A piece being added carries `todo`, `by`, `check` and more, explained at the top of `js/batch.js`. Use `wearable()` for anything that dresses the user, `items()` for the closet. Work that takes time ends in `store.edit`, which starts from what is saved at that moment, never from an older copy.
+- Every change goes through `store.set`, `edit`, `remove`, `savePhoto` or `dropPhoto`, which also queue it for the cloud. Never write to IndexedDB another way.
 - An outfit needs a top and a bottom. Shoes and a layer are optional, so code must cope with neither.
 - A picture from a store is used as it is. Nothing is redrawn unless the user asks.
 - The interface is black and white. Color comes from the clothes and `paperFor()`. No brand color.

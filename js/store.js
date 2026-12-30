@@ -2,7 +2,8 @@
 // transaction, so js/sync.js can send it to the owner's account later. Nothing here talks to the network.
 const COLLECTIONS = ['items', 'wears', 'trips', 'settings'];
 // outbox: 'items/<id>' and friends for a changed record, 'photos/<id>' for a photo to upload, 'drops/<id>' for one that may be unused.
-// meta: 'cloud' holds the account this closet belongs to and how far it has read.
+// meta: 'cloud' holds the account this closet belongs to and how far it has read. 'stash/<id>' and 'bytes/<id>' hold chosen photos
+// that aren't pieces yet (js/batch.js). They never leave this phone.
 const STORES = [...COLLECTIONS, 'photos', 'outbox', 'meta'];
 const GRACE = 10000; // Undo lasts about 6 seconds, so an unused photo is kept a little longer than that
 export const photosOf = r => r && !r.hidden ? [r.photo, r.original].filter(Boolean) : [];
@@ -76,13 +77,34 @@ async function build(tx, kind, onChange) {
     data === undefined ? maps[name].delete(id) : maps[name].set(id, data);
     push(name); tell([name]); hooks.changed?.(true);
   }
+  // Changes a record from what is saved at that moment, so work that took a while can't undo what happened meanwhile. `fn` returns
+  // the new record, or nothing to leave it alone. New photos, and the end of a stashed photo, are part of the same step.
+  async function edit(name, id, fn, { photos = {}, stash } = {}) {
+    let data;
+    await tx([name, 'photos', 'outbox', 'meta'], 'readwrite', async at => {
+      const now = await at(name).get(id), out = at('outbox'); data = fn(now);
+      if (stash) { await at('meta').delete(`stash/${stash}`); await at('meta').delete(`bytes/${stash}`); }
+      if (!data) return;
+      const kept = name === 'items' ? photosOf(data) : [];
+      for (const p in photos) if (kept.includes(p)) { await at('photos').put(p, photos[p]); await out.put(`photos/${p}`, note()); }
+      await at(name).put(id, data); await out.put(`${name}/${id}`, note());
+      for (const p of name === 'items' ? photosOf(now) : []) if (!kept.includes(p)) await out.put(`drops/${p}`, note());
+    });
+    if (data) { maps[name].set(id, data); push(name); tell([name]); hooks.changed?.(true); }
+    return data;
+  }
   const local = id => tx(['photos'], 'readonly', at => at('photos').get(id)).then(b => b || loose.get(id));
   const forget = id => { urls.get(id)?.then?.(u => URL.revokeObjectURL(u)); urls.delete(id); loose.delete(id); };
   const wipe = async (at, id) => { await at('photos').delete(id); await at('outbox').delete(`photos/${id}`); };
 
   return {
     kind,
-    set: change,
+    set: change, edit,
+    all: name => [...maps[name]],
+    stash: (s, bytes) => tx(['meta'], 'readwrite', async at => { await (bytes ? at('meta').put(`bytes/${s.id}`, bytes) : at('meta').delete(`bytes/${s.id}`)); await at('meta').put(`stash/${s.id}`, s); }),
+    stashed: () => tx(['meta'], 'readonly', async at => Promise.all((await at('meta').keys()).filter(k => k.startsWith('stash/')).map(k => at('meta').get(k)))),
+    stashBytes: id => tx(['meta'], 'readonly', at => at('meta').get(`bytes/${id}`)),
+    unstash: id => tx(['meta'], 'readwrite', async at => { await at('meta').delete(`stash/${id}`); await at('meta').delete(`bytes/${id}`); }),
     remove: (name, id) => change(name, id, undefined),
     async savePhoto(blob) {
       const id = crypto.randomUUID();

@@ -140,8 +140,9 @@ export function mainColor(cut) {
 }
 
 // Gemini's shot usually arrives transparent. If it comes on plain white, cut it out here.
-export async function trimStudio(blob) {
-  const src = await readPhoto(blob), { width: w, height: h } = src, d = ctxOf(src).getImageData(0, 0, w, h).data;
+export async function trimStudio(blob, ready) {
+  const src = await readPhoto(blob); await ready?.();
+  const { width: w, height: h } = src, d = ctxOf(src).getImageData(0, 0, w, h).data;
   let clear = 0;
   for (let i = 3; i < d.length; i += 40) if (d[i] < 20) clear++;
   let alpha = new Uint8ClampedArray(w * h);

@@ -151,10 +151,10 @@ test('A drawn piece already in the closet can get its store photo and keeps its 
 });
 test('One unreadable photo in a batch does not drop the ones after it', async () => {
   const { page, context } = await open(app, phone);
-  const good = name => ({ name, mimeType: 'image/png', buffer: jeans });
-  await page.setInputFiles('#files', [good('a.png'), { name: 'b.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') }, good('c.png')]);
-  await cutout(page); assert.equal(await page.textContent('#sheet-title'), '1 of 3'); await page.click('dialog [data-do=save]');
-  await page.waitForFunction(() => document.querySelector('#sheet-title')?.textContent === '3 of 3', null, { timeout: 60000 }); await cutout(page); await page.click('dialog [data-do=save]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
+  const good = (name, buffer) => ({ name, mimeType: 'image/png', buffer });
+  await page.setInputFiles('#files', [good('a.png', jeans), good('b.png', Buffer.from('not a picture')), good('c.png', sweater)]);
+  await page.waitForFunction(() => document.querySelectorAll('.piece:not(.raw) img[src^="blob:"]').length === 2, null, { timeout: 60000 });
+  await page.waitForSelector('.note [data-do=check]'); await page.click('.note [data-do=check]'); assert.match(await page.textContent('#sheet'), /b\.png/);
   assert.equal((await saved(page)).length, 2); await context.close();
 });
 

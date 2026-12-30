@@ -18,7 +18,7 @@ export function forgetCode() { code = ''; try { localStorage.removeItem(KEY); } 
 async function call(action, body = {}) {
   const ask = async pass => { try { return await fetch(URL_, { method: 'POST', headers: { 'content-type': 'application/json', ...(pass ? { authorization: `Bearer ${pass}` } : { 'x-valet-code': code }) }, body: JSON.stringify({ action, ...body }) }); } catch { throw Object.assign(new Error('Can’t reach the server. Check your connection.'), { code: 'offline' }); } };
   let pass = await token(), res;
-  if (!pass && !code) throw Object.assign(new Error(account()?.expired || !account() ? 'Sign in first, under Closet, Settings.' : 'Can’t reach your account. Check your connection.'), { code: 'account' });
+  if (!pass && !code) throw Object.assign(new Error(account()?.expired || !account() ? 'Sign in first, under Settings.' : 'Can’t reach your account. Check your connection.'), { code: 'account' });
   res = await ask(pass);
   if (res.status === 401 && pass && (pass = await token(pass))) res = await ask(pass); // the token ran out on the way
   if (!res.ok) { const e = await res.json().catch(() => ({})); throw Object.assign(new Error(e.message || 'Something went wrong. Try again.'), { code: e.code || res.status }); }
@@ -27,6 +27,9 @@ async function call(action, body = {}) {
 
 const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
 const clampInt = (v, d) => Math.max(1, Math.min(5, Math.round(Number(v)) || d));
+// What a stylist would note about a piece. An empty one still counts as read, so it isn't asked for again and again.
+const PROFILE = ['fit', 'fabric', 'weight', 'texture', 'suits', 'avoid'];
+const profile = p => Object.fromEntries(PROFILE.flatMap(k => { const v = words(p?.[k], 90); return v ? [[k, v]] : []; }));
 function clean(raw) {
   const category = Object.hasOwn(KINDS, raw?.category) ? raw.category : null;
   return {
@@ -35,6 +38,7 @@ function clean(raw) {
     color: /^#[0-9a-f]{6}$/i.test(raw?.color || '') ? raw.color.toLowerCase() : null,
     pattern: ['striped', 'pinstriped', 'checked', 'other'].includes(raw?.pattern) ? raw.pattern : '',
     warmth: clampInt(raw?.warmth, 2), formality: clampInt(raw?.formality, 3),
+    ...(raw && Object.hasOwn(raw, 'profile') && { profile: profile(raw.profile) }), // missing altogether means the server doesn't know profiles yet
   };
 }
 export const tagPhoto = async jpeg => clean(await (await call('tag', { image: await b64(jpeg) })).json());

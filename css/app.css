@@ -160,6 +160,9 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 .page { max-width: 1080px; margin: 0 auto; padding: var(--top) var(--right) calc(var(--under) + 16px) var(--left); display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .head { display: flex; align-items: baseline; gap: 8px; min-height: 48px; } .head > :last-child:not(h1, .count) { margin-left: auto; align-self: center; } .head > .round:first-child { align-self: center; }
 .note { background: var(--paper); border-radius: 24px; padding: 8px 8px 8px 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.busy { flex: 1; display: grid; gap: 8px; } .busy .meter { width: 100%; }
+.piece.raw img { border-radius: 16px; object-fit: cover; filter: none; }
+.check { background: var(--cell); border-radius: 24px; padding: 16px; display: grid; gap: 16px; } .check figure { display: grid; gap: 4px; text-align: center; } .check .mat { height: 168px; padding: 8px; border-radius: 16px; background-color: var(--fill); } .check .mat img { filter: none; border-radius: 8px; } .check .tools { gap: 8px; }
 .note .text { flex: none; font-size: var(--small); }
 .stick { position: sticky; top: var(--top); z-index: 3; border-radius: 16px; background: var(--wall); }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }

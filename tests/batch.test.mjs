@@ -1,0 +1,127 @@
+// Adding many photos at once: js/batch.js, its storage, the closet while it works, and the list of pieces to check. The server is a stand-in.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { start, open, POSES } from './helpers.mjs';
+import { makeCloud } from './cloud.mjs';
+
+let app, pictures;
+const phone = POSES['closed, app'], CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+const COLORS = Array.from({ length: 49 }, (_, i) => `#${[60 + i * 3, 40 + (i * 37) % 150, 30 + (i * 71) % 170].map(v => v.toString(16).padStart(2, '0')).join('')}`);
+before(async () => {
+  app = await start(); const { page, context } = await open(app, phone);
+  pictures = (await page.evaluate(async colors => { const { draw } = await import('./js/art.js'); return Promise.all(colors.map(async (c, i) => { // drawn garments on white stand in for photos
+    const img = Object.assign(new Image(), { src: draw(['shirt', 'jeans', 'knit'][i % 3], c) }); await img.decode(); const k = Object.assign(document.createElement('canvas'), { width: 240, height: 320 }), x = k.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 240, 320); x.drawImage(img, 40, 20, 160, 280); return k.toDataURL('image/png').split(',')[1]; })); }, COLORS)).map(b => Buffer.from(b, 'base64'));
+  await context.close();
+});
+after(() => app.stop());
+
+const file = (i, buffer = pictures[i]) => ({ name: `IMG_${1000 + i}.png`, mimeType: 'image/png', buffer });
+const files = n => Array.from({ length: n }, (_, i) => file(i));
+const TAG = { name: 'Blue Jeans', brand: 'Example', category: 'bottom', kind: 'jeans', color: '#30456b', pattern: '', warmth: 3, formality: 2, profile: { fit: 'Straight', fabric: 'Denim', weight: 'Heavy', texture: 'Smooth', suits: 'Knits', avoid: '' } };
+// Answers like the server function. Each action gives a value or a function of (how many so far, the request).
+async function server(page, answers = {}) {
+  const asked = { tag: 0, studio: 0 }, state = { answers };
+  await page.route('**/functions/v1/**', async r => {
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    const body = r.request().postDataJSON(), n = asked[body.action] = (asked[body.action] || 0) + 1, given = state.answers[body.action] ?? { tag: TAG, studio: () => Buffer.from(body.image, 'base64') }[body.action];
+    const a = typeof given === 'function' ? await given(n, body) : given;
+    if (a === 'offline') return r.abort('internetdisconnected');
+    return Buffer.isBuffer(a) ? r.fulfill({ body: a, contentType: 'image/jpeg', headers: CORS }) : r.fulfill({ status: a?.status || 200, json: a?.body || a, headers: CORS });
+  });
+  return { asked, state };
+}
+const closet = page => page.evaluate(() => new Promise(ok => { const q = indexedDB.open('valet'); q.onsuccess = () => { const t = q.result.transaction(['items', 'photos', 'meta']), all = n => new Promise(r => { const s = t.objectStore(n), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => r(k.result.map((id, i) => [id, v.result[i]])); }); Promise.all([all('items'), all('photos'), all('meta')]).then(([items, photos, meta]) => { q.result.close(); ok({ items: items.map(([id, i]) => ({ id, ...i })), photos: photos.map(p => p[0]), stash: meta.map(m => m[0]).filter(k => /^(stash|bytes)\//.test(k)) }); }); }; }));
+const until = async (page, test, ms = 60000) => { const end = Date.now() + ms; let c; do { c = await closet(page); if (test(c)) return c; await page.waitForTimeout(150); } while (Date.now() < end); assert.fail(`never happened: ${test}\n${JSON.stringify(c.items.map(({ name, todo, check }) => ({ name, todo, check }))).slice(0, 1500)}\n${c.stash}`); };
+const settled = c => !c.stash.some(k => k.startsWith('bytes/')) && c.items.length > 0 && c.items.every(i => !i.todo);
+const begin = async (options = {}, answers) => { const o = await open(app, phone, { connected: true, ...options }); return { ...o, ...await server(o.page, answers) }; };
+const choose = (page, list) => page.setInputFiles('#files', list);
+const whole = c => { const used = c.items.flatMap(i => [i.photo, i.original]).filter(Boolean); assert.equal(new Set(used).size, used.length, 'no two pieces share a photo'); for (const p of used) assert.ok(c.photos.includes(p), 'every photo is there'); return used; };
+
+test('49 good photos and a broken one give 49 pieces and one listed problem, with no further taps', async () => {
+  const { page, context, errors, asked } = await begin(); await choose(page, [...files(20), { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') }, ...files(49).slice(20)]);
+  const c = await until(page, c => settled(c) && c.items.length === 49, 240000); whole(c);
+  assert.ok(c.items.every(i => i.photo && i.original && i.name === 'Blue Jeans' && i.category === 'bottom' && i.profile?.fabric === 'Denim' && !i.by)); assert.equal(asked.tag, 49); assert.equal(asked.studio, 49); await until(page, c => c.photos.length === 98); // cutouts that were replaced are gone
+  assert.deepEqual(c.items.map(i => i.added).sort(), [...new Set(c.items.map(i => i.added))].sort(), 'each has its own place in the order');
+  await page.waitForSelector('#toast:has-text("49 pieces are ready")'); await page.click('.note [data-do=check]'); assert.match(await page.textContent('#sheet'), /broken\.jpg.*couldn’t be opened/s);
+  await page.click('[data-do=check-drop]'); await page.waitForTimeout(300); assert.ok(!(await closet(page)).stash.length); assert.deepEqual(errors, []); await context.close();
+});
+test('Closing the app over and over loses nothing, doubles nothing and pays once', async () => {
+  const { page, context, asked } = await begin(); await choose(page, files(16)); await page.waitForFunction(() => /to go/.test(document.querySelector('#batch')?.textContent || ''));
+  for (const wait of [0, 300, 900, 1500, 2500]) { await page.waitForTimeout(wait); const c = await closet(page); assert.equal(c.items.length + c.stash.filter(k => k.startsWith('bytes/')).length, 16, 'all 16 are on the phone'); await page.reload(); await page.waitForSelector('.hero img, .today'); }
+  const c = await until(page, c => settled(c) && c.items.length === 16, 120000); whole(c); assert.equal(new Set(c.items.map(i => i.from)).size, 16);
+  assert.ok(c.items.every(i => i.name === 'Blue Jeans' && !i.check?.includes('type'))); assert.ok(asked.tag <= 16 + 5 * 3 && asked.studio <= 16 + 5 * 3, `only requests cut off by closing are repeated: ${JSON.stringify(asked)}`); await context.close();
+});
+test('Choosing the same photos again skips the ones already here', async () => {
+  const { page, context, asked } = await begin(); await choose(page, [...files(3), file(1)]); await until(page, c => settled(c) && c.items.length === 3); await page.waitForTimeout(300);
+  await choose(page, files(5)); await page.waitForSelector('#toast:has-text("3 were already here")'); await until(page, c => settled(c) && c.items.length === 5); assert.equal(asked.studio, 5); await context.close();
+});
+test('Without a connection everything is saved, says why it waits, and goes on by itself', async () => {
+  const { page, context, state } = await begin({}, { tag: 'offline', studio: 'offline' }); await choose(page, files(4)); const c = await until(page, c => c.items.length === 4 && c.items.every(i => i.photo));
+  assert.ok(c.items.every(i => i.todo.includes('details') && !i.check), 'waiting is not a failure'); assert.match(await page.textContent('#batch'), /4 photos to go.*Waiting for a connection/s);
+  state.answers = {}; await page.evaluate(() => dispatchEvent(new Event('online'))); await until(page, settled); await context.close();
+});
+test('The daily limit pauses the rest, and nothing is marked as failed', async () => {
+  const { page, context, asked } = await begin({}, { studio: (n, b) => n > 2 ? { status: 429, body: { code: 'cap', message: 'x' } } : Buffer.from(b.image, 'base64') }); await choose(page, files(6)); await page.waitForSelector('#batch:has-text("today’s limit")', { timeout: 30000 }); await page.waitForTimeout(800);
+  const c = await until(page, c => c.items.length === 6 && c.items.every(i => i.photo && !i.todo?.includes('cut'))); assert.equal(c.items.filter(i => i.todo?.includes('shot')).length, 4); assert.ok(c.items.every(i => i.photo && !i.check?.includes('shot'))); assert.ok(asked.studio <= 5, `it stops asking: ${asked.studio}`); await context.close();
+});
+test('A failed studio shot keeps the cutout, is listed, and works when tried again', async () => {
+  const { page, context, errors, state } = await begin({}, { studio: { status: 502, body: { code: 'no_image', message: 'x' } } }); await choose(page, files(2)); let c = await until(page, settled);
+  assert.ok(c.items.every(i => i.photo && i.check.includes('shot'))); whole(c); await page.click('.note [data-do=check]'); assert.equal(await page.textContent('#sheet-title'), '2 to Check'); assert.match(await page.textContent('.check'), /studio shot didn’t work/);
+  await page.locator('[data-do=check-ok]').first().click(); await page.waitForSelector('#sheet-title:has-text("1 to Check")'); state.answers = {}; const cut = (await closet(page)).items.find(i => i.check).photo;
+  await page.click('[data-do=check-again]'); c = await until(page, c => settled(c) && c.items.every(i => !i.check)); assert.ok(!c.items.some(i => i.photo === cut)); await until(page, c => c.photos.length === 4); await page.waitForFunction(() => !document.querySelector('.note [data-do=check]')); assert.deepEqual(errors, []); await context.close();
+});
+test('A server that stumbles is tried again before anyone is bothered', async () => {
+  const { page, context, asked } = await begin({}, { studio: (n, b) => n < 3 ? { status: 500, body: { code: 'server', message: 'x' } } : Buffer.from(b.image, 'base64') }); await choose(page, files(2)); const c = await until(page, settled);
+  assert.ok(c.items.every(i => !i.check?.includes('shot'))); assert.equal(asked.studio, 4); await context.close();
+});
+test('A studio shot in another color is listed, and the cutout can be used instead', async () => {
+  const red = Buffer.from(pictures[0]), { page, context } = await begin({}, { tag: { ...TAG, color: COLORS[1] }, studio: () => red }); await choose(page, [file(1), file(4)]);
+  let c = await until(page, settled); assert.ok(c.items.some(i => i.check?.includes('color')), JSON.stringify(c.items.map(i => [i.tone, i.read, i.check]))); const id = c.items.find(i => i.check?.includes('color')).id, photo = c.items.find(i => i.id === id).photo;
+  await page.click('.note [data-do=check]'); await page.click(`[data-do=check-cutout][data-id="${id}"]`); c = await until(page, c => settled(c) && !c.items.find(i => i.id === id).check); assert.notEqual(c.items.find(i => i.id === id).photo, photo); await until(page, c => !c.photos.includes(photo)); await context.close();
+});
+test('With no Gemini the pieces are cut out, wait for a type, and stay out of outfits until then', async () => {
+  const { page, context, asked } = await begin({ connected: false }); await choose(page, files(2)); let c = await until(page, settled); assert.ok(c.items.every(i => i.photo && i.check.join() === 'type')); assert.equal(asked.tag, 0);
+  await page.click('[data-value=top]'); assert.equal(await page.locator('.piece:has-text("New Piece")').count(), 0, 'not among the tops yet'); await page.click('.note [data-do=check]'); await page.locator('[data-do=check-type][data-value=shoes]').first().click(); await page.waitForSelector('#sheet-title:has-text("1 to Check")');
+  c = await closet(page); const done = c.items.find(i => !i.check); assert.equal(done.category, 'shoes'); assert.notEqual(done.name, 'New Piece'); await context.close();
+});
+test('Details saved by hand while Gemini is reading are not overwritten', async () => {
+  let go; const wait = new Promise(r => { go = r; }), { page, context } = await begin({}, { tag: async () => { await wait; return TAG; } }); await choose(page, files(2)); await until(page, c => c.items.length === 2 && c.items.every(i => i.photo));
+  await page.locator('.piece:has-text("Reading")').first().click(); await page.click('dialog [data-do=edit]'); await page.fill('#f-name', 'My Own Name'); await page.click('dialog [data-value=layer]'); await page.click('dialog [data-do=save]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); go();
+  const c = await until(page, settled), it = c.items.find(i => i.name === 'My Own Name'); assert.equal(it.category, 'layer'); assert.equal(it.profile.fabric, 'Denim', 'the profile still arrives'); assert.equal(c.items.length, 2); whole(c); await context.close();
+});
+test('A piece removed while it is being worked on stays removed, and Undo lets it finish', async () => {
+  let go; const wait = new Promise(r => { go = r; }), { page, context } = await begin({}, { studio: async (n, b) => { await wait; return Buffer.from(b.image, 'base64'); } }); await choose(page, files(2)); await until(page, c => c.items.length === 2 && c.items.every(i => i.todo?.join() === 'shot'));
+  await page.locator('.grid .piece').first().click(); await page.click('dialog [data-do=delete]'); await page.waitForTimeout(200); go(); await until(page, c => c.items.length === 1 && settled(c)); await page.click('#toast button'); const c = await until(page, c => c.items.length === 2 && settled(c)); whole(c); await context.close();
+});
+test('A photo that stops the app twice is set aside instead of stopping it forever', async () => {
+  const { page, context } = await begin(); await page.evaluate(() => { const set = localStorage.setItem.bind(localStorage); window.keepDoing = set; });
+  await page.evaluate(async bytes => { const { openStore } = await import('./js/store.js'); const s = await openStore(() => {}); await s.stash({ id: 'x-0-bad', at: 1, label: 'Huge.heic', from: 'aa', type: 'image/png' }, Uint8Array.from(atob(bytes), c => c.charCodeAt(0)).buffer); localStorage.setItem('valet-doing', JSON.stringify({ 'stash/x-0-bad': 2 })); }, pictures[0].toString('base64'));
+  await page.reload(); await page.waitForSelector('.hero img'); await page.click('[data-tab-to=closet]'); await page.click('.note [data-do=check]'); assert.match(await page.textContent('#sheet'), /Huge\.heic/); assert.equal((await closet(page)).items.length, 0); await context.close();
+});
+test('A full phone keeps what fits and says how much didn’t', async () => {
+  const { page, context } = await begin(); await page.evaluate(() => { const put = IDBObjectStore.prototype.put; let n = 0; IDBObjectStore.prototype.put = function (v, k) { if (String(k).startsWith('bytes/') && ++n > 3) throw new DOMException('full', 'QuotaExceededError'); return put.call(this, v, k); }; });
+  await choose(page, files(5)); await page.waitForSelector('#toast:has-text("out of space. 2 photos weren’t added")'); await until(page, c => settled(c) && c.items.length === 3); await context.close();
+});
+test('Two open windows share the work instead of doing it twice', async () => {
+  const { page, context, asked } = await begin({}, { studio: async (n, b) => { await new Promise(r => setTimeout(r, 300)); return Buffer.from(b.image, 'base64'); } }); const other = await context.newPage(); const b = await server(other); await choose(page, files(6)); await other.goto(app.url);
+  const c = await until(page, c => settled(c) && c.items.length === 6); whole(c); assert.equal(asked.studio + b.asked.studio, 6); assert.equal(asked.tag + b.asked.tag, 6); await context.close();
+});
+test('Pieces from before get a profile, once, and an old server is left alone', async () => {
+  const { page, context, asked, state } = await begin({}, { tag: { ...TAG, profile: undefined } }); await choose(page, files(2)); await until(page, settled); await page.waitForTimeout(800); assert.equal(asked.tag, 3, 'one question is enough to see that the server has none');
+  state.answers = {}; await page.reload(); const c = await until(page, c => c.items.every(i => i.profile)); assert.equal(asked.tag, 5); assert.ok(c.items.every(i => i.profile.fit === 'Straight')); await page.reload(); await page.waitForTimeout(1200); assert.equal(asked.tag, 5); await context.close();
+});
+test('With an account the pieces reach it, and a second phone shows them without doing the work again', async () => {
+  const cloud = makeCloud(), asked = [0, 0]; cloud.addOwner('sam@example.com', 'long enough 1');
+  const phoneIn = async n => { const o = await open(app, phone); await cloud.attach(o.context); await o.page.click('[data-tab-to=settings]'); await o.page.click('.settings [data-do=sign-in]'); await o.page.fill('#s-email', 'sam@example.com'); await o.page.fill('#s-pass', 'long enough 1'); await o.page.click('[data-do=sign-go]'); await o.page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); return o; };
+  let go; const wait = new Promise(r => { go = r; }); cloud.actions.tag = async () => { asked[0]++; return TAG; }; cloud.actions.studio = async b => { asked[1]++; await wait; return Buffer.from(b.image, 'base64'); };
+  const a = await phoneIn(), b = await phoneIn(); await choose(a.page, files(3)); await until(a.page, c => c.items.length === 3 && c.items.every(i => i.todo?.join() === 'shot'));
+  await b.page.evaluate(() => dispatchEvent(new Event('online'))); await b.page.reload(); await b.page.waitForSelector('.hero img'); await until(b.page, c => c.items.length === 3); await b.page.waitForTimeout(800); go();
+  const one = await until(a.page, settled); for (let i = 0; i < 100 && ![...cloud.live('items').values()].every(r => !(r.data || r).todo); i++) await a.page.waitForTimeout(200);
+  await b.page.reload(); await b.page.waitForSelector('.hero img'); const two = await until(b.page, c => c.items.length === 3 && settled(c)); assert.deepEqual(two.items.map(i => i.photo).sort(), one.items.map(i => i.photo).sort()); assert.deepEqual(asked, [3, 3], 'each was asked for once'); await a.context.close(); await b.context.close();
+});
+for (const name of ['closed, app', 'closed sideways, app', 'open sideways, app', 'ordinary iPhone', 'small iPhone']) test(`The progress note and the check list fit: ${name}`, async () => {
+  const pose = POSES[name], o = await open(app, pose, { connected: true }), { page } = o, { state } = await server(page, { tag: 'offline', studio: 'offline' }); await choose(page, files(2)); await page.waitForSelector('#batch:has-text("Waiting")', { timeout: 30000 });
+  const inside = async (q, where) => { for (const b of await page.$$eval(q, e => e.map(x => { const r = x.getBoundingClientRect(); return [x.textContent.trim().slice(0, 30), r.left, r.right, r.top, r.bottom]; }))) { assert.ok(b[1] >= -1 && b[2] <= pose.w + 1, `${where}: ${b}`); if (pose.strip) assert.ok(b[2] <= pose.w - 83 || b[3] >= pose.strip, `${where}, under the clock: ${b}`); } };
+  await inside('#batch, #batch *', 'note'); state.answers = { tag: { ...TAG, category: 'hat' }, studio: { status: 502, body: { code: 'no_image' } } }; await page.evaluate(() => dispatchEvent(new Event('online'))); await until(page, settled); await page.waitForSelector('.note [data-do=check]'); await inside('.note, .note button', 'after'); await page.click('.note [data-do=check]'); await page.waitForTimeout(200);
+  await inside('.check, .check button, .check figure', 'check'); await o.context.close();
+});

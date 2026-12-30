@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: Adding many photos
+- The user wants a sturdy upload for any number, not one built around 50. The 50 file test stays, as a test.
+- A chosen file is saved as it came, before anything is decoded. iPhones stop a web app at any moment, and decoding 50 photos takes minutes. The files wait in the `meta` store, so the phone's database needs no upgrade, and they never leave the phone.
+- There is no separate job list. What is left to do is part of the piece, so a piece and its progress can't disagree, and it survives a restore. Only the phone that took the photos does the work. After 2 days any phone may finish it.
+- Details and cutouts come first for every piece, studio shots after. Three requests at once, one cutout at a time.
+- The color check compares the studio shot with the photo and with the color Gemini read from it, and lists the piece only when it is far from both. The studio shot corrects warm indoor light on purpose, so comparing with the raw photo alone would list many good pale pieces. Patterned pieces get twice the room. Not tried on real photos yet.
+- The same file chosen twice is skipped, by its fingerprint. A piece removed from the closet can be added again.
+- A photo that was being worked on when the app stopped, twice, is set aside. Otherwise one huge photo could stop Valet at every start.
+- The profile (item 26) comes in the same request as the type and color, so it needs the server function deployed. Until then pieces are added without one, and get it later by themselves.
+- One photo still opens the form at once, because then the user is there to look. Store lists still go one by one.
+- The old test of a bad photo between two good ones, walked through form by form, now checks the same thing in a batch.
+
 ## 2026-12-29: How the visual release moves, and what changed in the tests
 - Springs are worked out in JavaScript and played as plain keyframes. That gives them the finger's speed and avoids `linear()`, which is slow in Safari before 27.3, so the user's iOS version no longer matters for the design. Not measured on an iPhone.
 - Closing a sheet happens at once for the app, and only its picture slides out. Waiting for the animation would have blocked taps and changed what `sheet.open` means in 20 places.

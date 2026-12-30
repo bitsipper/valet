@@ -6,6 +6,7 @@ import { filterCloset, brandOptions, colorOptions } from './filter.js';
 import { outfits, reason, packTrip, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
 import { openStore } from './store.js';
 import { startSync } from './sync.js';
+import { openBatch, waiting, toCheck, NEW } from './batch.js';
 import { account, signIn, createAccount, signOut, onAccount } from './account.js';
 import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, styleMe, studioShot } from './brain.js';
 import { still, knock, play, spring, tracker, shiftX } from './motion.js';
@@ -21,16 +22,16 @@ const today = () => dayKey(new Date());
 const S = {
   tab: 'today', loaded: false, own: new Map(), wears: new Map(), trips: new Map(), settings: {},
   temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0,
-  filter: 'all', brands: [], colors: [], sort: 'new', trip: null, sync: { state: 'off', waiting: 0 },
+  filter: 'all', brands: [], colors: [], sort: 'new', trip: null, sync: { state: 'off', waiting: 0 }, batch: { left: 0, check: 0, bad: [] },
 };
-let store, sync, trouble = 0, urls = new Map();
+let store, sync, batch, trouble = 0, urls = new Map();
 
 /* Data */
 // Records can come from a backup file or another phone, so nothing in them is trusted to be the right kind of value.
 const num = (v, d) => Number.isFinite(+v) && v !== null && v !== '' ? +v : d, level = (v, d) => Math.max(1, Math.min(5, Math.round(num(v, d))));
 function safeItem(i) {
-  const category = Object.hasOwn(KINDS, i?.category) ? i.category : 'top';
-  return { ...i, category, kind: Object.hasOwn(KINDS[category], i?.kind) ? i.kind : Object.keys(KINDS[category])[0], color: /^#[0-9a-f]{6}$/i.test(i?.color) ? i.color : '#8a8f98', warmth: level(i?.warmth, 2), formality: level(i?.formality, 3), name: String(i?.name ?? ''), brand: String(i?.brand ?? ''), added: String(i?.added ?? '') };
+  const category = Object.hasOwn(KINDS, i?.category) ? i.category : 'top', list = (v, all) => { const l = Array.isArray(v) ? v.filter(x => all.includes(x)) : []; return l.length ? l : undefined; };
+  return { ...i, todo: list(i?.todo, ['details', 'cut', 'shot']), check: list(i?.check, ['type', 'cut', 'shot', 'color']), category, kind: Object.hasOwn(KINDS[category], i?.kind) ? i.kind : Object.keys(KINDS[category])[0], color: /^#[0-9a-f]{6}$/i.test(i?.color) ? i.color : '#8a8f98', warmth: level(i?.warmth, 2), formality: level(i?.formality, 3), name: String(i?.name ?? ''), brand: String(i?.brand ?? ''), added: String(i?.added ?? '') };
 }
 const safeTrip = t => ({ ...t, temp: num(t?.temp, 55), days: num(t?.days, 1), looks: Array.isArray(t?.looks) ? t.looks : [], ids: Array.isArray(t?.ids) ? t.ids : [] });
 const each = (map, fn) => new Map([...map].map(([k, v]) => [k, fn(v)]));
@@ -45,7 +46,9 @@ function items() {
 }
 const byId = id => items().find(i => i.id === id) || SAMPLES.find(i => i.id === id) || null;
 const NONE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>'); // while a photo comes down from the cloud
-const src = it => it.photo ? urls.get(it.photo) || NONE : draw(it.kind, it.color, it.pattern);
+const face = it => it.photo || it.original; // a photo that is still being worked on shows as it was taken
+const wearable = () => items().filter(i => !waiting(i));
+const src = it => face(it) ? urls.get(face(it)) || NONE : draw(it.kind, it.color, it.pattern);
 const pic = (it, extra = '') => `<img src="${esc(src(it))}" alt="${esc(it.name)}" draggable="false" ${extra}>`;
 function wearStats() {
   const count = {}, last = {};
@@ -115,16 +118,16 @@ function tint() {
 
 /* Today */
 function refill(keep = false) {
-  S.queue = outfits(items(), ctx()).map(pieces => ({ pieces }));
+  S.queue = outfits(wearable(), ctx()).map(pieces => ({ pieces }));
   S.at = 0; S.picks = 0;
   if (!keep) S.outfit = S.queue[0]?.pieces || null;
 }
 function missing() {
-  const have = new Set(items().filter(i => !i.laundry).map(i => i.category));
+  const have = new Set(wearable().filter(i => !i.laundry).map(i => i.category));
   return ['top', 'bottom'].filter(c => !have.has(c));
 }
 const slot = cat => S.outfit?.find(i => i.category === cat);
-const choices = cat => items().filter(i => i.category === cat && !i.laundry);
+const choices = cat => wearable().filter(i => i.category === cat && !i.laundry);
 const why = () => {
   const q = S.queue[S.at], same = q && S.outfit && q.pieces.length === S.outfit.length && q.pieces.every(p => S.outfit.some(o => o.id === p.id));
   return same && q.why ? `<b>Gemini’s pick ${S.at + 1} of ${S.picks}</b>${esc(q.why)}` : esc(reason(S.outfit, { temp: S.temp, plan: S.plan }));
@@ -263,25 +266,27 @@ function narrowSheet(list) {
   <button type="button" class="btn main wide" data-do="close">Show ${pieceCount(filterCloset(items(), picked()).length)}</button>`, { left: '<button type="button" class="text" data-do="narrow-none" data-list="' + list + '">Clear</button>', right: '<span></span>' });
 }
 function drawCloset() {
-  const { count, last } = wearStats(), all = items(), narrowed = S.brands.length + S.colors.length, list = filterCloset(all, picked());
+  const { count, last } = wearStats(), all = items(), narrowed = S.brands.length + S.colors.length, list = filterCloset(all, picked()).filter(i => S.filter === 'all' || !waiting(i)), tiles = new Map($$('.grid > .piece', view).map(e => [e.dataset.item, e]));
   const time = i => i.added || '';
   if (S.sort === 'new') list.sort((a, b) => time(b).localeCompare(time(a)));
   if (S.sort === 'least') list.sort((a, b) => (count[a.id] || 0) - (count[b.id] || 0) || (last[a.id] || '').localeCompare(last[b.id] || ''));
   if (S.sort === 'color') { const k = i => { const c = toLch(i.color); return c.c < 0.035 ? 1000 - c.l * 100 : c.h; }; list.sort((a, b) => k(a) - k(b)); }
   const own = all.some(i => !i.sample);
   view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><span class="quiet count">${narrowed ? `${list.length} of ${all.length}` : all.length || ''}</span>${narrowed ? '<button type="button" class="text small" data-do="clear-filters">Clear</button>' : ''}</header>
-  ${!account() && own || account()?.expired ? `<div class="note"><p class="small">${account() ? 'You’re signed out, so new changes stay on this phone.' : 'Your closet is only on this phone. Sign in to keep it for good.'}</p><button type="button" class="text small" data-do="sign-in">Sign In</button></div>` : account() && S.unsaved ? `<div class="note"><p class="small">${esc(S.sync.message || 'Your latest changes aren’t in your account yet.')}</p><button type="button" class="text small" data-do="sync">Try Again</button></div>` : samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
+  ${busyNote() ? `<div class="note" id="batch">${busyNote()}</div>` : !account() && own || account()?.expired ? `<div class="note"><p class="small">${account() ? 'You’re signed out, so new changes stay on this phone.' : 'Your closet is only on this phone. Sign in to keep it for good.'}</p><button type="button" class="text small" data-do="sign-in">Sign In</button></div>` : account() && S.unsaved ? `<div class="note"><p class="small">${esc(S.sync.message || 'Your latest changes aren’t in your account yet.')}</p><button type="button" class="text small" data-do="sync">Try Again</button></div>` : samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
   ${all.length ? `<div class="stick">${seg('filter', { all: 'All', ...{ top: 'Tops', layer: 'Layers', bottom: 'Bottoms', shoes: 'Shoes' } }, S.filter, 'Category')}</div>
   <div class="row"><span class="narrow">${pill('brands', 'Brand', brandOptions(all, picked()).filter(o => S.brands.includes(o.key)))}${pill('colors', 'Color', colorOptions(all, picked()).filter(o => S.colors.includes(o.id)))}</span><select class="pick" id="sort" aria-label="Sort">${Object.entries({ new: 'Recently Added', least: 'Least Worn', color: 'By Color' }).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-  <div class="grid">${list.map(i => `<button type="button" class="piece ${i.laundry ? 'wash' : ''}" data-item="${esc(i.id)}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}<span>${esc(i.name)}</span>${i.laundry ? '<small>In the wash</small>' : S.sort === 'least' ? `<small>${count[i.id] ? `Worn ${count[i.id]}×` : 'Never worn'}</small>` : ''}</button>`).join('')}</div>${list.length ? '' : narrowed ? '<div class="empty"><h2>Nothing matches</h2><p class="quiet">No piece has that mix of brand and color here.</p><button type="button" class="btn" data-do="clear-filters">Clear Filters</button></div>' : '<p class="quiet">Nothing here yet.</p>'}` : `<div class="empty"><h2>Start with what you wore this week</h2><p class="quiet">Five or six pieces are enough for the first outfits. Lay each one flat and take a photo.</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div>`}</section>`;
+  <div class="grid">${list.map(i => `<button type="button" class="piece ${i.laundry ? 'wash' : ''} ${i.photo || !i.original ? '' : 'raw'}" data-item="${esc(i.id)}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}<span>${esc(i.name)}</span>${i.todo ? `<small>${i.todo.includes('details') ? 'Reading…' : i.todo.includes('cut') ? 'Cutting out…' : 'Making the studio shot…'}</small>` : i.check ? '<small>Needs a look</small>' : i.laundry ? '<small>In the wash</small>' : S.sort === 'least' ? `<small>${count[i.id] ? `Worn ${count[i.id]}×` : 'Never worn'}</small>` : ''}</button>`).join('')}</div>${list.length ? '' : narrowed ? '<div class="empty"><h2>Nothing matches</h2><p class="quiet">No piece has that mix of brand and color here.</p><button type="button" class="btn" data-do="clear-filters">Clear Filters</button></div>' : '<p class="quiet">Nothing here yet.</p>'}` : `<div class="empty"><h2>Start with what you wore this week</h2><p class="quiet">Five or six pieces are enough for the first outfits. Lay each one flat and take a photo.</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div>`}</section>`;
+  // Tiles that didn't change stay as they are, so pictures don't flicker while photos are being added.
+  for (const e of $$('.grid > .piece', view)) { const h = e.outerHTML, old = tiles.get(e.dataset.item); if (old?.made === h) e.replaceWith(old); else e.made = h; }
 }
 
 /* Sheets */
-let onClose = null, leaving = null, home = null, flight = null;
+let onClose = null, checking = '', leaving = null, home = null, flight = null;
 // `grow` is the picture that was tapped. It travels into the sheet's own picture, and back when the sheet is dismissed.
 function openSheet(title, body, { left = '<button type="button" class="text" data-do="close">Close</button>', right = '<span></span>', closed, grow } = {}) {
   leaving?.(); flight?.(); home = grow?.closest('[data-item]')?.dataset.item || null;
-  onClose = closed || null;
+  onClose = closed || null; checking = '';
   sheet.innerHTML = `<div class="bar">${left}<h2 id="sheet-title" tabindex="-1">${esc(title)}</h2>${right}</div><div class="body">${body}</div>`;
   sheet.style.translate = '';
   const fresh = !sheet.open;
@@ -315,7 +320,7 @@ function closeSheet(y = 0, v = 0) {
   leaving = () => { leaving = null; out.cancel(); dim.cancel(); shade.remove(); sheet.classList.remove('leaving'); sheet.inert = false; if (!sheet.open) sheet.innerHTML = ''; };
   out.finished.then(() => leaving?.(), () => {});
 }
-sheet.addEventListener('close', () => { document.body.append(toastEl); const f = onClose; onClose = null; f?.(); if (!leaving && !sheet.open) sheet.innerHTML = ''; if (S.tab === 'settings') render(); }); // the closet may have opened behind the sheet
+sheet.addEventListener('close', () => { document.body.append(toastEl); const f = onClose; onClose = null; if (!sheet.open) checking = ''; f?.(); if (!leaving && !sheet.open) sheet.innerHTML = ''; if (S.tab === 'settings') render(); }); // the closet may have opened behind the sheet
 sheet.addEventListener('cancel', e => { if (e.target === sheet) { e.preventDefault(); dismiss(); } });
 sheet.addEventListener('click', e => { // on the page behind. Letting go of the bar also counts as a click on the sheet itself, so the place decides
   const r = sheet.getBoundingClientRect();
@@ -382,10 +387,10 @@ async function askGo() {
   const text = $('#ask').value.trim(), btn = $('[data-do=ask-go]'), job = asking = {};
   btn.disabled = true; btn.textContent = 'Going through your closet…';
   try {
-    const got = await styleMe(items(), ctx(), text);
+    const got = await styleMe(wearable(), ctx(), text);
     if (asking !== job) return;
     if (!got?.length) throw new Error('empty');
-    S.queue = [...got, ...outfits(items(), ctx(), 8).map(pieces => ({ pieces }))]; S.picks = got.length; S.at = 0;
+    S.queue = [...got, ...outfits(wearable(), ctx(), 8).map(pieces => ({ pieces }))]; S.picks = got.length; S.at = 0;
     closeSheet(); S.tab = 'today'; show(got[0].pieces);
   } catch (e) {
     if (asking !== job) return;
@@ -399,7 +404,8 @@ function itemSheet(id, grow) {
   const { count, last } = wearStats(), n = count[id] || 0;
   openSheet(it.name, `<div class="mat" style="${mat([it])}">${pic(it)}</div>
   <p class="quiet">${n ? `Worn ${n === 1 ? 'once' : n + ' times'}, last on ${longDate(last[id])}.` : 'Not worn yet.'}${it.brand ? ` ${esc(it.brand)}.` : ''}</p>
-  <button type="button" class="btn main wide" data-do="around" data-id="${esc(id)}" ${it.laundry ? 'disabled' : ''}>Build an Outfit Around It</button>
+  <button type="button" class="btn main wide" data-do="around" data-id="${esc(id)}" ${it.laundry || waiting(it) ? 'disabled' : ''}>Build an Outfit Around It</button>
+  ${toCheck(it) ? '<button type="button" class="btn wide" data-do="check">Take a Look</button>' : ''}
   ${S.tab === 'today' && choices(it.category).length > 1 ? `<button type="button" class="btn wide" data-do="swap" data-cat="${it.category}">Swap for Another</button>` : ''}
   ${S.tab === 'today' && it.category === 'shoes' ? '<button type="button" class="btn wide" data-do="no-shoes">Leave Shoes Out</button>' : ''}
   <div class="list"><button type="button" role="switch" aria-checked="${!!it.laundry}" data-do="laundry" data-id="${esc(id)}"><span>In the Wash</span><i class="switch"></i></button><button type="button" data-do="edit" data-id="${esc(id)}"><span>Edit Details</span>${icon('right', 16)}</button>${!it.photo && !it.sample && connected() ? `<button type="button" data-do="find" data-id="${esc(id)}"><span>Find a Store Photo</span>${icon('right', 16)}</button>` : ''}${it.original && connected() ? `<button type="button" data-do="restudio" data-id="${esc(id)}"><span>New Studio Shot</span>${icon('right', 16)}</button>` : ''}</div>
@@ -414,7 +420,7 @@ async function removeItem(id) {
   const photos = [it.photo, it.original].filter(Boolean);
   store?.hold(photos); // for as long as Undo is on screen, however long the phone sleeps
   if (await write(() => gone ? store.set('items', id, gone) : store.remove('items', id)) === false) { store?.release(photos); return set(old); }
-  toast(`Removed ${it.name}`, 'Undo', () => { set(old); write(() => old ? store.set('items', id, old) : store.remove('items', id)).finally(() => store.release(photos)); },
+  toast(`Removed ${it.name}`, 'Undo', () => { set(old); write(() => old ? store.set('items', id, old) : store.remove('items', id)).finally(() => { store.release(photos); batch?.wake(); }); },
     () => { store.release(photos); for (const p of photos) if (![...S.own.values()].some(i => i.photo === p || i.original === p)) store.dropPhoto(p); });
 }
 
@@ -422,7 +428,7 @@ async function removeItem(id) {
 let D = null; // the piece being added or edited
 function addSheet() {
   warmUp();
-  openSheet('Add Clothes', `<div class="big"><button type="button" data-do="photos">${icon('camera', 28)}<span><b>Take or Choose Photos</b><span>Pick several at once to go faster</span></span></button>${connected() ? `<button type="button" data-do="find">${icon('tag', 28)}<span><b>Find It in a Store</b><span>Paste a link or type a style number</span></span></button>` : ''}<button type="button" data-do="manual">${icon('brush', 28)}<span><b>Enter Details Yourself</b><span>Drawn for you, no photo needed</span></span></button></div>
+  openSheet('Add Clothes', `<div class="big"><button type="button" data-do="photos">${icon('camera', 28)}<span><b>Take or Choose Photos</b><span>One, or as many as you like at once</span></span></button>${connected() ? `<button type="button" data-do="find">${icon('tag', 28)}<span><b>Find It in a Store</b><span>Paste a link or type a style number</span></span></button>` : ''}<button type="button" data-do="manual">${icon('brush', 28)}<span><b>Enter Details Yourself</b><span>Drawn for you, no photo needed</span></span></button></div>
   <p class="quiet small">${connected() ? 'Hangers, folds and busy backgrounds are fine. Just get the whole piece in the frame, with nothing covering it.' : 'For the best cutout, lay one piece flat on a plain surface that contrasts with it, near a window, and shoot from straight above.'}</p>
   ${connected() ? '' : `<div class="list"><button type="button" data-do="${geminiOff() ? 'settings' : 'sign-in'}"><span>${geminiOff() ? 'Turn On Gemini' : 'Sign In for Store and Studio Photos'}</span>${icon('right', 16)}</button></div>`}`);
 }
@@ -430,8 +436,44 @@ const blank = extra => ({ shot: null, shooting: false, fix: '', name: '', brand:
 function startPhotos(files) {
   const d = usePhoto; usePhoto = null;
   if (d && d === D) { Object.assign(D, { files: [files[0]], n: 0, note: '', turns: 0, touched: new Set([...D.touched, ...(D.id ? KNOWN : [])]) }); return loadPhoto(); } // a photo for the piece on screen
+  if (files.length > 1) return addMany([...files]);
   D = blank({ files: [...files], n: 0 }); loadPhoto();
 }
+// Many photos go to js/batch.js, which saves them first and works through them while the closet stays usable.
+async function addMany(files) {
+  closeSheet(); if (S.tab !== 'closet') go('closet'); else scrollTo(0, 0);
+  await ready; const { added, twice, unreadable, full, missed } = await batch.add(files), n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  if (full) return toast(`This phone is out of space. ${n(missed, 'photo wasn’t', 'photos weren’t')} added.`);
+  if (twice || unreadable) toast([added ? `${n(added, 'photo', 'photos')} saved` : '', twice ? `${n(twice, 'was', 'were')} already here` : '', unreadable ? `${n(unreadable, 'couldn’t', 'couldn’t')} be opened` : ''].filter(Boolean).join(', ') + '.');
+}
+// What the closet says while photos are being added, and after, when some need a look.
+function busyNote() {
+  const { saving, left, most, message, check } = S.batch, look = check ? `<button type="button" class="text small" data-do="check">Check ${check}</button>` : '';
+  if (saving) return `<div class="busy"><p class="small"><b>Saving photo ${Math.min(saving.done + 1, saving.of)} of ${saving.of}</b><br>Keep Valet open for a moment.</p><div class="meter"><i style="width:${saving.done / saving.of * 100}%"></i></div></div>`;
+  if (left) return `<div class="busy"><p class="small" role="status"><b>${left} ${left === 1 ? 'photo' : 'photos'} to go</b><br>${esc(message || 'You can use Valet meanwhile. If you close it, this goes on next time.')}</p><div class="meter"><i style="width:${(1 - left / Math.max(most, left)) * 100}%"></i></div></div>${look}`;
+  return check ? `<p class="small">${check === 1 ? 'One photo needs' : `${check} photos need`} a quick look.</p>${look}` : '';
+}
+function onBatch(s) {
+  const had = !!busyNote(); S.batch = s;
+  const el = $('#batch'), now = busyNote();
+  if (el && now) { if (el.innerHTML !== now) el.innerHTML = now; } else if (S.tab === 'closet' && had !== !!now) render();
+  if (checking && sheet.open && checking !== checkList()) checkSheet(true);
+}
+const checkList = () => [...[...S.own].filter(([, i]) => toCheck(i)).map(([id, i]) => id + i.check), ...S.batch.bad.map(b => b.id)].join() || 'none';
+const REASON = { color: 'The studio shot’s color may be off.', shot: 'The studio shot didn’t work, so this is the cutout.', cut: 'The cutout came out empty, so this is your photo as it was.', type: 'Valet couldn’t tell what this is. Pick one.' };
+function checkSheet(again) {
+  const list = [...S.own].filter(([, i]) => toCheck(i)), { bad } = S.batch, n = list.length + bad.length, top = again ? $('.body', sheet)?.scrollTop : 0;
+  if (!n) { closeSheet(); return toast('All checked'); }
+  openSheet(`${n} to Check`, `${list.map(([id, i]) => { const type = i.check.includes('type'), b = (what, text, main) => `<button type="button" class="btn ${main ? 'main' : ''}" data-do="${what}" data-id="${esc(id)}">${text}</button>`;
+    return `<section class="check" aria-label="${esc(i.name)}"><div class="two"><figure><div class="mat"><img alt="" data-photo="${esc(i.original || '')}" src="${NONE}"></div><figcaption class="small quiet">Your photo</figcaption></figure><figure><div class="mat" style="${mat([i])}">${pic(i)}</div><figcaption class="small quiet">In your closet</figcaption></figure></div>
+    <div><h2>${esc(i.name)}</h2><p class="small">${i.check.map(c => REASON[c]).join(' ')}</p></div>
+    ${type ? `<div class="chips">${Object.entries({ top: 'Top', layer: 'Layer', bottom: 'Bottom', shoes: 'Shoes' }).map(([k, v]) => `<button type="button" data-do="check-type" data-id="${esc(id)}" data-value="${k}">${v}</button>`).join('')}</div>` : ''}
+    <div class="tools">${type ? '' : b('check-ok', 'Looks Right', true)}${i.check.includes('color') ? b('check-cutout', 'Use Cutout') : ''}${connected() || i.check.includes('cut') ? b('check-again', 'Try Again') : ''}${b('check-edit', 'Edit')}</div></section>`; }).join('')}
+  ${bad.map(s => `<section class="check"><div><h2>${esc(s.label)}</h2><p class="small">This file couldn’t be opened, so it wasn’t added. Try choosing it again, or take a screenshot of it.</p></div><div class="tools"><button type="button" class="btn" data-do="check-drop" data-id="${esc(s.id)}">OK</button></div></section>`).join('')}`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
+  checking = checkList(); $('.body', sheet).scrollTop = top || 0;
+  $$('[data-photo]', sheet).forEach(async e => { const u = e.dataset.photo && await store.photoUrl(e.dataset.photo).catch(() => ''); if (u) e.src = u; });
+}
+const answer = async fn => { if (await write(fn) !== false) { itemCache = null; onBatch(batch.status()); } };
 const KNOWN = ['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color'];
 let usePhoto = null;
 
@@ -553,6 +595,7 @@ function fillIn(t) {
     if (k === 'color') D.colorKnown = true; // corrected for warm indoor light, so better than raw pixels
   }
   if (t.category) D.sure = true;
+  if (t.profile) D.profile = t.profile;
   D.pattern = D.touched.has('pattern') ? D.pattern : t.pattern || '';
   formSheet(true);
 }
@@ -631,11 +674,12 @@ async function saveItem() {
   d.saving = true; btn.disabled = true;
   const kindName = `${colorName(d.color)} ${KINDS[d.category][d.kind]}`.replace(/\b[a-z]/g, c => c.toUpperCase());
   const it = { name: d.name.trim() || kindName, brand: d.brand.trim(), category: d.category, kind: d.kind, color: d.color, pattern: d.pattern, warmth: +d.warmth, formality: +d.formality, added: d.added || new Date().toISOString() };
-  for (const k of ['photo', 'original', 'laundry', 'sample']) if ((now || d)[k] != null) it[k] = (now || d)[k]; // this form may have been open while another phone changed the piece
+  // This form may have been open while something else changed the piece, so the rest comes from what is saved now. Saving the form settles what needed a look.
+  const rest = now => { const o = { ...it }; for (const k of ['photo', 'original', 'laundry', 'sample', 'from', 'profile', ...(d.source ? [] : ['todo', 'by', 'tone', 'read'])]) if (o[k] == null && (now || d)[k] != null) o[k] = (now || d)[k]; if (o.todo) o.known = true; return o; };
   const ok = await write(async () => {
     if (d.source) { it.photo = await store.savePhoto(await toBlob(use)); it.original = await store.savePhoto(await smallJpeg(d.source)); await learn([it]); }
     const id = d.id || 'i-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    await store.set('items', id, it); S.own.set(id, it); itemCache = null;
+    const full = await store.edit('items', id, now => rest(now || S.own.get(d.id))); S.own.set(id, safeItem(full)); itemCache = null;
     if (d.source && d.id) for (const p of old) if (p) store.dropPhoto(p);
     return true;
   });
@@ -646,6 +690,7 @@ async function saveItem() {
   refill(wornNow()); render();
   if (D !== d) return toast(`Added ${it.name}`); // the form was closed while this was saving
   if (d.files && d.n < d.files.length - 1) return nextPhoto();
+  if (d.back && [...S.own.values()].some(toCheck)) return checkSheet();
   closeSheet(); toast(d.id ? 'Saved' : `Added ${it.name}`);
 }
 function nextPhoto() { D = blank({ files: D.files, n: D.n + 1, light: !D.files[D.n + 1].images }); loadPhoto(); }
@@ -687,7 +732,7 @@ function tripSheet() {
 }
 async function pack() {
   T.place = $('#t-place').value.trim() || 'Trip'; T.start = $('#t-start').value || T.start;
-  const plan = packTrip(items(), T); if (!plan) return toast('Not enough clean clothes for this trip.');
+  const plan = packTrip(wearable(), T); if (!plan) return toast('Not enough clean clothes for this trip.');
   const id = 't-' + Date.now().toString(36), t = { ...T, ...plan, seed: 0, packed: {} };
   S.trips.set(id, t); S.trip = id; closeSheet(); render(); scrollTo(0, 0); appear(view); write(() => store.set('trips', id, t));
 }
@@ -775,23 +820,27 @@ const DO = {
   async samples(b) { const on = !samplesOn(); b.setAttribute('aria-checked', on); await swapSamples(on); },
   'sign-in': () => signSheet(), sync() { sync?.now(); toast('Trying again…'); },
   async 'sign-out'() { await signOut(); render(); toast('Signed out. Your clothes are still on this phone.'); },
-  gemini(b) { setGemini(!connected()); b.setAttribute('aria-checked', connected()); render(); },
+  gemini(b) { setGemini(!connected()); batch?.wake(); b.setAttribute('aria-checked', connected()); render(); },
   async restudio(b) { // give a saved piece a new studio shot from its original photo
     const it = byId(b.dataset.id), blob = await store.photoBlob(it.original); if (!blob) return toast('The original photo isn’t on this phone.');
     D = blank({ ...it, files: [blob], n: 0, touched: new Set(['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color']) }); loadPhoto();
   },
   async 'clear-samples'() { await swapSamples(false); toast('Samples removed', 'Undo', () => swapSamples(true)); },
   around(b) { S.around = b.dataset.id; const c = byId(S.around); if (c.category === 'layer' && S.layer === 'off') S.layer = 'auto'; refill(); closeSheet(); go('today'); arrive(); },
-  async laundry(b) { const { id, ...it } = byId(b.dataset.id); it.laundry = !it.laundry; b.setAttribute('aria-checked', it.laundry); $('[data-do=around]', sheet).disabled = it.laundry; S.own.set(id, it); itemCache = null; if (!wornNow() && S.outfit?.some(o => o.id === id)) refill(); render(); write(() => store.set('items', id, it)); },
+  async laundry(b) { const { id, ...it } = byId(b.dataset.id); it.laundry = !it.laundry; b.setAttribute('aria-checked', it.laundry); $('[data-do=around]', sheet).disabled = it.laundry; S.own.set(id, it); itemCache = null; if (!wornNow() && S.outfit?.some(o => o.id === id)) refill(); render(); write(() => store.edit('items', id, now => ({ ...(now || it), laundry: it.laundry }))); },
   edit(b) { D = blank({ ...byId(b.dataset.id) }); formSheet(); },
   swap(b) { closeSheet(); change(b.dataset.cat, 1); },
   'no-shoes'() { closeSheet(); setShoes('off'); toast('Outfits leave shoes out now', 'Undo', () => setShoes('on')); },
   delete: b => removeItem(b.dataset.id),
+  check: () => checkSheet(),
+  'check-ok': b => answer(() => batch.accept(b.dataset.id)), 'check-again': b => answer(() => batch.again(b.dataset.id)), 'check-cutout': b => answer(() => batch.cutout(b.dataset.id)), 'check-drop': b => answer(() => batch.dismiss(b.dataset.id)),
+  'check-edit'(b) { D = blank({ ...byId(b.dataset.id), back: true }); formSheet(); },
+  'check-type'(b) { const c = b.dataset.value; return answer(() => store.edit('items', b.dataset.id, now => { if (!now) return null; const kind = Object.keys(KINDS[c])[0], check = (now.check || []).filter(x => x !== 'type'), { check: _, ...i } = now; return { ...i, category: c, kind, known: true, name: now.name === NEW ? `${colorName(now.color)} ${KINDS[c][kind]}`.replace(/\b[a-z]/g, x => x.toUpperCase()) : now.name, ...(check.length && { check }) }; })); },
   narrow: b => narrowSheet(b.dataset.list),
   'narrow-none'(b) { S[b.dataset.list] = []; closeSheet(); drawCloset(); },
   'clear-filters'() { S.brands = []; S.colors = []; drawCloset(); },
   'new-trip': tripSheet, pack, back() { S.trip = null; render(); scrollTo(0, 0); appear(view); },
-  repack() { const t = S.trips.get(S.trip), seed = (t.seed || 0) + 1, plan = packTrip(items(), t, seed); if (!plan) return toast('Not enough clean clothes for this trip.'); const same = plan.ids.join() === t.ids.join(); saveTrip({ ...plan, seed }); render(); if (same) toast('This is already the smallest bag that works.'); },
+  repack() { const t = S.trips.get(S.trip), seed = (t.seed || 0) + 1, plan = packTrip(wearable(), t, seed); if (!plan) return toast('Not enough clean clothes for this trip.'); const same = plan.ids.join() === t.ids.join(); saveTrip({ ...plan, seed }); render(); if (same) toast('This is already the smallest bag that works.'); },
   'delete-trip'() { const id = S.trip, t = S.trips.get(id); S.trips.delete(id); S.trip = null; render(); write(() => store.remove('trips', id)); toast(`Deleted ${t.place}`, 'Undo', () => { S.trips.set(id, t); render(); write(() => store.set('trips', id, t)); }); },
 };
 function setShoes(v) { S.shoes = v; if (byId(S.around)?.category === 'shoes') S.around = null; refill(); render(); saveSettings({ shoes: v }); }
@@ -867,7 +916,7 @@ function ambient() {
 setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
 
 /* Start */
-const learn = list => Promise.all(list.flatMap(i => i.photo && !urls.has(i.photo) ? [store.photoUrl(i.photo).then(u => { if (u) urls.set(i.photo, u); return !!u; }, () => false)] : []));
+const learn = list => Promise.all(list.flatMap(i => face(i) && !urls.has(face(i)) ? [store.photoUrl(face(i)).then(u => { if (u) urls.set(face(i), u); return !!u; }, () => false)] : []));
 let queued;
 const later = () => { clearTimeout(queued); queued = setTimeout(async () => {
   itemCache = null;
@@ -906,6 +955,11 @@ const ready = (async () => {
 })();
 ready.catch(e => { console.error(e); S.loaded = true; document.body.dataset.ready = ''; });
 ready.then(() => {
+  batch = openBatch(store, { onStatus: onBatch, onDone({ done, check }) {
+    refill(true); if (!S.outfit) refill(); if (S.tab === 'today' && !sheet.open) captions();
+    if (!checking) toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet());
+  } });
+  batch.start().catch(console.error);
   if (S.settings.geo) locate(true);
   if (store.kind === 'device') sync = startSync(store, { onStatus(s) {
     S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
@@ -914,7 +968,7 @@ ready.then(() => {
     else if (s.state === 'error' && !trouble) trouble = setTimeout(() => { S.unsaved = true; if (S.tab === 'closet') render(); }, 15000); // short hiccups sort themselves out
   } });
 });
-onAccount(() => { if (S.loaded) render(); });
+onAccount(() => { if (S.loaded) render(); batch?.wake(); });
 // A new version is downloaded in the background. It takes over the next time Valet is opened or returned to, never while something is open.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || window.valetOffline)) {
   const sw = navigator.serviceWorker; let running = !!sw.controller, renewed = false;

@@ -1,10 +1,10 @@
 # Spec: prove Valet with 50 real pieces, then make it a stylist
 
-Status: approved by the user on 2026-12-29. Extended the same day at their request: sign-in, store photos, optional shoes and the brand filter (all live), and smart recommendation, a learning loop and visual polish (items 26 to 34). Changed again that day after a review with the user: Settings as a tab, pill controls and motion (33 to 36), the suitcase (37 to 43), a fairer test of the agent (29), and a new order. This is the only plan. Don't start a separate roadmap file.
+Status: approved by the user on 2026-12-29. Extended the same day at their request: sign-in, store photos, optional shoes and the brand filter (all live), and smart recommendation, a learning loop and visual polish (items 26 to 34). Changed again that day after a review with the user: Settings as a tab, pill controls and motion (33 to 36), the suitcase (37 to 43), a fairer test of the agent (29), and a new order. Adding many is a sturdy upload for any number of photos, not a run of 50 (5, 6, 11, 22): "rather than building an artificial 50 photo upload, I'd just create more robust batch upload function". This is the only plan. Don't start a separate roadmap file.
 
 ## Objective
 
-The user adds 50 of their own pieces from an iPhone in one go. Each gets a clean picture and correct details without tapping through them one by one. The closet is easy to search, survives a lost phone, and suggests an outfit for tomorrow from the real forecast.
+The user adds as many of their own pieces as they like from an iPhone in one go. Each gets a clean picture and correct details without tapping through them one by one. The closet is easy to search, survives a lost phone, and suggests an outfit for tomorrow from the real forecast.
 
 After that, the suggestions come from something that understands the clothes, the day and where the user is, and get better with use, in an app that is a pleasure to touch. On a trip they come from the packed suitcase, not the closet at home.
 
@@ -54,15 +54,15 @@ Live Gemini
 4. On the user's 7 test photos, at least 6 studio shots show the whole piece from the front with no hanger, hand or background, and the main fabric color is within 0.06 (OKLab distance) of a reference sampled from the photo. The user confirms by eye.
 
 Adding many
-5. Choosing 50 photos saves every readable one with no further taps. Test: 50 files with 1 unreadable gives 49 pieces and 1 listed problem.
-6. Closing or reloading partway loses nothing and duplicates nothing. Work continues when Valet opens again. Test: reload after 10 of 50, end with the same 49.
+5. Choosing any number of photos saves every readable one with no further taps, while the closet stays usable. Photos already in the closet are skipped. Test: 50 files with 1 unreadable gives 49 pieces and 1 listed problem.
+6. Closing or reloading partway loses nothing and duplicates nothing. Work continues when Valet opens again. No connection, a busy server, a daily limit or a full phone pauses the work and says why, and is never counted as a failed photo. Test: reload at several moments, end with the same pieces.
 7. Pieces that need a look are collected in a review list with a count. A piece is listed when its studio shot failed, its color differs from the photo by more than item 4 allows, or its type is missing. Accepting or fixing it removes it from the list.
 8. When a studio shot fails, the piece is saved with its cutout and can be retried from the review list.
 
 Organized
 9. The closet groups pieces by type (jeans, sweaters, coats and so on), and can be narrowed by brand, by color and by warmth, alone or together.
 10. Search finds pieces by name, brand, type or color as the user types.
-11. Of the user's 50 pieces, at least 48 land in the right category and 45 in the right type without correction. Evidence: count of the user's edits.
+11. Of the user's first 50 pieces, however many sittings that takes, at least 48 land in the right category and 45 in the right type without correction. Evidence: count of the user's edits.
 
 Tomorrow
 12. Today has a Today and Tomorrow choice. Tomorrow uses the forecast for the phone's location, 8 AM to 8 PM feels-like average, and shows rain when it is likely. Test: a stand-in forecast changes the outfit.
@@ -81,7 +81,7 @@ iPhone Duo
 21. Opening or closing the phone keeps the outfit, the open sheet, typed text, scroll position and any photos being processed. Test: resize between closed and open during each.
 
 On the phone
-22. On the user's iPhone, from the Home Screen, 50 photos are added in one sitting with no crash. The user reports the time taken and any problems.
+22. On the user's iPhone, from the Home Screen, a batch as large as they naturally take is added with no crash. The user reports how many, the time taken and any problems.
 23. The next evening, the user opens Valet and gets an outfit for tomorrow that matches their own forecast app within 5°.
 
 Store photos
@@ -118,6 +118,5 @@ Suitcase. The user: "when I'm traveling, it should choose from my 'suitcase' rat
 
 - For item 4: your 7 test photos, attached again.
 - For item 25: 10 style numbers or links from brands you wear.
-- For item 33: the iOS version on your iPhone. Springs run smoothly from Safari 27.3.
 - For item 43: at least 4 or 5 work tops and 2 pairs of pants in Valet before the trip.
-- 50 photos added from the iPhone for items 11 and 22.
+- Your own photos, added from the iPhone in batches of any size, for items 11 and 22.

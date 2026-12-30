@@ -22,6 +22,12 @@ export function toLch(hex) {
   return { l: L, c: Math.hypot(A, B), h: (Math.atan2(B, A) * 180 / Math.PI + 360) % 360 };
 }
 
+// How different two colors look: the distance between them in OKLab. 0.02 is barely visible, 0.06 is a different shade.
+export function apart(a, b) {
+  const [p, q] = [a, b].map(toLch), at = c => [c.c * Math.cos(c.h * Math.PI / 180), c.c * Math.sin(c.h * Math.PI / 180)], [pa, pb] = at(p), [qa, qb] = at(q);
+  return Math.hypot(p.l - q.l, pa - qa, pb - qb);
+}
+
 export function mix(hex, other, amount) {
   const a = hexToRgb(hex), b = hexToRgb(other);
   return rgbToHex(...a.map((v, i) => v + (b[i] - v) * amount));

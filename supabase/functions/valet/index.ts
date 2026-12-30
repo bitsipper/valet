@@ -19,6 +19,7 @@ const KINDS: Record<string, string[]> = {
   bottom: ["trousers", "jeans", "shorts"], shoes: ["sneakers", "loafers", "boots"],
 };
 const SHAPE = `Return only JSON: {"name": "2 to 4 words in title case, color first, no brand", "brand": "only if legible or certain, else empty", "category": one of the categories, "kind": one kind from that category, "color": "#rrggbb of the main fabric in neutral daylight", "pattern": "" or "striped" or "pinstriped" or "checked" or "other", "warmth": 1 to 5 (1 linen tee, 3 sweater, 5 winter coat), "formality": 1 to 5 (1 gym, 3 smart casual, 5 suit)}. Categories and kinds: ${Object.entries(KINDS).map(([c, k]) => `${c}: ${k.join(", ")}`).join("; ")}.`;
+const PROFILE = `Add one more key to the same JSON: "profile": {"fit": "how it is cut and sits", "fabric": "what it looks made of", "weight": "how heavy the cloth is and the weather it suits", "texture": "surface and finish", "suits": "what to wear it with and for which occasions", "avoid": "what it clashes with or shouldn't be worn for"}. Each at most 12 plain words, only what the photo supports. Leave a value empty when you can't tell.`;
 
 const VIEW: Record<string, string> = {
   top: "Front view, laid flat and symmetrical, the whole garment from collar to hem, both sleeves fully visible and relaxed slightly away from the body, any collar neatly settled.",
@@ -117,7 +118,7 @@ Return only JSON: {"kind": "product" if the page is about one product, "list" if
 const ACTIONS: Record<string, { kind: string; run: (b: any) => Promise<unknown> }> = {
   ping: { kind: "", run: async () => ({ ok: true, key: !!geminiKey() }) },
   studio: { kind: "studio", run: studio },
-  tag: { kind: "text", run: (b) => json(TAG_MODEL, [{ text: `Identify the one garment or pair of shoes being presented in this photo (the main piece in front, not other clothes behind it) for a personal closet app. Read any visible label for the brand. ${SHAPE}` }, photo(b)]) },
+  tag: { kind: "text", run: (b) => json(TAG_MODEL, [{ text: `Identify the one garment or pair of shoes being presented in this photo (the main piece in front, not other clothes behind it) for a personal closet app. Read any visible label for the brand. ${SHAPE} ${PROFILE}` }, photo(b)]) },
   lookup: { kind: "text", run: (b) => lookUp(text(b.query, 120), net, ai) },
   page: { kind: "text", run: (b) => readPage(b.url, net, ai) },
   photo: { kind: "fetch", run: async (b) => {
