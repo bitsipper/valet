@@ -1233,7 +1233,7 @@ const ready = (async () => {
   useSettings();
   itemCache = null; refill();
   const w = S.wears.get(today()), on = w && w.ids.map(byId).filter(Boolean);
-  if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) S.outfit = on;
+  if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) { S.outfit = on; if (PLANS[w.plan]) S.plan = w.plan; }
   S.loaded = true; if (!sheet.open) render();
   document.body.dataset.ready = ''; if (S.tab === 'today' && !sheet.open) arrive();
 })();

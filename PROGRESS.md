@@ -17,7 +17,7 @@ Works:
 
 Already fails:
 - F1. One unreadable photo in a batch closes the sheet and drops the photos after it (`loadPhoto` in `js/app.js`). Fixed in d68582a.
-- F2. After Repack, "left to pack" can be wrong once something is ticked, because ticks for pieces no longer in the bag still count (`d.pack` handler in `js/app.js`). Found by reading, not reproduced.
+- F2. Fixed with the suitcase (3024893): only pieces in the bag are counted. After Repack, "left to pack" can be wrong once something is ticked, because ticks for pieces no longer in the bag still count (`d.pack` handler in `js/app.js`). Found by reading, not reproduced.
 - F3. At 150% text size, 2 labels in the Closet category control are clipped.
 - F4. On real photos of hanging clothes, the cutout keeps hangers and can lose part of a sleeve (seen on 2 of 7). Folded jeans stay folded. Studio shots exist to cover this.
 - F5. iPhone Duo closed and sideways (594x368): the tab bar covers the clothes and Wear Today is off screen. The page must be scrolled 192px to reach it.
@@ -40,12 +40,14 @@ Already fails:
 | Blank screen after the round 1 release, and a real app icon | 268006d | `tests/update.test.mjs`, `npm test`: 201 of 201. The phone's path replayed with the real backup, 8 of 8 pieces back |
 | Square around Done and other first buttons when a sheet opens (seen on the user's phone) | ddcc83b | New test in `tests/screens.test.mjs` fails on d624b9d. `npm test`: 202 of 202. The ring itself was never drawn by Chromium, so the phone is the real check |
 | Items 33, 35 and 36: motion that follows the finger, Settings as a tab, every control a pill | e31e980, 934ab66, 09052e1 | `npm test`: 223 of 223. `tests/motion.test.mjs` is new, and its checks for pills, the tab, flicks and pulling a sheet fail on 71e3b73. The reviewer failed e31e980 on 5 points and passed 934ab66. Chromium only, never seen on an iPhone |
+| Items 5, 6 and 8: any number of photos at once, kept whole through closing and outages. Items 7 and 26 are built, see below | 4a0aaff to 8fc3f74 | `tests/batch.test.mjs`, 52 tests with a stand-in for Gemini. The reviewer failed three versions and passed 8fc3f74. Chromium only, no real batch yet |
+| Items 37 to 42: the suitcase, with F2 | 3024893 to cede06e | `tests/suitcase.test.mjs` (22) and `tests/trips.test.mjs` (37), and every pose in `tests/layout.test.mjs`. The reviewer found 17, then 11, then 5 problems. All six pass on cede06e, and nothing it found blocks a release. Weather only from a stand-in |
 
 ## For the next session
 
-- Nothing is waiting for clearance. The user cleared the visual release (e31e980 to 09052e1) on 2026-12-29.
-- Ask how it feels on the phone: does anything stutter, does a closing piece land well, and is the square around Done gone (ddcc83b)?
-- Follow "Order of work" in SPEC.md: items 5 to 11 with 26. Adding many photos comes next.
+- **Waiting for clearance:** adding many photos and the suitcase, on `agent/work`. Two yeses are needed, in this order: deploy the `valet` function (it adds the profile to what it reads from a photo), then merge to `main`. The app works with the old function too, only without profiles. Suggest Save a Backup first.
+- Then ask on the phone: does the visual release feel right (does anything stutter, is the square around Done gone), and what did the first batch and the first trip do wrong?
+- Follow "Order of work" in SPEC.md: items 9 and 10, then 12 to 14 and 30.
 - Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
@@ -54,9 +56,12 @@ Already fails:
 
 ## In progress
 
-- Items 24 and 25: built and live, no real store tried yet. Items 26 to 32 and 37 to 43: not started. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
+- Items 24 and 25: built and live, no real store tried yet. Items 27 to 32: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
-- Item 2: F1 is fixed with a test. F2 and F3 are open.
+- Item 2: F1 and F2 are fixed with tests. F3 is open.
+- Item 7: built. Its color rule is looser than SPEC says, see Blocked.
+- Item 26: the app keeps a profile per piece and makes one for older pieces. The function that writes it isn't deployed.
+- Items 12 and 13: weather per day and city exists for trips. The Today and Tomorrow choice doesn't.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
 - Items 15 to 17: live. Pieces, photos and settings reached the real account, and outsiders are refused. Not yet seen live: wears and trips arriving, offline changes sent later, and a restore on a fresh phone.
 - Item 3: tag and studio work live. Style and lookup have not been tried.
@@ -65,6 +70,9 @@ Already fails:
 - Item 21: outfit, open sheet and typed text are kept. Scroll position and photos in progress are not tested.
 
 Small leftovers from the reviews:
+- A trip's city, dates and length can't be changed after it is made, except by staying longer. Not in SPEC, worth proposing.
+- At 594x368, "Rain likely" is cut off on a trip. At 150% text, closed sideways, the plan labels touch.
+- A photo that the account can never deliver to a second phone keeps its piece waiting, and it is never listed.
 - With no account, a photo whose piece was removed or replaced while the app was closing stays on the phone unused.
 - At 594x368, the Shoes choice in the Weather sheet needs scrolling.
 - At 594x368, nothing shows that the reason scrolls. A fade at the bottom edge would help.
@@ -73,10 +81,11 @@ Small leftovers from the reviews:
 
 ## Next
 
-Items 5 to 11 with 26. Items 1, 2, 5 to 10, 12 to 15, 18 to 21, 26 to 28, 30 to 32 and 37 to 42 can be built and tested with stand-ins while the blocked items wait.
+Items 9 and 10 (finding things in a full closet), then 12 to 14 and 30. They can be built and tested with stand-ins.
 
 ## Blocked
 
+- Item 7: SPEC lists a piece when its studio shot differs from the photo by more than item 4 allows. Built instead: only when it differs from both the photo and the color Gemini read from it, and patterned pieces get twice the room, because the studio shot corrects warm indoor light on purpose. The user decides.
 - Items 11, 22, 23, 29, 34 and 43 need the user on their phone.
 - Item 4 needs their 7 test photos again. Item 25 needs 10 style numbers or links. All are listed in SPEC.md under "Needed from the user".
 
@@ -87,7 +96,7 @@ Items 5 to 11 with 26. Items 1, 2, 5 to 10, 12 to 15, 18 to 21, 26 to 28, 30 to 
 - Studio shots beyond one piece. The gray sweatshirt came back transparent, whole, front view, no hanger, with its contrast panels kept. The other 6 test photos have not been run.
 - Anything in Safari or on an iPhone: the worker, the model, file picking, storage limits, and saving a backup file from a Home Screen app. WebKit could not be installed in the build environment.
 - Backup size and memory with 100 or more photographed pieces.
-- Weather by location (Open-Meteo).
+- Weather by location, city search, the forecast per day and past years, all from Open-Meteo. It can't be reached from the build environment.
 - Real stores. Many large ones refuse servers, so some links will answer that the store says no. How often is unknown.
 - Whether Supabase's hosted runtime allows the address check (`Deno.resolveDns`). Google's public DNS is the backup, and a link is refused if both fail.
 - The phone database upgrade on Safari.
