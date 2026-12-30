@@ -23,7 +23,7 @@ const CATS = { layer: 'Layers', top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes' }
 const today = () => dayKey(new Date());
 
 const S = {
-  tab: 'today', loaded: false, own: new Map(), wears: new Map(), trips: new Map(), settings: {},
+  tab: 'today', loaded: false, own: new Map(), wears: new Map(), trips: new Map(), settings: {}, me: {},
   temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0,
   filter: 'all', brands: [], colors: [], sort: 'new', trip: null, sync: { state: 'off', waiting: 0 }, batch: { left: 0, check: 0, bad: [] },
 };
@@ -67,6 +67,9 @@ const ctx = () => {
   return { temp: S.temp, plan: S.plan, today: today(), lastWorn: prior, around: S.around, layer: S.layer === 'auto' ? undefined : S.layer === 'on', shoes: S.shoes === 'off' ? false : undefined };
 };
 const mat = list => { const p = paperFor(list.map(i => i.color)); return `--mat:light-dark(oklch(${p.l} ${p.c.toFixed(3)} ${p.h.toFixed(0)}),oklch(.4 ${(p.c * .75).toFixed(3)} ${p.h.toFixed(0)}))`; };
+// Who the user is and where they live. A record of its own, because `main` is saved whenever the weather changes, and a phone that
+// hasn't read the account yet would put an old home back with it.
+const saveMe = patch => { S.me = { ...S.me, ...patch }; return write(() => store.set('settings', 'me', S.me)); };
 const saveSettings = patch => { S.settings = { ...S.settings, ...patch }; itemCache = null; return write(() => store.set('settings', 'main', S.settings)); };
 async function write(fn) {
   try { await ready; return await fn(); } catch (e) { console.error(e); toast('That didn’t save. Check your connection and try again.'); return false; }
@@ -90,9 +93,11 @@ const longDate = k => fromKey(k).toLocaleDateString('en-US', { month: 'short', d
 // A name gets two lines at most. One that needs more loses its middle, never its type. Reads everything first, so a full closet is measured once.
 function fitNames(where) {
   const day = $('.lead h1', where), who = day?.children[1]; if (who) { who.hidden = false; who.hidden = who.offsetTop > day.firstElementChild.offsetTop; } // a first name too long to stand beside the day is left out
-  const all = $$('[data-name]', where), over = e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1;
+  const all = $$('[data-name]', where), over = e => e.scrollHeight > e.clientHeight * 1.3 || e.scrollWidth > e.clientWidth + 1; // letters can be a little taller than their line, which isn't another line
   for (const e of all) { const full = (e.dataset.lead || '') + e.dataset.name; if (e.textContent !== full) { e.textContent = full; e.closest('button')?.removeAttribute('aria-label'); } }
-  for (const e of all.filter(over)) { for (const t of shorter(e.dataset.name)) { e.textContent = (e.dataset.lead || '') + t; if (!over(e)) break; } e.closest('button')?.setAttribute('aria-label', e.dataset.name); }
+  let long = all.filter(over).map(e => ({ e, tries: shorter(e.dataset.name) }));
+  for (const { e } of long) { const b = e.closest('button'); b?.setAttribute('aria-label', [e.dataset.name, $('small', b)?.textContent].filter(Boolean).join(', ')); }
+  while (long.length) { long = long.filter(l => l.tries.length); for (const l of long) l.e.textContent = (l.e.dataset.lead || '') + l.tries.shift(); long = long.filter(l => over(l.e)); } // all of them one step at a time, so the page is measured a few times, not once per name
 }
 const fitAll = () => { fitNames(view); if (sheet.open) fitNames(sheet); };
 
@@ -169,7 +174,7 @@ function whereabouts() {
   if (ok && ['top', 'bottom'].every(c => on?.some(i => i.category === c))) { S.outfit = on; if (PLANS[w.plan]) S.plan = w.plan; } // so that a correction goes to the right part of the day
 }
 // The user's first name, for a line that is already there, once per screen. Every sentence also reads well without it.
-const myName = () => typeof S.settings.name === 'string' ? S.settings.name.trim().slice(0, 30) : '', you = () => myName() && `, ${esc(myName())}`;
+const myName = () => typeof S.me.name === 'string' ? S.me.name.trim().slice(0, 30) : '', you = () => myName() && `, ${esc(myName())}`;
 const upTo = day => day === today() ? 'today' : daysBetween(today(), day) === 1 ? 'tomorrow' : fromKey(day).toLocaleDateString('en-US', { weekday: 'long' });
 const wet = (t, day) => (t.weather.days[day]?.rain || 0) >= 50;
 // One line in the card that says where the clothes come from, or what to do about a suitcase.
@@ -180,7 +185,7 @@ function caseLine() {
   if (back) return line(`Back from ${back[1].place}?`, 'unpack', 'Unpack', back[0]);
   if (soon) return line(`${soon[1].place} tomorrow`, 'open-trip', 'Pack', soon[0]);
   // Asked once, with the user's own clothes, and only when the account can't already know the answer.
-  const ask = !homeCity() && !S.settings.homeAsked && (!account() || S.heard) && [...S.own.values()].some(i => !i.sample && !i.hidden);
+  const ask = !homeCity() && !S.me.homeAsked && (!account() || S.heard) && [...S.own.values()].some(i => !i.sample && !i.hidden);
   return ask ? `<div class="around case" ${S.around ? 'hidden' : ''}><span>Where is home?</span><button type="button" class="text small" data-do="home-city">Set</button></div>` : '';
 }
 function drawAway(lead, [id, t]) { // a trip has begun, and nobody has said what is in the suitcase
@@ -444,7 +449,7 @@ function weatherSheet() {
   } });
 }
 // Home is the city the user chose in Settings. It is never guessed from where the phone is.
-const homeCity = () => saneCity(S.settings.home);
+const homeCity = () => saneCity(S.me.home);
 try { localStorage.removeItem('valet-home'); } catch { /* private mode */ } // the guess that was kept before
 const FAR = 150; // km from home that count as being away
 const askedAway = day => { try { if (day) localStorage.setItem('valet-away', day); return localStorage.getItem('valet-away'); } catch { return S.askedAway = day || S.askedAway; } }; // once a day, on this phone
@@ -802,7 +807,7 @@ async function saveItem() {
     if (d.source) { if (d.profile) o.profile = d.profile; if (!o.from && d.from) o.from = d.from; }
     if (was?.check?.includes('type') && !d.source && !own.includes('category')) o.check = ['type'];
     if (o.todo) o.mine = own;
-    const typed = d.named ?? (d.id ? was?.typed ?? d.typed : false); if (typed != null) o.typed = typed; // whose words the name is
+    const typed = d.named ?? (d.id ? was?.typed ?? (was?.mine?.includes('name') || d.typed) : false); if (typed != null) o.typed = typed; // whose words the name is
     o.name = agreeing({ ...o, mine: was?.mine }, d);
     if (!o.todo?.includes('details') && !o.check && o.name === NEW) { o.name = named(o); o.typed = false; }
     return o;
@@ -1046,10 +1051,10 @@ function nameSheet() {
 // The city search of a new trip, for the place the user lives.
 let H = null, homeTimer;
 function homeSheet() {
-  const mine = H = { found: [] }, asked = S.settings.homeAsked || homeCity();
+  const mine = H = { found: [] }, asked = S.me.homeAsked || homeCity();
   openSheet('Home City', `<div class="field"><label for="h-city">Where do you live?</label><input class="in" id="h-city" placeholder="${esc(homeCity() ? cityName(homeCity()) : 'Denver')}" maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
   <p class="small" id="h-note" role="status" hidden></p><div class="chips" id="h-cities"></div>
-  <p class="quiet small">Valet keeps the city, not your position. It’s how it knows when you’re away.</p>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { if (H !== mine) return; H = null; clearTimeout(homeTimer); if (!asked && !homeCity()) { saveSettings({ homeAsked: true }); render(); } } });
+  <p class="quiet small">Valet keeps the city, not your position. It’s how it knows when you’re away.</p>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { if (H !== mine) return; H = null; clearTimeout(homeTimer); if (!asked && !homeCity()) { saveMe({ homeAsked: true }); render(); } } });
 }
 function lookForHome(text) {
   const mine = H, q = text.trim(); clearTimeout(homeTimer);
@@ -1059,7 +1064,7 @@ function lookForHome(text) {
     note.hidden = !!found.length || q.length < 2; note.textContent = down ? 'Valet can’t look up cities right now. Check your connection.' : 'No city by that name. Check the spelling, or try the nearest big one.';
   }, 300);
 }
-function pickHome(n) { const c = saneCity(H?.found[n]); if (!c) return; saveSettings({ home: c, homeAsked: true }); closeSheet(); render(); toast(`Home is ${c.name}`); }
+function pickHome(n) { const c = saneCity(H?.found[n]); if (!c) return; saveMe({ home: c, homeAsked: true }); closeSheet(); render(); toast(`Home is ${c.name}`); }
 // mode: in, new (first account), reset (forgot password). The last two need the access code, which this phone may already have.
 function signSheet(mode = account() || !savedCode() ? 'in' : 'new', email = account()?.email || $('#s-email')?.value || '') {
   const code = mode !== 'in' && !savedCode(), t = { in: ['Sign In', 'Sign In'], new: ['New Account', 'Create Account'], reset: ['New Password', 'Save New Password'] }[mode];
@@ -1090,7 +1095,7 @@ async function signGo(form) {
 const b64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
 async function exportAll() {
   toast('Preparing your backup…');
-  const out = { app: 'valet', version: 1, items: [...S.own], wears: [...S.wears], trips: [...S.trips], settings: S.settings, photos: {} };
+  const out = { app: 'valet', version: 1, items: [...S.own], wears: [...S.wears], trips: [...S.trips], settings: S.settings, me: S.me, photos: {} };
   let gone = 0;
   for (const [, i] of S.own) for (const p of [i.photo, i.original]) if (p) { const b = await store.photoBlob(p); if (b) out.photos[p] = await b64(b); else gone++; }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })), download: `valet-backup-${today()}.json` });
@@ -1106,8 +1111,7 @@ async function importAll(file) {
     for (const [id, i] of d.items) await store.set('items', id, { ...i, ...photo(id, i, 'photo'), ...photo(id, i, 'original'), ...(i.todo && { by: phone(), since: Date.now() }) });
     for (const [id, w] of d.wears) await store.set('wears', id, w);
     for (const [id, t] of d.trips) await store.set('trips', id, t);
-    await store.set('settings', 'main', { ...S.settings, ...d.settings }); // a file from before there was a name or a home city doesn't take them away
-     closeSheet(); toast(lost ? `Backup restored, but ${lost} ${lost === 1 ? 'photo was' : 'photos were'} not in the file.` : 'Backup restored'); batch?.wake();
+    await store.set('settings', 'main', d.settings || {}); if (d.me) await store.set('settings', 'me', d.me); closeSheet(); toast(lost ? `Backup restored, but ${lost} ${lost === 1 ? 'photo was' : 'photos were'} not in the file.` : 'Backup restored'); batch?.wake();
   } catch { toast('That file isn’t a Valet backup.'); }
 }
 
@@ -1199,7 +1203,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('touchstart', () => {}, { passive: true }); // iPhones only show a button as pressed when something listens for touches
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); if (e.target.id === 'me') { saveSettings({ name: $('#m-name').value.replace(/\s+/g, ' ').trim().slice(0, 30) }); closeSheet(); render(); } });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); if (e.target.id === 'me') { saveMe({ name: $('#m-name').value.replace(/\s+/g, ' ').trim().slice(0, 30) }); closeSheet(); render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'find' && !$('[data-do=find-go]').disabled) { e.preventDefault(); findGo(); } });
 document.addEventListener('error', e => { if (e.target.closest?.('.shots button')) e.target.closest('button').hidden = true; else if (e.target.closest?.('.tile')) e.target.remove(); }, true); // a store picture that won't show
 let edgeTimer;
@@ -1274,7 +1278,7 @@ function useSettings() { // at the start, and when another phone changed them
 }
 function onChange(name, map) {
   if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, bag.saneTrip);
-  else { S.settings = map.get('main') || {}; if (S.loaded && !sheet.open) useSettings(); }
+  else { S.settings = map.get('main') || {}; S.me = map.get('me') || {}; if (S.loaded && !sheet.open) useSettings(); }
   itemCache = null;
   if (S.loaded) later();
 }

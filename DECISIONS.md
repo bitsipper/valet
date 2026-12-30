@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-30: Home city, first name, and what clothes are called (items 44, 45 and 47)
+- Names are worked out when they are shown (`js/names.js`), and the saved name stays as it was. So nothing has to be migrated, brands and duplicates sort themselves out as the closet changes, and a wrong rule can be corrected without touching anyone's data. The server function is unchanged.
+- A new field `typed` says whose words a name is. Pieces from before it have no such mark, so a name that reads like Gemini's (title case, a color or fabric, a type at the end) is treated as Gemini's, and everything else as the user's. **Known limit: a name the user typed earlier in exactly that style, like "Navy Linen Shirt", gains its brand on screen.** Typing it once more fixes it for good.
+- Pieces with one name are told apart by pattern, then lighter or darker, fit, fabric, texture and weight, from the profile of item 26. When nothing differs, the later one gets a number. Two names the user typed alike stay alike.
+- When the user corrects a color or type but not the name, the name follows, unless it names two colors.
+- The form shows the name a piece will have, so tests that read it now expect the brand in front (screens, signin).
+- A long name loses its middle, never its type. It is measured, because no fixed length suits every pose and text size.
+- Home is a city the user picks, never the phone's position. The guess of 2026-12-29 is gone, and what older versions stored is deleted at the start. The test for that guess now checks that nothing is learned.
+- It asks for the city in the card on Today, in the place of the suitcase line, only with the user's own clothes and only after the account was read. Closing the question without an answer counts as an answer.
+- The first name stands beside the day on Today, and in the heading of screens without an outfit. Not in the reason, because there it would come back with every shuffle and twice on one screen. A name too long to stand beside the day is left out there.
+- The first review (d197b77 failed) found that a phone that hadn't read the account yet put an old home back, because every weather change saves the whole settings record. Name and home now have a record of their own. It also found titles cut at 130% text and more, which is tested now.
+
 ## 2026-12-30: Which model picks the outfit
 - Asked by the user: is this real visual intelligence, and should it run on Sonnet or on a cheap model? At that point it was rules. Photos were read once, when a piece was added. Profiles were stored but not used, and Style Me got a text list without photos or profiles.
 - Chosen: `gemini-3.8-flash`, once a day. The key is already in place. Estimated $1.15 a month at 50 pieces with the price from January 1, 2027 ($1.50 in, $7.50 out per million tokens). An estimate, not measured.
@@ -34,7 +46,7 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
 - What is worn when the bag is closed on the day itself comes along.
 - When the forecast for a closed bag moves, the bag stays and its days are dressed anew from it.
 - Layer and shoes set on a trip are kept with the trip and end with it.
-- Home is kept to the half degree, on the phone only, to tell home from away. SPEC says no position is stored, and that holds for the account and backups.
+- (Replaced on 2026-12-30 by item 44.) Home is kept to the half degree, on the phone only, to tell home from away. SPEC says no position is stored, and that holds for the account and backups.
 
 ## 2026-12-29: Adding many photos
 - The user wants a sturdy upload for any number, not one built around 50. The 50 file test stays, as a test.

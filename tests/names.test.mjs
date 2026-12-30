@@ -50,7 +50,7 @@ test('A name the user typed is shown exactly as it is, and other pieces make way
 });
 test('From before names were marked, only one that reads like Gemini’s is changed', () => {
   for (const name of ['My Navy Jeans', 'Navy jeans', 'Date Night', 'Jeans', 'Mum’s Blue Jeans', 'Blue Jeans From Rome']) assert.ok(isTyped(piece(name)), name);
-  for (const name of ['Dark Navy Jeans', 'White Oxford Shirt', 'Light Wash Jeans', 'Slim Indigo Jeans']) assert.ok(!isTyped(piece(name)), name);
+  for (const name of ['Dark Navy Jeans', 'White Oxford Shirt', 'Light Wash Jeans', 'Slim Indigo Jeans', 'Gray Knit', 'Navy Half-Zip', 'Pale Pink Oxford', 'Brown Suede Chukkas', 'Denim Shirt', 'Dark-Wash Jeans', 'Greige Coat']) assert.ok(!isTyped(piece(name)), name);
   assert.ok(SAMPLES.every(isTyped)); assert.deepEqual([...nameAll(SAMPLES).values()], SAMPLES.map(s => s.name));
 });
 test('Odd records don’t stop it', () => {
@@ -59,6 +59,11 @@ test('Odd records don’t stop it', () => {
 });
 test('Correcting the color or the type corrects the name', () => {
   assert.equal(corrected(piece('White Oxford Shirt', '', { ...shirt, color: '#253253' }), { color: true }), 'Navy Oxford Shirt'); assert.equal(corrected(piece('Dark Navy Jeans', '', { kind: 'trousers' }), { kind: true }), 'Dark Navy Trousers');
+  assert.equal(corrected(piece('Dark Navy Jeans', '', { color: '#25335a' }), { color: true }), 'Dark Navy Jeans', 'still navy'); for (const name of ['Blue and White Striped Shirt', 'Black/White Check Shirt']) assert.equal(corrected(piece(name, '', { ...shirt, color: '#6d2332' }), { color: true }), name);
+});
+test('A brand that is also a kind of clothing, and a name that begins with part of its brand', () => {
+  assert.deepEqual(names(piece('Navy Polo Shirt', 'Polo', shirt)), ['Polo Navy Polo Shirt']); assert.deepEqual(names(piece('Ralph Lauren Mesh Polo', 'Polo Ralph Lauren', { typed: false, category: 'top', kind: 'polo', color: '#253253' })), ['Polo Ralph Lauren Navy Mesh Polo']);
+  assert.deepEqual(names(piece('Brown Suede Chukkas', 'Clarks', { typed: false, category: 'shoes', kind: 'boots' })), ['Clarks Brown Suede Chukkas']);
 });
 test('The sheet knows when the brand was already said', () => { assert.ok(saysBrand('Levis Dark Navy Jeans', 'Levi’s')); assert.ok(!saysBrand('Dark Navy Jeans', 'Levi’s')); assert.ok(!saysBrand('Jeans', '')); });
 test('A name that is too long loses its middle, never its type', () => {

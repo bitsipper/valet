@@ -8,8 +8,8 @@ import { colorName, toLch } from './color.js';
 import { brandKey, spelling } from './filter.js';
 
 const set = text => new Set(text.split(' '));
-const TYPES = set('tee tees tshirt tshirts shirt shirts polo polos sweater sweaters crewneck cardigan pullover jumper hoodie hoodies sweatshirt sweatshirts henley turtleneck tank top blouse tunic vest gilet jacket jackets blazer blazers coat coats overcoat topcoat raincoat peacoat trench parka anorak bomber puffer windbreaker overshirt shacket fleece trousers pants chino chinos khakis jeans shorts joggers sweatpants slacks leggings corduroys cargos sneaker sneakers trainers loafer loafers boot boots shoes oxfords derbies brogues sandals slides clogs mules moccasins espadrilles');
-const COLORS = set('black white offwhite ivory cream ecru bone beige tan sand stone putty khaki camel brown chocolate espresso tobacco cognac rust copper bronze gold mustard yellow orange terracotta clay peach coral salmon pink rose blush red burgundy maroon wine oxblood crimson berry plum purple lavender lilac violet mauve navy blue indigo cobalt midnight teal turquoise aqua mint green olive sage forest emerald moss gray grey charcoal slate silver graphite anthracite heather oatmeal taupe mushroom natural multicolor');
+const TYPES = set('tee tees knit knitwear crew mockneck rollneck halfzip quarterzip rugby popover camisole cami trunks culottes mac poncho cape chukka chukkas chelseas derby brogue monks pumps heels flats tshirt tshirts shirt shirts polo polos sweater sweaters crewneck cardigan pullover jumper hoodie hoodies sweatshirt sweatshirts henley turtleneck tank top blouse tunic vest gilet jacket jackets blazer blazers coat coats overcoat topcoat raincoat peacoat trench parka anorak bomber puffer windbreaker overshirt shacket fleece trousers pants chino chinos khakis jeans shorts joggers sweatpants slacks leggings corduroys cargos sneaker sneakers trainers loafer loafers boot boots shoes oxfords derbies brogues sandals slides clogs mules moccasins espadrilles');
+const COLORS = set('black white offwhite ivory cream ecru bone beige tan sand stone putty khaki camel brown chocolate espresso tobacco cognac rust copper bronze gold mustard yellow orange terracotta clay peach coral salmon pink rose blush red burgundy maroon wine oxblood crimson berry plum purple lavender lilac violet mauve navy blue indigo cobalt midnight teal turquoise aqua mint green olive sage forest emerald moss gray grey charcoal slate silver graphite anthracite heather oatmeal taupe mushroom natural multicolor greige aubergine eggplant fuchsia magenta sapphire ruby caramel mocha coffee champagne nude flax wheat ochre apricot brick smoke steel gunmetal pearl onyx sky pistachio lime jade pine spruce azure petrol');
 const SHADES = set('light lighter dark darker medium mid pale deep bright dusty faded washed wash stonewash stonewashed rinse raw bleached acid');
 const PATTERNS = set('striped stripe pinstriped pinstripe checked check plaid tartan gingham herringbone houndstooth floral camo printed patterned graphic');
 const FITS = set('slim skinny straight relaxed loose tapered wide boxy oversized cropped fitted tailored bootcut baggy flared regular classic athletic');
@@ -21,30 +21,35 @@ const OWN = set('my the a an our his her old new favorite favourite best lucky')
 const split = text => String(text ?? '').replace(/[™®©]/g, '').split(/\s+/).filter(Boolean);
 const plain = word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const title = text => text.replace(/(^|[\s-])\p{Ll}/gu, c => c.toUpperCase());
-const has = (words, known) => words.some(w => known.has(plain(w)));
-export const typeAt = words => words.findLastIndex(w => TYPES.has(plain(w))); // where the type stands in a name, or -1
+const is = (word, known) => known.has(plain(word)) || /[-/]/.test(word) && word.split(/[-/]/).some(w => known.has(plain(w))); // "Dark-Wash" and "Black/White" are two words
+const has = (words, known) => words.some(w => is(w, known));
+const CLOTHS = set('oxford flannel denim corduroy leather chambray'); // these are the type when they come last, as in "Pale Pink Oxford"
+export const typeAt = words => { const at = words.findLastIndex(w => is(w, TYPES)); return at < 0 && words.length > 1 && CLOTHS.has(plain(words.at(-1))) ? words.length - 1 : at; }; // where the type stands in a name, or -1
 
 // Where a brand stands inside a name, as [from, to], however either was spelled. "Levis" and "Levi" are both Levi's.
 function brandIn(words, brand) {
   const bare = t => brandKey(t).replace(/s$/, ''), key = bare(brand); if (!key || !plain(brand)) return null;
-  for (let a = 0; a < words.length; a++) for (let b = a + 1; b <= words.length; b++) if (bare(words.slice(a, b).join(' ')) === key) return [a, b];
+  const last = TYPES.has(plain(brand)) ? 1 : words.length; // a brand called Polo is only the brand at the start of "Polo Navy Shirt"
+  for (let a = 0; a < last; a++) for (let b = a + 1; b <= words.length; b++) if (bare(words.slice(a, b).join(' ')) === key) return [a, b];
   return null;
 }
+// "Ralph Lauren Mesh Polo" by Polo Ralph Lauren: a name can begin with part of its brand.
+function partOf(words, brand) { const key = brandKey(brand); for (let b = words.length - 1; b > 1; b--) if (key.endsWith(brandKey(words.slice(0, b).join(' '))) || key.startsWith(brandKey(words.slice(0, b).join(' ')))) return [0, b]; return null; }
 export const saysBrand = (name, brand) => !!brandIn(split(name), brand);
 
 // Before `typed` was kept, nothing said who wrote a name. One made of a color and a type, in title case, is what Gemini was asked for.
 // Anything else is left alone, because it may be the user's.
 function looksRead(name) {
   const words = split(name);
-  return words.length > 1 && words.length < 7 && typeAt(words) === words.length - 1 && (has(words, COLORS) || has(words, SHADES)) && words.every(w => /^[\p{Lu}\p{N}]/u.test(w) && !/['’]/.test(w) && !OWN.has(plain(w)));
+  return words.length > 1 && words.length < 7 && typeAt(words) === words.length - 1 && (has(words, COLORS) || has(words, SHADES) || is(words[0], CLOTHS)) && words.every(w => /^[\p{Lu}\p{N}]/u.test(w) && !/['’]/.test(w) && !OWN.has(plain(w)));
 }
 export const isTyped = i => !!i.sample || i.typed === true || i.typed !== false && (!!i.mine?.includes('name') || !looksRead(i.name));
 
 // Brand, color, type. What the saved name leaves out is added from the piece's own details.
 function base(i, brand) {
-  let words = split(i.name); const at = brandIn(words, i.brand); if (at) words.splice(at[0], at[1] - at[0]);
+  let words = split(i.name); const at = brandIn(words, i.brand) || i.brand.trim() && partOf(words, i.brand); if (at) words.splice(at[0], at[1] - at[0]);
   if (/^(wo)?mens?$|^unisex$/.test(plain(words[0] || ''))) words = words.slice(1);
-  if (!has(words, COLORS) && !(i.kind === 'jeans' && has(words, SHADES))) words = [...split(title(colorName(i.color))), ...words];
+  if (!has(words, COLORS) && !(i.kind === 'jeans' && has(words, SHADES)) && !(i.kind !== 'jeans' && plain(words[0] || '') === 'denim')) words = [...split(title(colorName(i.color))), ...words];
   if (typeAt(words) < 0) words.push(title(KINDS[i.category]?.[i.kind] || 'Piece'));
   return { i, brand, words };
 }
@@ -101,8 +106,10 @@ export function nameAll(items, isNew = () => false) {
 // The saved name after the user corrected the color or the type but not the name, so that it doesn't contradict them.
 export function corrected(i, { color, kind }) {
   let words = split(i.name);
-  if (color) { const rest = words.filter(w => !COLORS.has(plain(w)) && !SHADES.has(plain(w))); words = [...split(title(colorName(i.color))), ...rest]; }
-  if (kind) words = [...words.filter(w => !TYPES.has(plain(w))), title(KINDS[i.category]?.[i.kind] || 'Piece')];
+  const now = split(title(colorName(i.color))), hue = w => is(w, COLORS) || SHADES.has(plain(w)), first = words.findIndex(hue), last = words.findLastIndex(hue);
+  // A name with two colors, as in "Blue and White", is left alone, and so is one that already says the new color.
+  if (color && !now.every(w => words.some(o => plain(o) === plain(w))) && !words.some(w => w.includes('/')) && (first < 0 || words.slice(first, last + 1).every(hue))) words = first < 0 ? [...now, ...words] : [...words.slice(0, first), ...now, ...words.slice(last + 1)];
+  if (kind) words = [...words.filter(w => !is(w, TYPES)), title(KINDS[i.category]?.[i.kind] || 'Piece')];
   return words.join(' ');
 }
 

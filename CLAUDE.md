@@ -19,6 +19,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `js/suitcase.js` | Trips: what is at home, on the road or in the wash, and changes to a bag. Pure functions |
 | `js/weather.js` | City search, a forecast per day, and what is usual there. Open-Meteo, no key |
 | `js/color.js` | OKLCH conversion, color names and families, paper color. Pure functions |
+| `js/names.js` | What a piece is called on screen: brand, color, type, no two alike. Pure functions |
 | `js/filter.js` | Closet filters by category, brand and color. Pure functions |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup. The model runs in a worker |
 | `js/brain.js` | Calls to the server function: tag, studio, lookup, page, photo, style |
@@ -45,6 +46,8 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - Every Gemini feature has an on-phone fallback. The app must work with no account and no access code.
 - A piece being added carries `todo`, `by`, `check` and more, explained at the top of `js/batch.js`. Use `wearable()` for anything that dresses the user, `items()` for the closet. Work that takes time ends in `store.edit`, which starts from what is saved at that moment, never from an older copy.
 - `wearable()` is what can be put on today: the suitcase on a trip, what is at home otherwise. Change a trip with `setTrip()`, from how it is at that moment, because its weather may arrive at any time. Read one through `bag.saneTrip()`.
+- On screen a piece is called `called(it)`, never `it.name`, which is only what was saved. `typed: true` marks the user's own words. An element with `data-name` gets two lines, and `fitNames()` shortens what needs more.
+- First name and home city are in the settings record `me` (`S.me`, `saveMe()`), apart from `main`, which is saved whenever the weather changes. Put the name in a line with `you()`, once per screen.
 - Every change goes through `store.set`, `edit`, `remove`, `savePhoto` or `dropPhoto`, which also queue it for the cloud. Never write to IndexedDB another way.
 - An outfit needs a top and a bottom. Shoes and a layer are optional, so code must cope with neither.
 - A picture from a store is used as it is. Nothing is redrawn unless the user asks.
