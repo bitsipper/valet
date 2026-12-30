@@ -45,9 +45,13 @@ Already fails:
 
 ## For the next session
 
-- Nothing is waiting for clearance. The user cleared adding many photos, the suitcase and the new function on 2026-12-30. The function is live as version 8, identical to the repo, and refuses calls without a sign-in.
-- Ask on the phone: does the visual release feel right (does anything stutter, is the square around Done gone), and what did the first batch and the first trip do wrong?
-- Follow "Order of work" in SPEC.md: items 9 and 10, then 12 to 14 and 30.
+- Start with items 44, 45 and 47, then 46, 27 and 28. SPEC.md has the order, changed by the user on 2026-12-30. No code is written for them.
+- Waiting for clearance: nothing that runs. `agent/work` is ahead of `main` by notes only (SPEC, DECISIONS, PROGRESS). Bring them to `main` with the next release.
+- Adding many photos, the suitcase and function version 8 went live on 2026-12-30. The user is trying them and hasn't reported yet. Ask what went wrong, how many photos were added at once, how long it took, and whether anything stutters.
+- Seen in the live database on 2026-12-30, 07:40 Central: 13 pieces, all with a profile, none unfinished and none on the check list. 1 trip and 2 wears have arrived. So items 15 and 26 work with the real account and the real Gemini. Whether the 5 new pieces came as one batch is not known.
+- For item 47: names leave the brand out although it is stored, and some pieces share one name. One brand is stored with and without its accent. `named()` in `js/batch.js`, `SHAPE` in the function ("no brand") and `facts()` in `js/app.js` decide names.
+- For item 44: home is now a guess from the phone's location, kept in `localStorage` as `valet-home` (`homeBase()` in `js/app.js`). The guess may be wrong. Don't trust it, ask for the city.
+- For item 27: the function has no schedule, doesn't read photos from the bucket and doesn't ask for weather yet. Forecast code to share: `js/weather.js`. Whether the function can reach Open-Meteo is untested.
 - Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
@@ -56,14 +60,14 @@ Already fails:
 
 ## In progress
 
-- Items 24 and 25: built and live, no real store tried yet. Items 27 to 32: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
+- Items 24 and 25: built and live, no real store tried yet. Items 27 to 32 and 44 to 47: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 and F2 are fixed with tests. F3 is open.
 - Item 7: built. Its color rule is looser than SPEC says, see Blocked.
-- Item 26: the app keeps a profile per piece and makes one for older pieces. The function that writes it is live since 2026-12-30. No real profile was seen yet.
+- Item 26: live since 2026-12-30. All 13 real pieces have a profile.
 - Items 12 and 13: weather per day and city exists for trips. The Today and Tomorrow choice doesn't.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
-- Items 15 to 17: live. Pieces, photos and settings reached the real account, and outsiders are refused. Not yet seen live: wears and trips arriving, offline changes sent later, and a restore on a fresh phone.
+- Items 15 to 17: live. Pieces, photos and settings reached the real account, and outsiders are refused. Wears and a trip arrived too. Not yet seen live: offline changes sent later, and a restore on a fresh phone.
 - Item 3: tag and studio work live. Style and lookup have not been tried.
 - Items 18 and 19: pass in a resized browser. Not yet confirmed on the phone.
 - Item 20: open sideways has even columns and nothing on the fold on Today, the Closet grid, the trip bag and trip cards. Still open: open upright (the fold runs across the middle), the Also pack rows, Delete Trip, the empty Trips drawing, and a piece opening beside the grid.
@@ -81,7 +85,7 @@ Small leftovers from the reviews:
 
 ## Next
 
-Items 9 and 10 (finding things in a full closet), then 12 to 14 and 30. They can be built and tested with stand-ins.
+Items 44, 45 and 47, then 46, 27 and 28. They can be built and tested with stand-ins. The schedule, the stored pick and the function need the user's yes to go live.
 
 ## Blocked
 

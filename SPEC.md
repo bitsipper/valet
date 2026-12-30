@@ -1,6 +1,6 @@
 # Spec: prove Valet with 50 real pieces, then make it a stylist
 
-Status: approved by the user on 2026-12-29. Extended the same day at their request: sign-in, store photos, optional shoes and the brand filter (all live), and smart recommendation, a learning loop and visual polish (items 26 to 34). Changed again that day after a review with the user: Settings as a tab, pill controls and motion (33 to 36), the suitcase (37 to 43), a fairer test of the agent (29), and a new order. Adding many is a sturdy upload for any number of photos, not a run of 50 (5, 6, 11, 22): "rather than building an artificial 50 photo upload, I'd just create more robust batch upload function". This is the only plan. Don't start a separate roadmap file.
+Status: approved by the user on 2026-12-29. Extended the same day at their request: sign-in, store photos, optional shoes and the brand filter (all live), and smart recommendation, a learning loop and visual polish (items 26 to 34). Changed again that day after a review with the user: Settings as a tab, pill controls and motion (33 to 36), the suitcase (37 to 43), a fairer test of the agent (29), and a new order. Adding many is a sturdy upload for any number of photos, not a run of 50 (5, 6, 11, 22): "rather than building an artificial 50 photo upload, I'd just create more robust batch upload function". Changed on 2026-12-30 at the user's request: the morning pick comes next, Style Me goes, and items 44 to 47 are new. This is the only plan. Don't start a separate roadmap file.
 
 ## Objective
 
@@ -10,10 +10,12 @@ After that, the suggestions come from something that understands the clothes, th
 
 ## Order of work
 
-1. Items 33 to 36: Settings as a tab, pill controls, motion. One small release.
-2. Items 5 to 11 with 26: many photos at once, each with its profile, then finding things in a full closet. 8 pieces make 8 outfits for any given weather, too few for any stylist to choose from.
-3. Items 12 to 14, 30 and 37 to 43: weather by place, the suitcase, and recording. They share the same weather work, and what was packed is part of the record. Recording waited because the user starts using it once more photos are in.
-4. Items 27 to 29: the daily agent and its test.
+Live since 2026-12-30: items 33 to 36, 5 to 8 with 26, and 37 to 42.
+
+1. Items 44, 45 and 47: home city, name, and names of clothes that people recognize. One small release. The morning pick needs the home city.
+2. Items 46, 27 and 28: the user's style and the morning pick, with Style Me removed. One release. Then its test, item 29, over the next 20 mornings.
+3. Items 12 to 14 and 30: tomorrow's outfit, and recording. The earlier recording starts, the sooner learning can.
+4. Items 9 to 11: finding things in a full closet.
 5. Items 31 and 32: learning.
 
 Items 1 to 4, 15 to 21, 24 and 25 fit in alongside, but not in parallel with other work on `css/app.css` or `js/app.js`.
@@ -41,7 +43,7 @@ Accessories, dresses, calendar links (looked at again if the user skips confirmi
 
 ## Must keep working
 
-Today (swipe, shuffle, wear, undo, Style Me, build around a piece), Closet (sort, edit, in the wash, remove with undo), adding one piece with cutout, touch up and correction, adding by style number, link or listing page, outfits without shoes, filters by brand and color, sign-in and the cloud copy, whole updates and the repair of a failed start, trips and packing, backup and restore, offline use, light and dark, and full use with no account.
+Today (swipe, shuffle, wear, undo, build around a piece), Closet (sort, edit, in the wash, remove with undo), adding one piece with cutout, touch up and correction, adding by style number, link or listing page, outfits without shoes, filters by brand and color, sign-in and the cloud copy, whole updates and the repair of a failed start, trips and packing, backup and restore, offline use, light and dark, and full use with no account.
 
 ## Acceptance items
 
@@ -90,8 +92,14 @@ Store photos
 
 Smart recommendation. The user: "rather than doing rule based, having a lightweight agent understanding my clothes and making recommendation based on context"
 26. Each piece gets a short profile from its photo (fit, fabric, weight, texture, what it suits, what to avoid), made once, in the same request that reads its type and color when it is added, stored with the piece and synced. Pieces added before this get one too.
-27. Today opens with the agent's pick already there: one Gemini call a day, not a chain of steps, given the profiles, forecast, recent wears and what was learned. It returns a ranked few for each of the three plans, with a reason each, kept for the day, so changing the plan needs no new call. It runs on the server early in the morning, where the user is that day: their home city, or the trip's city. Only the city is stored, never a position.
-28. The rules in `js/engine.js` stay underneath. They answer when offline, signed out or when the agent fails, and they check the agent: only clean pieces that exist, nothing absurd for the weather. Test: a stand-in agent that returns bad outfits never reaches the screen.
+27. The morning pick. The user: "What matters the most is giving me recommendations on what to wear each morning based on weather and occasion". Today opens with it already there.
+    - One Gemini call a day (`gemini-3.8-flash`), not a chain of steps, made on the server early in the morning, in the home city's time (item 44) or the trip city's.
+    - It is given small photos of the clothes with their profiles, the day's forecast, recent wears, the user's style (item 46) and, later, what was learned (item 31). On a trip it is given only what is in the suitcase.
+    - It returns a ranked few for each of Work, Casual and Evening, with a one-line reason each, kept for the day. Changing the occasion needs no new call.
+    - If there is no pick yet when Valet opens, the rules answer at once and the pick is asked for in the background. It never replaces an outfit the user has touched or logged. At most 3 calls a day, retries included.
+    - Style Me is removed: its button, sheet and server action. The user: "Why do we need style me? I don't even see that in the app".
+    - Needs a database migration for the schedule and the stored pick, and a deploy. Each needs the user's yes.
+28. The rules in `js/engine.js` stay underneath. They answer when offline, signed out or when the agent fails, and they check the agent: only clean pieces that exist and are at hand, a top and a bottom, nothing absurd for the weather or the occasion. A pick that no longer fits, because a piece went to the wash or the forecast moved, is skipped for the next one. Test: a stand-in agent that returns bad outfits never reaches the screen.
 29. Over 20 mornings, Today shows the agent's first pick and the rules' first pick side by side, in random order and without saying which is which. The agent stays if the user chooses it on at least 15. Mornings when both are the same, or neither is worn, don't count. Alternating by day was dropped: with 10 mornings each it would miss a real 70% against 40% about three times in four.
 
 Learning loop. The user: "Recommendation learning loop"
@@ -114,8 +122,15 @@ Suitcase. The user: "when I'm traveling, it should choose from my 'suitcase' rat
 42. After the return date, one tap on "Unpack" sends worn pieces to the wash and the rest back to the closet. A second trip can be planned while one is under way, and pieces still away or in the wash are not proposed for it unless they will be back in time.
 43. On the user's next real trip, they pack from Valet, dress from it each day and unpack, and report what was wrong.
 
+Personal
+44. Settings has a home city. The user: "user should be able to define home city in the settings". It uses the city search of item 37. It decides where the morning pick is for, and what counts as being away. Until it is set, Valet asks for it once instead of guessing home from the phone's location, and a guess made earlier is dropped. It syncs with the account, as a city and never as a position. Test: set at home, then opened far away with no trip, Valet asks about a suitcase. Opened for the first time while traveling, it doesn't take that place for home.
+45. Settings has the user's first name. The user: "user should put in name and AI should use that to personalize the app experience but with same visual hierarchy". It appears in lines that are there already (the day on Today, the reason for an outfit, questions about a suitcase, empty screens), at most once per screen, with no new line, size or greeting card. The clothes stay the first thing seen. Without a name every sentence still reads well. Test: every pose with a long name, and with none. It lives in the account and on the phone, never in the repo, and is sent to Gemini only as a first name.
+46. My Style, in Settings. The user: "user should define their styling preference and AI should use that to recommend, or AI should pick up on it based on closet". One short text the user can write or change. When it is empty and there are at least 10 pieces, Gemini drafts it from the closet, marked as a suggestion that the user can keep, edit or clear. What the user wrote is never overwritten. The morning pick follows it, and says so when it decided the outfit. Later the habits of item 31 are shown under it, apart from it. Test: two opposite styles with the same closet and day are both passed on, and give different picks from a stand-in. The user judges the real ones.
+47. Clothes are called what a person would call them. The user: "the name of clothes should be more easy to identify for humans like 'Levi's dark navy jean'". Brand, then color or wash, then type, as in "Levi's Dark Navy Jeans". Without a known brand, the rest. No two pieces share a name: what tells them apart is added (fit, fabric or wash). The brand is not repeated on the piece's own sheet. Pieces already in the closet get this too, with no new photo and no lost edits. A name the user typed is never changed. Long names wrap to two lines in every pose and are never cut off in a way that hides the type. Test: brand known, unknown, already in the name, spelled with and without accents, and two pieces that would get the same name.
+
 ## Needed from the user
 
+- For items 44 to 46: home city, first name, and a style text or a yes to the suggestion. Entered in the app, not in chat or the repo.
 - For item 4: your 7 test photos, attached again.
 - For item 25: 10 style numbers or links from brands you wear.
 - For item 43: at least 4 or 5 work tops and 2 pairs of pants in Valet before the trip.

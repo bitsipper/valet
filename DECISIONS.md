@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-30: Which model picks the outfit
+- Asked by the user: is this real visual intelligence, and should it run on Sonnet or on a cheap model? At that point it was rules. Photos were read once, when a piece was added. Profiles were stored but not used, and Style Me got a text list without photos or profiles.
+- Chosen: `gemini-3.8-flash`, once a day. The key is already in place. Estimated $1.15 a month at 50 pieces with the price from January 1, 2027 ($1.50 in, $7.50 out per million tokens). An estimate, not measured.
+- Claude Sonnet 5.6 ($2 / $10, estimated $1.50 a month) was the first suggestion, because some Claude plans include monthly API credits. They aren't available here, so it would be a second paid account. Plan limits only apply where the user is signed in to the Agent SDK or `claude -p` themselves, and a server should not hold that sign-in. Source: Anthropic's help article 17154008, read 2026-12-30.
+- Meta's Muse Spark 1.3 ($1.25 / $4.25) saves less than a dollar a month. Its $0.10 tier trains on what is sent, and one price tracker says it ended for pay-as-you-go on 2026-12-16.
+- Keep the model's name in one place in the function. If the picks lose the 20 mornings test (item 29), trying another model is the first step, before more instructions.
+- Style Me goes. The user never found it (an unlabeled wand next to Shuffle), and the morning pick does its job.
+
 ## 2026-12-29: The suitcase
 - Where a piece is follows from the trips: it is in a suitcase when a trip was confirmed, has it ticked and wasn't unpacked. Nothing extra is stored on the piece, so the two can't disagree, and a trip needs no new record kind and no database change.
 - All rules are in `js/suitcase.js`, without a screen, and `wearable()` goes through `bag.pool()`. Swiping, shuffling, Style Me and building around a piece all start from it, so none can bring in a piece from home.
