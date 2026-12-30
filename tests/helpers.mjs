@@ -48,7 +48,6 @@ export async function meteo(context, sky) {
     const url = new URL(route.request().url()), q = url.searchParams; sky.calls?.push(url); if (sky.down) return route.abort();
     const json = body => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
     if (url.hostname.startsWith('geocoding')) return json({ results: CITIES.filter(c => c.name.toLowerCase().startsWith(q.get('name').split(',')[0].trim().toLowerCase())) });
-    if (q.has('current')) return json({ current: { apparent_temperature: sky.here ?? 50 } });
     const past = url.hostname.startsWith('archive'), hourly = { time: [], apparent_temperature: [], ...(past ? {} : { precipitation_probability: [] }) };
     for (let d = new Date(q.get('start_date') + 'T12:00Z'), end = q.get('end_date'); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
       const day = d.toISOString().slice(0, 10), w = past ? { temp: sky.usual } : sky.on(day);

@@ -5,7 +5,7 @@ import { paperFor, toLch, colorName } from './color.js';
 import { filterCloset, brandOptions, colorOptions } from './filter.js';
 import { nameAll, saysBrand, isTyped, corrected, shorter } from './names.js';
 import { outfits, reason, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
-import { findCity, saneCity, cityWeather, addDays, daysBetween, apartKm } from './weather.js';
+import { findCity, saneCity, cityWeather, dayAhead, dayWords, addDays, daysBetween, apartKm } from './weather.js';
 import * as bag from './suitcase.js';
 import { openStore } from './store.js';
 import { startSync } from './sync.js';
@@ -91,9 +91,15 @@ function toast(text, action, run, gone) {
 const seg = (name, options, value, label) => `<div class="seg" role="group" aria-label="${label}">${Object.entries(options).map(([k, v]) => `<button type="button" data-seg="${name}" data-value="${k}" aria-pressed="${String(k) === String(value)}">${v}</button>`).join('')}</div>`;
 const longDate = k => fromKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
+// The greeting gets two lines, or one where the screen is short. A first name that needs more is left out. The clothes begin below it.
+function fitHello() {
+  const p = $('.hello'), who = p?.lastElementChild; if (!p) return;
+  who.hidden = false; who.hidden = p.scrollWidth > p.clientWidth + 1 || p.offsetHeight > parseFloat(getComputedStyle(p).lineHeight) * (innerHeight > 640 ? 2.5 : 1.5);
+  view.style.setProperty('--lead', `${$('.lead').offsetHeight}px`);
+}
 // A name gets two lines at most. One that needs more loses its middle, never its type. Reads everything first, so a full closet is measured once.
 function fitNames(where) {
-  const day = $('.lead h1', where), who = day?.children[1]; if (who) { who.hidden = false; who.hidden = who.offsetTop > day.firstElementChild.offsetTop; } // a first name too long to stand beside the day is left out
+  if (where === view) fitHello();
   const all = $$('[data-name]', where), over = e => e.scrollHeight > e.clientHeight * 1.3 || e.scrollWidth > e.clientWidth + 1; // letters can be a little taller than their line, which isn't another line
   for (const e of all) { const full = (e.dataset.lead || '') + e.dataset.name; if (e.textContent !== full) { e.textContent = full; e.closest('button')?.removeAttribute('aria-label'); } }
   let long = all.filter(over).map(e => ({ e, tries: shorter(e.dataset.name) }));
@@ -164,13 +170,27 @@ const clothLabel = (cat, it) => { const list = choices(cat); return `${LABEL[cat
 const shape = list => `${list.some(i => i.category === 'layer') ? '' : 'bare'} ${list.some(i => i.category === 'shoes') ? '' : 'barefoot'}`;
 const flat = (list, cls = '') => `<span class="flat ${cls} ${shape(list)}">${list.map(i => `<span class="cloth ${i.category}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}</span>`).join('')}</span>`;
 const more = () => S.queue.map((q, i) => [q, i]).filter(([q]) => !q.pieces.every(p => S.outfit.some(o => o.id === p.id))).slice(0, 3).map(([q, i]) => `<button type="button" class="look" data-look="${i}" style="${mat(q.pieces)}" aria-label="${esc(q.pieces.map(called).join(', '))}">${flat(q.pieces)}</button>`).join('');
+// Today's forecast where the user is. It stays on this phone, because every phone can ask for it, and it holds no place.
+let sky = null; try { sky = JSON.parse(localStorage.getItem('valet-sky')); } catch { /* private mode */ }
+const skyNow = () => sky?.day === today() && Number.isFinite(sky.temp) ? sky : null, handNow = () => S.settings.hand === today();
+// The temperature at home: set by hand today, else today's forecast, else the last one there was.
+const tempNow = () => Math.round(num(handNow() ? S.settings.temp : sky && sky.day > (S.settings.hand || '') ? sky.temp : S.settings.temp, S.temp));
+// Said once, when Valet is opened after four days or more.
+let back = false; try { const last = localStorage.getItem('valet-seen'); back = !!last && daysBetween(last, today()) >= 4; localStorage.setItem('valet-seen', today()); } catch { /* private mode */ }
+// Only what is known: the words follow the number beside them, and without a number from today they say nothing about the weather.
+function hello() {
+  const t = trip()?.[1], home = bag.backFrom(S.trips, today()), w = t?.in ? t.weather.days[today()] : skyNow() || (handNow() ? {} : null), h = new Date().getHours();
+  if (back || !t?.in && home && daysBetween(bag.lastDay(home[1]), today()) === 1) return 'Welcome back';
+  return w && !w.usual ? dayWords({ ...w, temp: S.temp }) : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+const helloLine = () => `${hello()}<span>${you()}</span>`, degLabel = () => `${S.temp} degrees. Change the weather, layer and shoes.`;
 // Today dresses from home or from a suitcase. When that changes (leaving, coming back, packing), it starts over with the right weather and plan.
 function whereabouts() {
   const u = trip(), t = u?.[1], key = `${today()} ${t?.in ? u[0] + (t.again || '') + bag.inside(t).sort() : 'home ' + [...bag.onTheRoad(S.trips)].sort()}`;
   if (S.where === key) return; S.where = key; S.around = null;
   const s = S.settings; const own = t?.in ? t.set : {}; S.layer = own.layer || (['auto', 'on', 'off'].includes(s.layer) ? s.layer : 'auto'); S.shoes = own.shoes || (s.shoes === 'off' ? 'off' : 'on'); // what is set on a trip stays with the trip
   if (t?.in) { S.temp = bag.tempOn(t, today()); S.plan = t.plans[daysBetween(t.start, today())]?.plan || S.plan; }
-  else { S.temp = Math.round(num(S.settings.temp, S.temp)); if (PLANS[S.settings.plan]) S.plan = S.settings.plan; }
+  else { S.temp = tempNow(); if (PLANS[S.settings.plan]) S.plan = S.settings.plan; }
   refill(); const w = S.wears.get(today()), on = w?.ids?.map(byId).filter(Boolean), ok = !t?.in || on?.every(i => bag.inside(t).includes(i.id));
   if (ok && ['top', 'bottom'].every(c => on?.some(i => i.category === c))) { S.outfit = on; if (PLANS[w.plan]) S.plan = w.plan; } // so that a correction goes to the right part of the day
 }
@@ -195,19 +215,19 @@ function drawAway(lead, [id, t]) { // a trip has begun, and nobody has said what
 }
 function drawToday() {
   whereabouts(); S.drawn = S.where;
-  const day = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  const lead = who => `<header class="lead"><h1><span>${day}</span>${who && myName() ? `<span>${you()}</span>` : ''}</h1><button type="button" class="deg" data-do="weather" aria-label="${S.temp} degrees. Change the weather, layer and shoes.">${S.temp}<span>°</span></button></header>`;
+  const [day, date] = [{ weekday: 'short' }, { month: 'short', day: 'numeric' }].map(o => new Date().toLocaleDateString('en-US', o));
+  const lead = greet => `<header class="lead"><h1><span>${day},</span> <span>${date}</span></h1><button type="button" class="deg" data-do="weather" aria-label="${degLabel()}">${S.temp}<span>°</span></button>${greet ? `<p class="hello">${helloLine()}</p>` : ''}</header>`;
   const u = trip(); if (u && !u[1].in) return drawAway(lead(), u);
   const need = missing();
   if ((need.length || !S.outfit) && u) { // in a suitcase, something can run out
     const t = u[1], had = need.includes('top') && owned().some(i => i.category === 'top' && !i.laundry && bag.inside(t).includes(i.id));
-    view.innerHTML = `<section class="today none">${lead(true)}<div class="empty"><h2>${had ? 'Every top has been worn' : `No ${need[0] || 'outfit'} in your suitcase`}</h2><p class="quiet">${had ? `All the tops in your ${esc(t.place)} suitcase have had their day.` : 'An outfit needs a top and a bottom.'}</p><div class="tools">${had ? '<button type="button" class="btn main" data-do="again">Wear One Again</button>' : ''}<button type="button" class="btn" data-do="open-trip" data-id="${esc(u[0])}">Open the Suitcase</button></div></div></section>`;
+    view.innerHTML = `<section class="today none">${lead(true)}<div class="empty"><h2>${had ? 'Every top has been worn' : `No ${need[0] || 'outfit'} in your suitcase`}${you()}</h2><p class="quiet">${had ? `All the tops in your ${esc(t.place)} suitcase have had their day.` : 'An outfit needs a top and a bottom.'}</p><div class="tools">${had ? '<button type="button" class="btn main" data-do="again">Wear One Again</button>' : ''}<button type="button" class="btn" data-do="open-trip" data-id="${esc(u[0])}">Open the Suitcase</button></div></div></section>`;
     return;
   }
   const away = need.length && ([...S.trips].find(([, t]) => t.in && !t.home && !t.off)); // what is missing may still be in a suitcase
   if (away) {
     const done = bag.lastDay(away[1]) < today();
-    view.innerHTML = `<section class="today none">${lead(true)}<div class="empty"><h2>${need.includes('top') ? 'No tops at home' : 'No pants at home'}</h2><p class="quiet">${done ? `Unpack your ${esc(away[1].place)} suitcase to dress from everything again.` : `They’re in your ${esc(away[1].place)} suitcase, or in the wash.`}</p><div class="tools"><button type="button" class="btn main" data-do="${done ? 'unpack' : 'open-trip'}" data-id="${esc(away[0])}">${done ? 'Unpack' : 'Open the Suitcase'}</button></div></div></section>`;
+    view.innerHTML = `<section class="today none">${lead(true)}<div class="empty"><h2>${need.includes('top') ? 'No tops at home' : 'No pants at home'}${you()}</h2><p class="quiet">${done ? `Unpack your ${esc(away[1].place)} suitcase to dress from everything again.` : `They’re in your ${esc(away[1].place)} suitcase, or in the wash.`}</p><div class="tools"><button type="button" class="btn main" data-do="${done ? 'unpack' : 'open-trip'}" data-id="${esc(away[0])}">${done ? 'Unpack' : 'Open the Suitcase'}</button></div></div></section>`;
     return;
   }
   if (need.length || !S.outfit) {
@@ -226,6 +246,8 @@ const wearLabel = () => wornNow() ? icon('check', 18) + 'Wearing This' : 'Wear T
 function captions() {
   if (S.tab !== 'today' || !S.outfit || !$('.why')) return;
   $('.why').innerHTML = why(); $('.why').scrollTop = 0;
+  if ($('.deg').firstChild.data !== String(S.temp)) { $('.deg').firstChild.data = S.temp; $('.deg').ariaLabel = degLabel(); }
+  if ($('.hello').innerHTML !== helloLine()) { $('.hello').innerHTML = helloLine(); fitHello(); }
   $('[data-do=wear]').innerHTML = wearLabel();
   $('.looks').innerHTML = more();
   tint();
@@ -433,7 +455,7 @@ function fly(from, to, at) { // `at` is where it starts, when the sheet around i
 }
 
 function weatherSheet() {
-  const u = trip(), t = u?.[1].in ? u[1] : null, was = S.temp;
+  const u = trip(), t = u?.[1].in ? u[1] : null, was = S.temp; S.slid = false;
   openSheet('Weather', `<div class="field"><span>Feels like <output id="t-out">${S.temp}</output>°F${t ? ` in ${esc(t.place)}` : ''}</span><input type="range" id="temp" min="0" max="105" value="${S.temp}" aria-label="Temperature"></div>
   ${t ? (t.city ? `<button type="button" class="btn wide" data-do="trip-weather" data-id="${esc(u[0])}">Use the City’s Forecast</button>` : '') : '<button type="button" class="btn wide" data-do="locate">Use My Location</button>'}
   <fieldset><legend>Layer</legend>${seg('layer', { auto: 'By Weather', on: 'Always', off: 'Never' }, S.layer, 'Layer')}</fieldset>
@@ -445,7 +467,7 @@ function weatherSheet() {
         next.weather = { ...x.weather, days: { ...x.weather.days, [today()]: { ...x.weather.days[today()], temp: S.temp, hand: true } } }; return bag.replan(dayPieces(x), next, daysBetween(x.start, today())) || next;
       }); if (now) refill(wornNow());
     }
-    else { refill(); saveSettings({ temp: S.temp, layer: S.layer, shoes: S.shoes, tempDay: today() }); }
+    else { refill(); saveSettings({ layer: S.layer, shoes: S.shoes, ...(S.slid && { temp: S.temp, hand: today() }) }); }
     render();
   } });
 }
@@ -459,12 +481,22 @@ async function locate(quiet) {
     const pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { timeout: 10000, maximumAge: 9e5 })), here = { lat: pos.coords.latitude, lon: pos.coords.longitude };
     const home = homeCity();
     if (home && !trip() && apartKm(home, here) > FAR && askedAway() !== today()) { askedAway(today()); toast('You seem to be away from home', 'Tell Valet', awaySheet); }
-    if (trip()?.[1].in) return; // a trip has its own forecast
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${here.lat.toFixed(2)}&longitude=${here.lon.toFixed(2)}&current=apparent_temperature&temperature_unit=fahrenheit`);
-    S.temp = Math.round((await r.json()).current.apparent_temperature);
-    if (sheet.open && $('#temp')) { $('#temp').value = S.temp; $('#t-out').textContent = S.temp; } else if (quiet && !wornNow()) { refill(); render(); }
-    saveSettings({ temp: S.temp, geo: true, tempDay: today() });
-  } catch { if (!quiet) toast('Couldn’t get your weather. Set it with the slider instead.'); }
+    if (trip()?.[1].in) return true; // a trip has its own forecast
+    await skyAt(here);
+    if (!quiet) { saveSettings({ geo: true, hand: null }); S.slid = false; S.temp = sky.temp; if (sheet.open && $('#temp')) { $('#temp').value = S.temp; $('#t-out').textContent = S.temp; } }
+    return true;
+  } catch { if (!quiet) toast('Couldn’t get your weather. Set it with the slider instead.'); return false; }
+}
+async function skyAt(place) { const day = today(); sky = { day, ...await dayAhead(place, day) }; try { localStorage.setItem('valet-sky', JSON.stringify(sky)); } catch { /* private mode */ } }
+// Today's forecast, when Valet opens and when a new day begins: where the phone is if the user allowed that, else the home city.
+async function weatherToday() {
+  if (!(S.settings.geo && await locate(true))) { const home = homeCity(); if (!home || trip()?.[1].in) return; try { await skyAt(home); } catch { return; } }
+  settle();
+}
+function settle() { // an outfit that the user changed, or wears, stays
+  if (sheet.open || pressing) return void setTimeout(settle, 300);
+  if (trip()?.[1].in) return; const was = S.temp, mine = S.around || S.at || wornNow() || !S.outfit || !S.queue[0]?.pieces.every(p => S.outfit.some(o => o.id === p.id)); S.temp = tempNow();
+  if (S.temp !== was && !S.picks) refill(!!mine); later();
 }
 function awaySheet() {
   openSheet('Away From Home', `<p>Today is suggesting clothes from your closet at home. If you brought a suitcase, say what’s in it.</p><div class="big"><button type="button" data-do="trip-here">${icon('bag', 28)}<span><b>I Have a Suitcase</b><span>Say where you are and what you brought</span></span></button><button type="button" data-do="home-here">${icon('hanger', 28)}<span><b>This Is Home Now</b><span>My clothes are here with me</span></span></button></div>`);
@@ -1065,7 +1097,7 @@ function lookForHome(text) {
     note.hidden = !!found.length || q.length < 2; note.textContent = down ? 'Valet can’t look up cities right now. Check your connection.' : 'No city by that name. Check the spelling, or try the nearest big one.';
   }, 300);
 }
-function pickHome(n) { const c = saneCity(H?.found[n]); if (!c) return; saveMe({ home: c, homeAsked: true }); closeSheet(); render(); toast(`Home is ${c.name}`); }
+function pickHome(n) { const c = saneCity(H?.found[n]); if (!c) return; saveMe({ home: c, homeAsked: true }); closeSheet(); render(); toast(`Home is ${c.name}`); weatherToday(); }
 // mode: in, new (first account), reset (forgot password). The last two need the access code, which this phone may already have.
 function signSheet(mode = account() || !savedCode() ? 'in' : 'new', email = account()?.email || $('#s-email')?.value || '') {
   const code = mode !== 'in' && !savedCode(), t = { in: ['Sign In', 'Sign In'], new: ['New Account', 'Create Account'], reset: ['New Password', 'Save New Password'] }[mode];
@@ -1210,7 +1242,7 @@ document.addEventListener('error', e => { if (e.target.closest?.('.shots button'
 let edgeTimer;
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'temp') { S.temp = +t.value; $('#t-out').textContent = t.value; }
+  if (t.id === 'temp') { S.slid = true; S.temp = +t.value; $('#t-out').textContent = t.value; }
   if (t.id === 't-temp') { T.temp = +t.value; T.hand = true; $('#tt-out').textContent = t.value; }
   if (t.id === 'd-temp') $('#d-out').textContent = t.value;
   if (t.id === 't-place') lookForCity(t.value);
@@ -1248,7 +1280,7 @@ function ambient() {
 setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
 // Valet can stay open for days. When it is looked at on another day than the one drawn, it starts that day.
 let shown = today(); const skiesAhead = () => { for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id); };
-function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); S.picks = 0; S.where = null; refill(); render(); skiesAhead(); if (S.settings.geo) locate(true); }
+function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); back = false; try { localStorage.setItem('valet-seen', shown); } catch { /* private mode */ } S.picks = 0; S.where = null; refill(); render(); skiesAhead(); weatherToday(); }
 setInterval(newDay, 6e4); document.addEventListener('visibilitychange', newDay);
 
 /* Start */
@@ -1265,12 +1297,12 @@ function redraw() {
   if (S.outfit) S.outfit = S.outfit.map(p => byId(p.id)).filter(Boolean);
   if (!slot('top') || !slot('bottom')) refill();
   if (S.tab === 'today') whereabouts();
-  if (S.tab === 'today' && $('.hero') && S.outfit && S.drawn === S.where) return show(S.outfit, 0);
+  if (S.tab === 'today' && $('.hero') && S.outfit && S.drawn === S.where && $$('.hero .cloth').length === S.outfit.length && S.outfit.every(p => $(`.hero .${p.category}`))) return show(S.outfit, 0); // a layer that comes or goes needs a new page
   render();
 }
 function useSettings() { // at the start, and when another phone changed them
   const s = S.settings, was = [S.temp, S.plan, S.layer, S.shoes].join();
-  S.temp = Math.round(num(s.temp, S.temp));
+  S.temp = tempNow();
   if (PLANS[s.plan]) S.plan = s.plan;
   if (['auto', 'on', 'off'].includes(s.layer)) S.layer = s.layer;
   if (['on', 'off'].includes(s.shoes)) S.shoes = s.shoes;
@@ -1305,8 +1337,8 @@ ready.then(() => {
   } });
   batch.start().catch(console.error);
   skiesAhead();
-  if (S.settings.geo) locate(true);
-  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(); S.heard = Date.now(); if (late) { batch?.wake(); skiesAhead(); if (!homeCity()) later(); } }, onStatus(s) {
+  weatherToday(); addEventListener('online', () => { if (!skyNow()) weatherToday(); });
+  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(); S.heard = Date.now(); if (late) { batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } }, onStatus(s) {
     S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
     if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
     if (s.state === 'saved' || s.state === 'off') { clearTimeout(trouble); trouble = 0; if (S.unsaved) { S.unsaved = false; render(); } }

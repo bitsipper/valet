@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { start, open, POSES, mild } from './helpers.mjs';
 import { makeCloud } from './cloud.mjs';
+import { dayWords } from '../js/weather.js';
 
 let app; const phone = POSES['closed, app'], NOW = '2027-01-04T09:00:00', DENVER = { name: 'Denver', region: 'Colorado', lat: 39.74, lon: -104.98, zone: 'America/Denver' };
 const here = { latitude: 39.7, longitude: -104.9 }, away = { latitude: 47.6, longitude: -122.3 };
@@ -26,6 +27,8 @@ async function fill(page, settings = {}, closet = CLOSET) {
 const tab = (page, t) => page.click(`[data-tab-to=${t}]`), shut = async (page, b = 'dialog [data-do=close]') => { await page.click(b); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); };
 const setHome = async (page, city = 'Denver') => { await page.fill('#h-city', city); await page.click('[data-home]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); };
 const boxes = (page, selector) => page.$$eval(selector, els => els.filter(e => e.checkVisibility() && !e.closest('[hidden]')).map(e => { const r = e.getBoundingClientRect(); return { name: (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 40), x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }));
+// Where the pictures of the clothes really are, inside the boxes that hold them.
+const clothes = page => page.$$eval('.hero .cloth', els => els.map(e => { const i = e.querySelector('img:last-of-type'), r = i.getBoundingClientRect(), k = Math.min(r.width / i.naturalWidth, r.height / i.naturalHeight), w = i.naturalWidth * k * 0.8, h = i.naturalHeight * k * 0.92, x = r.left + (r.width - w) / 2, y = r.top + (r.height - h) / 2; return { name: e.dataset.swipe, x, y, r: x + w, b: y + h }; }));
 const hits = (a, b) => a.x < b.r - 1 && a.r > b.x + 1 && a.y < b.b - 1 && a.b > b.y + 1;
 const asksHome = page => page.locator('.case:has-text("Where is home?")').count();
 const saysAway = page => page.waitForSelector('#toast.on:has-text("away from home")', { timeout: 4000 }).then(() => true, () => false);
@@ -89,19 +92,46 @@ test('A backup from before there was a home or a name doesn’t take them away',
 
 /* First name */
 test('The first name is set, changed and cleared in Settings, and is only ever text', async () => {
-  const { page, context, errors } = await open(app, phone, { now: NOW }), enter = async v => { await tab(page, 'settings'); await page.click('[data-do=my-name]'); await page.fill('#m-name', v); await page.press('#m-name', 'Enter'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); await tab(page, 'today'); return page.textContent('.lead h1'); };
-  assert.equal(await page.textContent('.lead h1'), 'Monday'); assert.equal(await enter('  Sam '), 'Monday, Sam'); assert.equal((await read(page)).settings.name.value, 'Sam'); assert.equal(await enter('<b>x'), 'Monday, <b>x'); assert.equal(await enter(''), 'Monday'); assert.deepEqual(errors, []); await context.close();
+  const { page, context, errors } = await open(app, phone, { now: NOW }), enter = async v => { await tab(page, 'settings'); await page.click('[data-do=my-name]'); await page.fill('#m-name', v); await page.press('#m-name', 'Enter'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); await tab(page, 'today'); return page.textContent('.hello'); };
+  assert.equal(await page.textContent('.lead h1'), 'Mon, Jan 4'); assert.equal(await page.textContent('.hello'), 'Good morning'); assert.equal(await enter('  Sam '), 'Good morning, Sam'); assert.equal((await read(page)).settings.name.value, 'Sam'); assert.equal(await enter('<b>x'), 'Good morning, <b>x'); assert.equal(await enter(''), 'Good morning'); assert.deepEqual(errors, []); await context.close();
 });
-test('It appears at most once per screen, in lines that are there anyway, and they read well without it', async () => {
+test('It appears at most once per screen, and every line reads well without it', async () => {
   const TRIP = { place: 'Denver', city: DENVER, start: '2027-01-04', days: 2, type: 'business', ids: ['a', 'c'], looks: [], packed: {} }, texts = {};
   for (const name of ['Sam', '']) {
     const { page, context } = await open(app, phone, { now: NOW }), got = texts[name] = [], see = async sel => { const all = await page.innerText('main'); got.push([await page.textContent(sel), all.split('Sam').length - 1, await page.$$eval('main h1, main h2, main p', e => e.filter(x => x.checkVisibility()).length)]); };
-    await fill(page, { name, home: DENVER }); await see('.lead h1'); await tab(page, 'trips'); await see('.empty .quiet');
+    await fill(page, { name, home: DENVER }); await see('.hello'); await tab(page, 'trips'); await see('.empty .quiet');
     await page.evaluate(async t => { const { openStore } = await import('./js/store.js'), s = await openStore(() => {}); await s.set('trips', 't', t); }, TRIP); await tab(page, 'today'); await page.reload(); await page.waitForSelector('.empty'); await page.waitForTimeout(300); await see('.empty h2');
     await context.close(); const o = await open(app, phone, { now: NOW }), p = o.page; await fill(p, { name, home: DENVER }, []); const look = async sel => got.push([await p.textContent(sel), (await p.innerText('main')).split('Sam').length - 1, await p.$$eval('main h1, main h2, main p', e => e.filter(x => x.checkVisibility()).length)]); await look('.empty h2'); await tab(p, 'closet'); await look('.empty h2'); await o.context.close();
   }
-  assert.deepEqual(texts.Sam.map(t => t[1]), [1, 1, 1, 1, 1], JSON.stringify(texts.Sam)); assert.deepEqual(texts.Sam.map(t => t[2]), texts[''].map(t => t[2]), 'no line was added');
+  assert.deepEqual(texts.Sam.map(t => t[1]), [1, 1, 1, 1, 1], JSON.stringify(texts.Sam)); assert.deepEqual(texts.Sam.map(t => t[2]), texts[''].map(t => t[2]), 'the name never adds a line');
   for (const [k, [with_]] of texts.Sam.entries()) assert.equal(with_.replace(', Sam', ''), texts[''][k][0]); assert.equal(texts[''][2][0], 'What’s in your Denver suitcase?');
+});
+
+/* The greeting */
+test('It says what kind of day it is, in words that can be trusted', async () => {
+  for (const [w, says] of [[{ temp: 38 }, 'A chilly day'], [{ temp: 25 }, 'A freezing day'], [{ temp: 10, before: 40 }, 'Bitterly cold today'], [{ temp: 55 }, 'A cool day'], [{ temp: 68 }, 'A mild day'], [{ temp: 80 }, 'A warm day'], [{ temp: 90 }, 'A hot day'], [{ temp: 97 }, 'A very hot day'], [{ temp: 40, rain: 60 }, 'A cold, wet day'], [{ temp: 60, rain: 50, before: 90 }, 'Rain likely today'], [{ temp: 60, rain: 49 }, 'A cool day'], [{ temp: 38, before: 53 }, 'Much colder today'], [{ temp: 38, before: 52 }, 'A chilly day'], [{ temp: 70, before: 50 }, 'Much warmer today']]) assert.equal(dayWords(w), says, JSON.stringify(w));
+});
+const hello = page => page.innerText('.hello'), hi = (page, text) => page.waitForFunction(t => document.querySelector('.hello')?.innerText === t, text, { timeout: 5000 });
+test('It comes from today’s forecast at home, dresses for it, and is asked for nowhere else', async () => {
+  const sky = mild(); sky.on = () => ({ temp: 38, rain: 0 }); const { page, context, errors } = await open(app, phone, { now: NOW, sky }); await fill(page, { name: 'Sam', temp: 84 }); assert.equal(await hello(page), 'Good morning, Sam', 'an old number says nothing about today'); assert.equal(sky.calls.length, 0);
+  await fill(page, { name: 'Sam', home: DENVER, temp: 84 }); await hi(page, 'A chilly day, Sam'); assert.equal((await page.innerText('.deg')).trim().replace(/\s/g, ''), '38°'); assert.ok(await page.locator('.hero .layer').count(), 'a layer for the cold'); const q = sky.calls.at(-1).searchParams; assert.equal(q.get('latitude'), '39.74'); assert.equal(q.get('start_date'), '2027-01-03');
+  const was = JSON.stringify((await read(page)).settings.main); await page.reload(); await hi(page, 'A chilly day, Sam'); assert.equal(JSON.stringify((await read(page)).settings.main), was, 'a forecast isn’t saved to the account'); assert.deepEqual(errors, []);
+  sky.down = true; await page.reload(); await page.waitForSelector('.hero img'); await page.waitForTimeout(400); assert.equal(await hello(page), 'A chilly day, Sam', 'offline later that day'); await context.clock.setFixedTime(new Date('2027-01-05T19:00:00')); await page.reload(); await page.waitForSelector('.hero img'); await page.waitForTimeout(400); assert.equal(await hello(page), 'Good evening, Sam', 'offline on the next one'); await context.close();
+});
+test('A temperature set by hand counts for the day, and the words follow it', async () => {
+  const sky = mild(); sky.on = () => ({ temp: 38, rain: 0 }); const { page, context } = await open(app, phone, { now: NOW, sky }); await fill(page, { name: 'Sam', home: DENVER }); await hi(page, 'A chilly day, Sam'); await page.click('.deg'); await shut(page); await page.click('.deg'); await page.fill('#temp', '80'); await shut(page); assert.equal(await hello(page), 'A warm day, Sam'.replace('A warm day', dayWords({ temp: 80, before: 38 })));
+  await page.reload(); await page.waitForSelector('.hero img'); await page.waitForTimeout(500); assert.match(await page.innerText('.deg'), /80/); await context.clock.setFixedTime(new Date('2027-01-05T09:00:00')); await page.reload(); await hi(page, 'A chilly day, Sam'); assert.match(await page.innerText('.deg'), /38/); await context.close();
+});
+test('A forecast that arrives late never takes away an outfit the user changed or wears', async () => {
+  const sky = mild(); sky.on = () => ({ temp: 38, rain: 0 }); let free; const gate = new Promise(r => { free = r; }); const { page, context } = await open(app, phone, { now: NOW, sky }); await fill(page, { name: 'Sam', temp: 84 }); const worn = () => page.$$eval('.hero .cloth', e => e.map(x => x.dataset.item).sort().join());
+  await page.evaluate(async h => { const { openStore } = await import('./js/store.js'), s = await openStore(() => {}); await s.set('settings', 'home', { value: h }); }, DENVER); await context.route(/api\.open-meteo/, async r => { await gate; await r.fallback(); }); await page.reload(); await page.waitForSelector('.hero img'); await page.waitForTimeout(400); await page.click('[data-do=shuffle]'); await page.waitForTimeout(400); await page.focus('.hero .top'); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(400);
+  const mine = await worn(); free(); await hi(page, 'A chilly day, Sam'); assert.equal(await worn(), mine); assert.match(await page.innerText('.deg'), /38/); await context.close();
+});
+test('Welcome back is for a return: after days away or a trip, not for every morning', async () => {
+  const { page, context } = await open(app, phone, { now: NOW }), on = async d => { await context.clock.setFixedTime(new Date(`${d}T09:00:00`)); await page.reload(); await page.waitForSelector('.hero img, .empty'); await page.waitForTimeout(500); return hello(page); }; await fill(page, { name: 'Sam', home: DENVER });
+  assert.equal(await on('2027-01-05'), 'A cool day, Sam'); assert.equal(await on('2027-01-08'), 'A cool day, Sam', 'three days'); assert.equal(await on('2027-01-12'), 'Welcome back, Sam', 'four days'); assert.equal(await on('2027-01-12'), 'A cool day, Sam', 'said once');
+  await page.evaluate(async t => { const { openStore } = await import('./js/store.js'), s = await openStore(() => {}); await s.set('trips', 't', t); }, { place: 'Seattle', city: { name: 'Seattle', region: 'Washington', lat: 47.61, lon: -122.33 }, start: '2027-01-13', days: 2, type: 'business', ids: ['a', 'c', 'd'], looks: [], packed: { a: true, c: true, d: true }, in: true, weather: { days: { '2027-01-13': { temp: 45, rain: 80 }, '2027-01-14': { temp: 45, rain: 80, usual: true } } } });
+  const sky = await on('2027-01-13'); assert.ok(['A cold, wet day, Sam', 'A cool day, Sam'].includes(sky), sky); assert.equal(await on('2027-01-15'), 'Welcome back, Sam'); assert.equal(await on('2027-01-16'), 'A cool day, Sam'); await context.close();
 });
 
 /* What clothes are called */
@@ -136,14 +166,15 @@ test('With larger text, a title that fits is never shortened', async () => {
 
 /* Every pose */
 for (const [pose, size] of Object.entries(POSES)) test(`Names fit: ${pose}`, async () => {
-  const { page, context, errors } = await open(app, size, { now: NOW, connected: true }), strip = size.strip && { x: size.w - 84, y: 0, r: size.w, b: size.strip }, hold = (list, where) => { for (const b of list) { assert.ok(b.x >= -1 && b.r <= size.w + 1, `${where}: "${b.name}" runs off the side`); if (strip) assert.ok(!hits(b, strip), `${where}: "${b.name}" is under the clock`); } };
+  const sky = mild(), { page, context, errors } = await open(app, size, { now: NOW, connected: true, sky, permissions: ['geolocation'], geolocation: here }), strip = size.strip && { x: size.w - 84, y: 0, r: size.w, b: size.strip }, hold = (list, where) => { for (const b of list) { assert.ok(b.x >= -1 && b.r <= size.w + 1, `${where}: "${b.name}" runs off the side`); if (strip) assert.ok(!hits(b, strip), `${where}: "${b.name}" is under the clock`); } };
   const lines = sel => page.$$eval(sel, e => e.filter(x => x.checkVisibility()).map(x => ({ text: x.textContent, full: x.dataset.name, lines: Math.round((x.getBoundingClientRect().height) / parseFloat(getComputedStyle(x).lineHeight)), cut: x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1 })));
   const whole = async (sel, where) => { const all = await lines(sel); assert.ok(all.length, where); for (const l of all) { assert.ok(l.lines <= 2, `${where}: "${l.text}" takes ${l.lines} lines`); assert.ok(!l.cut, `${where}: "${l.text}" is cut off`); assert.equal(l.text.split(' ').at(-1), l.full.split(' ').at(-1), `${where}: "${l.text}" hides the type`); } };
+  sky.on = d => ({ temp: d === '2027-01-04' ? 38 : 60, rain: 0 }); // the longest thing it can say
   for (const name of ['', 'Bartholomew-Alexander', 'Sam']) {
-    await fill(page, { name, plan: 'work' }); const where = `${pose}, ${name || 'no name'}`, [day] = await boxes(page, '.lead h1'), [deg] = await boxes(page, '.deg'), [card] = await boxes(page, '.card'); assert.equal(await asksHome(page), 1);
-    hold(await boxes(page, '.lead h1, .deg, .card, .card button'), where); assert.ok(day.h < 25, `${where}: the day takes one line`); assert.ok(!hits(day, deg) && !hits(card, day) && !hits(card, deg), `${where}: something covers the day`);
-    const shown = await page.$$eval('.lead h1 span', e => e.filter(x => x.checkVisibility()).map(x => { const r = x.getBoundingClientRect(); return { text: x.textContent, x: r.left, y: r.top, r: r.right, b: r.bottom }; })); assert.equal(shown[0].text, 'Monday'); if (name === 'Sam') assert.equal(shown[1].text, ', Sam', `${where}: a short name always fits`);
-    for (const s of shown) assert.ok(s.b <= day.b + 1 && s.r <= day.r + 1, `${where}: "${s.text}" is cut off`);
+    await fill(page, { name, plan: 'work', geo: true }); const where = `${pose}, ${name || 'no name'}`, [day] = await boxes(page, '.lead h1'), [hi] = await boxes(page, '.hello'), [deg] = await boxes(page, '.deg'), [card] = await boxes(page, '.card'); assert.equal(await asksHome(page), 1);
+    hold(await boxes(page, '.lead h1, .deg, .hello, .card, .card button'), where); for (const [n, a] of [day, deg, hi, card].entries()) for (const b of [day, deg, hi, card].slice(n + 1)) assert.ok(!hits(a, b), `${where}: "${a.name}" and "${b.name}" overlap`);
+    for (const c of await clothes(page)) assert.ok(!hits(c, hi) && !hits(c, deg) && !hits(c, day), `${where}: ${c.name} covers the greeting`);
+    const said = await page.innerText('.hello'); assert.equal(said, name === 'Sam' ? 'Much colder today, Sam'.slice(0, size.w === 320 ? 17 : 99) : 'Much colder today'.concat(said.includes('Barth') ? `, ${name}` : '')); assert.equal(await page.$eval('.hello', e => e.scrollWidth <= e.clientWidth + 1), true, `${where}: the greeting is cut off`);
     for (const b of await boxes(page, '.card button')) assert.ok(b.y >= 0 && b.b <= size.h + 1, `${where}: "${b.name}" is off screen`);
     assert.equal(await page.$eval('.case span', e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1), true, `${where}: the question is cut off`);
   }

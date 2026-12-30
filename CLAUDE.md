@@ -47,7 +47,8 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - A piece being added carries `todo`, `by`, `check` and more, explained at the top of `js/batch.js`. Use `wearable()` for anything that dresses the user, `items()` for the closet. Work that takes time ends in `store.edit`, which starts from what is saved at that moment, never from an older copy.
 - `wearable()` is what can be put on today: the suitcase on a trip, what is at home otherwise. Change a trip with `setTrip()`, from how it is at that moment, because its weather may arrive at any time. Read one through `bag.saneTrip()`.
 - On screen a piece is called `called(it)`, never `it.name`, which is only what was saved. `typed: true` marks the user's own words. An element with `data-name` gets two lines, and `fitNames()` shortens what needs more.
-- First name and home city are settings records of their own (`S.me`, `saveMe()`), apart from `main`. A record is sent to the account whole, so what must not be undone by another phone needs its own. Put the name in a line with `you()`, once per screen.
+- First name and home city are settings records of their own (`S.me`, `saveMe()`), apart from `main`. A record is sent to the account whole, so what must not be undone by another phone needs its own. Put the name in a line with `you()`, once per screen. On Today that line is the greeting, `hello()`.
+- Today's forecast at home is `sky`, kept on the phone only (`valet-sky`) and never saved to the account. A temperature the user sets by hand is saved, and counts for that day. `tempNow()` chooses.
 - Every change goes through `store.set`, `edit`, `remove`, `savePhoto` or `dropPhoto`, which also queue it for the cloud. Never write to IndexedDB another way.
 - An outfit needs a top and a bottom. Shoes and a layer are optional, so code must cope with neither.
 - A picture from a store is used as it is. Nothing is redrawn unless the user asks.

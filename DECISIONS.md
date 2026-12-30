@@ -11,8 +11,17 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
 - A long name loses its middle, never its type. It is measured, because no fixed length suits every pose and text size.
 - Home is a city the user picks, never the phone's position. The guess of 2026-12-29 is gone, and what older versions stored is deleted at the start. The test for that guess now checks that nothing is learned.
 - It asks for the city in the card on Today, in the place of the suitcase line, only with the user's own clothes and only after the account was read. Closing the question without an answer counts as an answer.
-- The first name stands beside the day on Today, and in the heading of screens without an outfit. Not in the reason, because there it would come back with every shuffle and twice on one screen. A name too long to stand beside the day is left out there.
+- (Replaced the same day by the greeting below.) The first name stood beside the day on Today. It is still in the heading of screens without an outfit, and not in the reason, because there it would come back with every shuffle.
 - The first review (d197b77 failed) found that a phone that hadn't read the account yet put an old home back, because every weather change saves the whole settings record. It also found titles cut at 130% text and more, which is tested now. The second (b106b4b) found that one record for name and home had the same problem between the two. So the name, the home and whether it was asked are three records, and a phone only ever sends the one that was changed on it.
+
+## 2026-12-30: The greeting on Today (item 45, changed)
+- The user asked for a personal welcome with day, date and weather. Of two mockups (greeting as headline, or number first with the greeting under it) they chose the number first. Item 45 in SPEC.md was rewritten for it, after asking.
+- "Welcome back" every morning would mean nothing by the third day. It is said once after four days or more without opening Valet, and on the day after a trip ends.
+- The words come from rules in `dayWords()`, because a wrong "chilly" is worse than none, and rules are free, instant and work offline. They always describe the number shown beside them. With no number from today it says good morning, afternoon or evening.
+- So Today now gets a forecast on its own when a home city is set. Before, it had one only with the phone's location. "Use My Location" gives the average from 8 AM to 8 PM too, instead of this minute's temperature, as trips do. An outfit is worn all day.
+- The forecast stays on the phone. Saving it would rewrite the shared settings at every opening, which is how an old home came back in the first version.
+- A temperature set by hand holds until midnight. Before, the phone's location replaced it at the next opening.
+- Found on the way: when settings or weather changed and the new outfit had a layer more or less, the page failed to redraw. It could already happen with settings from another phone.
 
 ## 2026-12-30: Which model picks the outfit
 - Asked by the user: is this real visual intelligence, and should it run on Sonnet or on a cheap model? At that point it was rules. Photos were read once, when a piece was added. Profiles were stored but not used, and Style Me got a text list without photos or profiles.

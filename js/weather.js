@@ -56,6 +56,18 @@ export async function cityWeather(city, start, days, today = dayKey(new Date()))
   if (!Object.keys(out).length) throw new Error('no weather');
   return out;
 }
+// Today in one place, and what yesterday felt like there.
+export async function dayAhead(place, today = dayKey(new Date())) {
+  const before = addDays(today, -1), days = byDay((await ask('api', 'forecast', { ...PLACE({ lat: part(place.lat), lon: part(place.lon) }), start_date: before, end_date: today, hourly: 'apparent_temperature,precipitation_probability' })).hourly);
+  if (!days[today]) throw new Error('no weather'); return { ...days[today], before: days[before]?.temp ?? null };
+}
+// A day in a few words. Rain counts most, then real cold and heat, then a jump from yesterday.
+export function dayWords({ temp, rain = 0, before = null }) {
+  if (rain >= 50) return temp < 50 ? 'A cold, wet day' : 'Rain likely today';
+  if (temp < 20) return 'Bitterly cold today'; if (temp >= 95) return 'A very hot day';
+  if (before != null && Math.abs(temp - before) >= 15) return temp < before ? 'Much colder today' : 'Much warmer today';
+  return temp < 33 ? 'A freezing day' : temp < 50 ? 'A chilly day' : temp < 62 ? 'A cool day' : temp < 75 ? 'A mild day' : temp < 86 ? 'A warm day' : 'A hot day';
+}
 // Kilometers between two places, to tell home from away.
 export function apartKm(a, b) {
   const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;

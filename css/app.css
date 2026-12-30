@@ -123,21 +123,27 @@ body:not([data-ready]) :is(.hero, .why, .looks) { opacity: 0; } /* until the clo
 /* Today */
 @media (max-height: 640px) { body:not([data-book]) { --big: 3rem; } } /* leaves room for the clothes under the number */
 .today { position: relative; height: 100dvh; min-height: 520px; max-width: 1200px; margin: 0 auto; padding: var(--top) var(--right) var(--under) var(--left); display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); row-gap: 8px; }
-.lead { grid-area: 1 / 1; align-self: start; justify-self: start; position: relative; z-index: 2; display: grid; justify-items: start; }
-.lead h1 { font-family: inherit; font-size: var(--text); font-weight: 600; line-height: 1.5; letter-spacing: 0; display: flex; flex-wrap: wrap; height: 1lh; overflow: hidden; } .lead h1 span { white-space: pre; } /* a first name that doesn't fit beside the day wraps, and fitNames in js/app.js leaves it out */
+.lead { grid-area: 1 / 1; align-self: start; justify-self: start; position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, max-content); justify-items: start; }
+.lead h1 { font-family: inherit; font-size: var(--text); font-weight: 600; line-height: 1.5; letter-spacing: 0; } .lead h1 span, .hello span { white-space: nowrap; }
+.hello { max-width: 100%; font-weight: 600; line-height: 1.25; text-wrap: balance; }
 body:not([data-book]) .today:not(.none) .lead { max-width: 46%; }
 .deg { font: 640 var(--big)/1 "Mona Title", -apple-system, sans-serif; letter-spacing: -0.05em; margin-left: -4px; display: flex; min-width: 48px; min-height: max(var(--big), 48px); font-variant-numeric: tabular-nums; }
 .deg span { font-size: 0.6em; line-height: 1.15; color: var(--ink-2); font-weight: 600; }
 .hero { grid-area: 1 / 1; margin: 0 0 -32px -8px; }
 .hero .cloth img { filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.22)) drop-shadow(var(--cast) 14px 16px rgb(0 0 0 / 0.24)); }
 .hero .cloth:focus-visible { border-radius: 24px; }
-body:not([data-book]) .hero .cloth.layer { top: max(20%, var(--big) + 28px); bottom: 18%; height: auto; }
+body:not([data-book]) .hero .cloth.layer { top: max(20%, var(--lead, 0px) + 4px); bottom: 18%; height: auto; }
 body:not([data-book]) .hero .cloth.shoes { top: 68%; height: 24%; }
-body:not([data-book]) .hero.bare .cloth.top { top: max(21%, var(--big) + 28px); bottom: 31%; height: auto; }
+body:not([data-book]) .hero.bare .cloth.top { top: max(21%, var(--lead, 0px) + 4px); bottom: 31%; height: auto; }
 body:not([data-book]) .hero.bare .cloth.bottom { left: 48%; top: 2%; height: 88%; }
 body:not([data-book]) .hero.bare .cloth.shoes { top: 67%; height: 25%; }
 body:not([data-book]) .hero.barefoot:not(.bare) .cloth.layer { bottom: 8%; }
 body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
+@media (max-height: 640px) { /* the date stands beside the number, so the greeting costs the clothes nothing */
+  body:not([data-book]) .today:not(.none) .lead { grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; max-width: 54%; }
+  body:not([data-book]) .today:not(.none) .lead h1 { grid-area: 1 / 2; align-self: center; font-size: var(--small); line-height: 1.25; } body:not([data-book]) .today:not(.none) .lead h1 span { display: block; }
+  body:not([data-book]) .hello { grid-column: 1 / 3; }
+}
 .card { grid-area: 2 / 1; position: relative; z-index: 4; border-radius: 32px; padding: 16px; display: grid; gap: 8px; }
 .why { min-height: 1.5em; padding: 0 4px; } .why b { font-weight: 600; display: block; }
 @media (max-height: 640px) { .why { max-height: 84px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; } }
@@ -158,7 +164,7 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 [data-book] .lead { grid-area: 1 / 2; }
 [data-book] .card { grid-area: 2 / 2; }
 @media (min-height: 560px) { [data-book] .more { display: grid; grid-area: 3 / 2; grid-template-rows: auto minmax(0, 1fr); align-self: stretch; } }
-@media (max-height: 420px) { [data-book] .card { padding: 8px; border-radius: 24px; } [data-book] .why { max-height: 52px; } [data-book] .today { height: 100dvh; gap: 8px 32px; padding-top: 8px; } [data-book] .lead { grid-auto-flow: column; align-items: baseline; gap: 16px; } [data-book] .deg { font-size: var(--title); min-height: 44px; align-items: center; } [data-book] .lead h1 { align-self: center; } [data-book] .card { align-self: end; grid-row: 2 / 4; } }
+@media (max-height: 420px) { [data-book] .card { padding: 8px; border-radius: 24px; } [data-book] .why { max-height: 52px; } [data-book] .today { height: 100dvh; gap: 8px 32px; padding-top: 8px; } [data-book] .lead { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 16px; } [data-book] .hello { grid-column: 1 / 3; } [data-book] .deg { font-size: var(--title); min-height: 44px; align-items: center; } [data-book] .lead h1 { align-self: center; } [data-book] .card { align-self: end; grid-row: 2 / 4; } }
 
 @media (max-height: 420px) { .today.none .ghost { display: none; } }
 
