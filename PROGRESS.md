@@ -45,8 +45,8 @@ Already fails:
 
 ## For the next session
 
-- **Waiting for clearance:** adding many photos and the suitcase, on `agent/work`. Two yeses are needed, in this order: deploy the `valet` function (it adds the profile to what it reads from a photo), then merge to `main`. The app works with the old function too, only without profiles. Suggest Save a Backup first.
-- Then ask on the phone: does the visual release feel right (does anything stutter, is the square around Done gone), and what did the first batch and the first trip do wrong?
+- Nothing is waiting for clearance. The user cleared adding many photos, the suitcase and the new function on 2026-12-30. The function is live as version 8, identical to the repo, and refuses calls without a sign-in.
+- Ask on the phone: does the visual release feel right (does anything stutter, is the square around Done gone), and what did the first batch and the first trip do wrong?
 - Follow "Order of work" in SPEC.md: items 9 and 10, then 12 to 14 and 30.
 - Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
@@ -60,7 +60,7 @@ Already fails:
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 and F2 are fixed with tests. F3 is open.
 - Item 7: built. Its color rule is looser than SPEC says, see Blocked.
-- Item 26: the app keeps a profile per piece and makes one for older pieces. The function that writes it isn't deployed.
+- Item 26: the app keeps a profile per piece and makes one for older pieces. The function that writes it is live since 2026-12-30. No real profile was seen yet.
 - Items 12 and 13: weather per day and city exists for trips. The Today and Tomorrow choice doesn't.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
 - Items 15 to 17: live. Pieces, photos and settings reached the real account, and outsiders are refused. Not yet seen live: wears and trips arriving, offline changes sent later, and a restore on a fresh phone.
@@ -85,7 +85,7 @@ Items 9 and 10 (finding things in a full closet), then 12 to 14 and 30. They can
 
 ## Blocked
 
-- Item 7: SPEC lists a piece when its studio shot differs from the photo by more than item 4 allows. Built instead: only when it differs from both the photo and the color Gemini read from it, and patterned pieces get twice the room, because the studio shot corrects warm indoor light on purpose. The user decides.
+- Item 7: SPEC lists a piece when its studio shot differs from the photo by more than item 4 allows. Built instead: only when it differs from both the photo and the color Gemini read from it, and patterned pieces get twice the room, because the studio shot corrects warm indoor light on purpose. It was put to the user on 2026-12-30, who said "this is good" to the release as a whole. Confirm it once they have seen real pieces.
 - Items 11, 22, 23, 29, 34 and 43 need the user on their phone.
 - Item 4 needs their 7 test photos again. Item 25 needs 10 style numbers or links. All are listed in SPEC.md under "Needed from the user".
 
