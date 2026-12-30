@@ -43,9 +43,9 @@ Already fails:
 
 ## For the next session
 
-- **Waiting for the user's clearance:** the visual release, e31e980 to 09052e1, on `agent/work` only. No database or function change, and nothing about how the phone stores things.
-- ddcc83b, the square around Done, is live since 2026-12-29. Ask whether it is gone on the phone.
-- After clearance, follow "Order of work" in SPEC.md: items 5 to 11 with 26. The 50 photo upload comes next.
+- Nothing is waiting for clearance. The user cleared the visual release (e31e980 to 09052e1) on 2026-12-29.
+- Ask how it feels on the phone: does anything stutter, does a closing piece land well, and is the square around Done gone (ddcc83b)?
+- Follow "Order of work" in SPEC.md: items 5 to 11 with 26. Adding many photos comes next.
 - Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
