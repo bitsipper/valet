@@ -34,7 +34,7 @@ async function each(list, n, fn) { const left = [...list]; await Promise.all(Arr
 const BUSY = Symbol('another tab is at it');
 const alone = fn => navigator.locks ? navigator.locks.request('valet-sync', { ifAvailable: true }, lock => lock ? fn() : BUSY) : fn();
 
-export function startSync(store, { onStatus = () => {} } = {}) {
+export function startSync(store, { onStatus = () => {}, onRead = () => {} } = {}) {
   const box = store.cloud, stuck = new Map(), later = new Map(), wanted = new Set(), getting = new Map();
   let status = { state: 'off', waiting: 0, at: null, message: '' }, timer, due = 0, running = null, again = false, fails = 0, full = false, filling = false, refill, refills = 0;
   const say = patch => { const next = { ...status, ...patch }; if (JSON.stringify(next) !== JSON.stringify(status)) { status = next; onStatus({ ...status }); } };
@@ -117,7 +117,7 @@ export function startSync(store, { onStatus = () => {} } = {}) {
       await box.settle([p]);
     };
 
-    await pull();
+    await pull(); onRead(); // what the account had is on the phone now, whatever happens to what is still to send
     let sent = false;
     for (;;) {
       const batch = (await box.pending()).filter(fine).slice(0, BATCH);

@@ -493,10 +493,11 @@ function addSheet() {
   <p class="quiet small">${connected() ? 'Hangers, folds and busy backgrounds are fine. Just get the whole piece in the frame, with nothing covering it.' : 'For the best cutout, lay one piece flat on a plain surface that contrasts with it, near a window, and shoot from straight above.'}</p>
   ${connected() ? '' : `<div class="list"><button type="button" data-do="${geminiOff() ? 'settings' : 'sign-in'}"><span>${geminiOff() ? 'Turn On Gemini' : 'Sign In for Store and Studio Photos'}</span>${icon('right', 16)}</button></div>`}`);
 }
+const sureOf = d => d.unsure && !d.touched?.has('category') ? KNOWN.filter(k => k !== 'category' && k !== 'kind') : KNOWN; // a type nobody knows yet is not the user's choice
 const blank = extra => ({ shot: null, shooting: false, fix: '', name: '', brand: '', category: 'top', kind: 'shirt', color: '#8a8f98', pattern: '', warmth: 2, formality: 3, edge: 0, light: true, turns: 0, mode: 'clean', brush: null, strokes: [], touched: new Set(), ...extra });
 function startPhotos(files) {
   const d = usePhoto; usePhoto = null;
-  if (d && d === D) { Object.assign(D, { files: [files[0]], n: 0, note: '', turns: 0, profile: null, from: null, touched: new Set([...D.touched, ...(D.id ? KNOWN : [])]) }); return loadPhoto(); } // a photo for the piece on screen
+  if (d && d === D) { Object.assign(D, { files: [files[0]], n: 0, note: '', turns: 0, profile: null, from: null, touched: new Set([...D.touched, ...(D.id ? sureOf(D) : [])]) }); return loadPhoto(); } // a photo for the piece on screen
   if (files.length > 1) return addMany([...files]);
   D = blank({ files: [...files], n: 0 }); loadPhoto();
 }
@@ -600,7 +601,7 @@ function pickSheet(list, piece) {
 // A product goes through the same steps as a photo. Its picture is the store's own, so nothing is redrawn unless asked.
 function addProducts(list, piece) {
   F = null;
-  if (piece) { D = { ...piece, files: list, n: 0, note: '', light: false, turns: 0, shot: null, mode: 'clean', touched: new Set([...piece.touched, ...(piece.id ? KNOWN : [])]) }; return loadPhoto(); }
+  if (piece) { D = { ...piece, files: list, n: 0, note: '', light: false, turns: 0, shot: null, mode: 'clean', touched: new Set([...piece.touched, ...(piece.id ? sureOf(piece) : [])]) }; return loadPhoto(); }
   D = blank({ files: list, n: 0, light: false });
   if (list[0].images.length) return loadPhoto();
   D.files = null; D.note = 'No store photo turned up, so this is a drawing for now.'; fillIn(facts(list[0])); formSheet();
@@ -675,7 +676,7 @@ function fillIn(t) {
     D[k] = t[k];
     if (k === 'color') D.colorKnown = true; // corrected for warm indoor light, so better than raw pixels
   }
-  if (t.category) D.sure = true;
+  if (t.category) { D.sure = true; D.unsure = false; }
   if (t.profile) D.profile = t.profile;
   D.pattern = D.touched.has('pattern') ? D.pattern : t.pattern || '';
   formSheet(true);
@@ -748,7 +749,7 @@ async function saveItem() {
   const d = D, btn = $('[data-do=save]', sheet), now = S.own.get(d.id); if (d.saving) return;
   if (d.id && !now && !SAMPLES.some(s => s.id === d.id)) return toast('This piece was removed somewhere else, so it can’t be saved.');
   if (d.tagging && !d.sure && !d.touched.has('category')) return toast('Still reading the details. Wait a moment, or pick the category yourself.');
-  if (d.unsure && !d.source && !d.touched.has('category') && now && !now.todo?.includes('details') && waiting(now)) return toast('Pick a category first.');
+  if (d.unsure && !d.touched.has('category') && now && (d.source || !now.todo?.includes('details')) && waiting(now)) return toast('Pick a category first.');
   const use = d.mode === 'studio' || d.mode === 'original' && d.shot ? d.shot : d.cut || d.files?.[d.n]?.images && d.source;
   if (d.source && d.mode === 'studio' && !d.shot) return toast('The studio shot is still on its way. Wait a moment, or pick Cutout to save now.');
   if (d.source && !use) return toast('The cutout is empty. Drag the slider toward Keep More first.');
@@ -1043,7 +1044,7 @@ const DO = {
   gemini(b) { setGemini(!connected()); batch?.wake(); b.setAttribute('aria-checked', connected()); render(); },
   async restudio(b) { // give a saved piece a new studio shot from its original photo
     const it = byId(b.dataset.id), blob = await store.photoBlob(it.original); if (!blob) return toast('The original photo isn’t on this phone.');
-    D = blank({ ...it, files: [blob], n: 0, touched: new Set(['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color']) }); loadPhoto();
+    D = blank({ ...it, name: it.name === NEW ? '' : it.name, unsure: waiting(it), files: [blob], n: 0 }); D.touched = new Set(sureOf(D)); loadPhoto();
   },
   async 'clear-samples'() { await swapSamples(false); toast('Samples removed', 'Undo', () => swapSamples(true)); },
   around(b) { S.around = b.dataset.id; const c = byId(S.around); if (c.category === 'layer' && S.layer === 'off') S.layer = 'auto'; refill(); closeSheet(); go('today'); arrive(); },
@@ -1205,16 +1206,17 @@ const ready = (async () => {
   document.body.dataset.ready = ''; if (S.tab === 'today' && !sheet.open) arrive();
 })();
 ready.catch(e => { console.error(e); S.loaded = true; document.body.dataset.ready = ''; });
+const upToDate = () => !account() || Date.now() - (S.heard || 0) < 216e5; // read from the account in the last 6 hours. A phone can stay open for days without it
 ready.then(() => {
-  batch = openBatch(store, { onStatus: onBatch, synced: () => !account() || S.heard, onDone({ done, check }) {
+  batch = openBatch(store, { onStatus: onBatch, synced: upToDate, onDone({ done, check }) {
     if (!S.picks) refill(true); if (!S.outfit) refill(); if (S.tab === 'today' && !sheet.open) captions(); // Style Me's picks stay
     const tell = () => { if (checks) return; if (toastEl.classList.contains('on') && $('button', toastEl)) return setTimeout(tell, 1000); toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet()); }; tell(); // never in place of an Undo
   } });
   batch.start().catch(console.error);
   skiesAhead();
   if (S.settings.geo) locate(true);
-  if (store.kind === 'device') sync = startSync(store, { onStatus(s) {
-    S.sync = s; if (s.state === 'saved' && !S.heard) { S.heard = true; batch?.wake(); } const line = $('#sync-line'); if (line) line.textContent = syncLine();
+  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(); S.heard = Date.now(); if (late) batch?.wake(); }, onStatus(s) {
+    S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
     if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
     if (s.state === 'saved' || s.state === 'off') { clearTimeout(trouble); trouble = 0; if (S.unsaved) { S.unsaved = false; render(); } }
     else if (s.state === 'error' && !trouble) trouble = setTimeout(() => { S.unsaved = true; if (S.tab === 'closet') render(); }, 15000); // short hiccups sort themselves out

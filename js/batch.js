@@ -21,6 +21,7 @@ const STEPS = ['details', 'cut', 'shot'], REASONS = ['type', 'cut', 'shot', 'col
 const WAIT = {
   offline: [15e3, 'Waiting for a connection.'], account: [60e3, 'Waiting for your account.'], busy: [30e3, 'Gemini is having trouble. Trying again soon.'],
   cap: [36e5, 'That’s today’s limit for Gemini. The rest continue tomorrow.'], no_key: [36e5, 'The Gemini key is missing, so the rest are waiting.'], bad_key: [36e5, 'Google isn’t accepting the Gemini key. Check its billing.'],
+  cloud: [30e3, 'Your account isn’t answering. Trying again soon.'],
   full: [60e3, 'This phone is out of space. Free some up, and this goes on.', 'all'], storage: [5e3, 'The phone’s storage isn’t answering. Trying again soon.', 'all'],
 };
 const PHOTO = ['no_image', 'bad_request', 'image', 'type', 'empty']; // the server or the cutout looked at this photo and said no
@@ -85,6 +86,7 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
   async function take(files) {
     const out = { added: 0, twice: 0, unreadable: 0, full: false }, base = Date.now(), label = f => String(f.name || 'Photo').slice(0, 80);
     const have = new Set([...all().map(([, i]) => i.from), ...queue.map(s => s.from), ...bad.map(s => s.from)].filter(Boolean));
+    if (['busy', 'cloud'].includes(hold?.code)) { clearTimeout(timer); hold = null; streak = holds = 0; } // new photos are a good moment to ask again
     saving = { done: 0, of: files.length }; say(); stayAwake(true);
     for (const [n, file] of files.entries()) {
       try {
@@ -123,7 +125,11 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
     const done = await save(id, original, was => { old = was.photo; return { ...fn(was), photo }; }, { [photo]: must(blob) });
     if (done?.photo === photo && old) await store.dropPhoto(old);
   };
-  const picture = async i => { if (!i.original) throw trouble('empty', 'no photo at all'); const blob = await store.photoBlob(i.original); if (!blob) throw trouble('absent', 'the photo isn’t on this phone'); return blob; };
+  const picture = async i => { if (!i.original) throw trouble('empty', 'no photo at all'); 
+    const blob = await store.photoBlob(i.original, true).catch(e => { throw ['offline', 'full', 'storage'].includes(e?.code) ? e : trouble(e?.code === 'expired' || e?.code === 'off' ? 'account' : 'cloud'); });
+    if (!blob) throw account() && real.kind === 'device' && !real.linked() ? trouble('cloud') : trouble('absent', 'the photo is nowhere'); // just opened, it can't ask the account yet
+    return blob;
+  };
 
   const STEP = {
     async details(id, i) {
@@ -165,11 +171,12 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
   // What a failure means. Returns true when it is this photo's own fault.
   function blame(e, key, net) {
     const code = kind(e); if (PHOTO.includes(code)) return true;
-    if (WAIT[code]) { pause(code); return false; }
-    // Unclear: a stumbling server, a login page of a Wi-Fi, a missing photo, no memory. Try this one later, and see how the others do.
-    // When several photos fail with nothing getting through in between, it is the server, and no photo is counted down for it.
-    const own = ['absent', 'memory'].includes(code), f = failing[+net]; f.add(key); const n = (fails[key] || 0) + (own || f.size === 1 ? 1 : 0); fails[key] = n; keep.set(FAILS, JSON.stringify(fails));
-    later.set(key, Date.now() + Math.min(2000 * 3 ** Math.max(0, n - 1), 18e5)); if (n >= 5) return true;
+    if (WAIT[code]) { if (!net) later.set(key, Date.now() + WAIT[code][0]); pause(code); return false; }
+    // Unclear. Try this one later, and see how the others do. On the phone itself 5 tries are enough. A server that stumbles, or the login page of a Wi-Fi,
+    // looks the same as a photo it can't take, so there it also takes a day of failing before the user is asked. A short outage never marks a photo.
+    const own = !net || ['absent', 'memory'].includes(code), f = failing[+net]; f.add(key); const was = fails[key], n = (was?.n || 0) + (net || f.size === 1 || ['absent', 'memory'].includes(code) ? 1 : 0), since = was?.at || Date.now();
+    fails[key] = { n, at: since }; keep.set(FAILS, JSON.stringify(fails)); later.set(key, Date.now() + Math.min(2000 * 3 ** Math.min(9, Math.max(0, n - 1)), 36e5));
+    if (n >= 5 && (own || Date.now() - since > DAY)) return true;
     if (!own && ++streak >= LANES) pause('busy');
     return false;
   }

@@ -124,8 +124,9 @@ async function build(tx, kind, onChange) {
       urls.set(id, url);
       return url;
     },
-    // Waits for the download when the photo isn't here. Undefined when it can't be had right now.
-    async photoBlob(id) { return await local(id) || await hooks.fetch?.(id)?.catch(() => undefined); },
+    // Waits for the download when the photo isn't here. Undefined when it can't be had right now, or an error that says why if `why` is set.
+    async photoBlob(id, why) { return await local(id) || await hooks.fetch?.(id)?.catch(e => { if (why && e?.code !== 'missing') throw e; }); },
+    linked: () => !!hooks.fetch, // whether photos can be asked for yet
 
     // For js/sync.js only.
     cloud: {
