@@ -15,7 +15,9 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | --- | --- |
 | `index.html`, `css/app.css` | Page shell and all styles |
 | `js/app.js` | State (`S`), screens, sheets, events. The only file that touches the page |
-| `js/engine.js` | Outfit scoring, outfit reason text, trip packing. Pure functions |
+| `js/engine.js` | Outfit scoring, outfit reason text, the smallest bag. Pure functions |
+| `js/suitcase.js` | Trips: what is at home, on the road or in the wash, and changes to a bag. Pure functions |
+| `js/weather.js` | City search, a forecast per day, and what is usual there. Open-Meteo, no key |
 | `js/color.js` | OKLCH conversion, color names and families, paper color. Pure functions |
 | `js/filter.js` | Closet filters by category, brand and color. Pure functions |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup. The model runs in a worker |
@@ -29,7 +31,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `model/` | ONNX Runtime Web and the U2-Net model. Vendored, don't edit |
 | `sw.js` | Offline support. Lists every file in the app shell, and keeps each version whole |
 | `index.html` | Also holds the small script that explains and repairs a failed start. It must not depend on any other file |
-| `tests/` | Logic, browser and database tests. `helpers.mjs` holds every iPhone Duo size, with its strip. `cloud.mjs` is a stand-in for the Supabase project |
+| `tests/` | Logic, browser and database tests. `helpers.mjs` holds every iPhone Duo size, with its strip, and a stand-in for the weather service. `cloud.mjs` is a stand-in for the Supabase project |
 | `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `products.ts` (reads store pages safely), `accounts.ts` (one owner) |
 | `supabase/migrations/` | Database, photo bucket and row level security |
 
@@ -42,6 +44,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - Writes go through `write()`, which waits for storage and shows a message when saving fails.
 - Every Gemini feature has an on-phone fallback. The app must work with no account and no access code.
 - A piece being added carries `todo`, `by`, `check` and more, explained at the top of `js/batch.js`. Use `wearable()` for anything that dresses the user, `items()` for the closet. Work that takes time ends in `store.edit`, which starts from what is saved at that moment, never from an older copy.
+- `wearable()` is what can be put on today: the suitcase on a trip, what is at home otherwise. Change a trip with `setTrip()`, from how it is at that moment, because its weather may arrive at any time. Read one through `bag.saneTrip()`.
 - Every change goes through `store.set`, `edit`, `remove`, `savePhoto` or `dropPhoto`, which also queue it for the cloud. Never write to IndexedDB another way.
 - An outfit needs a top and a bottom. Shoes and a layer are optional, so code must cope with neither.
 - A picture from a store is used as it is. Nothing is redrawn unless the user asks.

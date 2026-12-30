@@ -1,0 +1,91 @@
+// The suitcase: which pieces are at home, on the road or in the wash. Pure functions.
+//
+// A trip: place, city (name, region, lat, lon) or none, start, days, type, plans (one per day: { plan, evening }), weather ({ at, days }),
+// looks ({ date, plan, ids }), ids (all that goes in the bag), extra and out (added and refused by the user), packed (what is ticked),
+// in (when the bag was confirmed), again (worn tops may repeat), home (when it was unpacked) and off (never went).
+import { packTrip, score, wantsLayer } from './engine.js';
+import { addDays, daysBetween } from './weather.js';
+
+export const TYPES = { business: { days: 3, plan: 'work', evenings: 0 }, leisure: { days: 4, plan: 'casual', evenings: 1 } };
+export const plansFor = (type, days) => Array.from({ length: days }, (_, n) => ({ plan: TYPES[type]?.plan || 'casual', evening: n < (TYPES[type]?.evenings || 0) }));
+const ids = v => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [], num = (v, d) => Number.isFinite(+v) && v !== null && v !== '' ? +v : d;
+const DAY = /^\d{4}-\d\d-\d\d$/;
+
+// Trips can come from a backup file, another phone, or a time before there were suitcases.
+export function saneTrip(t) {
+  const days = Math.max(1, Math.min(30, Math.round(num(t?.days, 1)))), start = DAY.test(t?.start) ? t.start : '2026-01-01', plan = p => ['work', 'casual'].includes(p) ? p : 'casual';
+  const given = Array.isArray(t?.plans) ? t.plans : Array.from({ length: days }, (_, n) => ({ plan: n < num(t?.work, 0) ? 'work' : 'casual', evening: n < num(t?.evenings, 0) }));
+  const c = t?.city, w = {}; for (const [k, d] of Object.entries(t?.weather?.days && typeof t.weather.days === 'object' ? t.weather.days : {})) if (DAY.test(k) && Number.isFinite(d?.temp)) w[k] = { temp: Math.round(d.temp), rain: Math.max(0, Math.min(100, num(d.rain, 0))), ...(d.usual && { usual: true }), ...(d.hand && { hand: true }) };
+  return {
+    ...t, place: String(t?.place ?? 'Trip'), start, days, temp: Math.round(num(t?.temp, 55)), shoes: Math.max(0, Math.min(3, num(t?.shoes, 2))), type: Object.hasOwn(TYPES, t?.type) ? t.type : num(t?.work, 0) ? 'business' : 'leisure',
+    city: Number.isFinite(c?.lat) && Number.isFinite(c?.lon) ? { name: String(c.name ?? ''), region: String(c.region ?? ''), lat: c.lat, lon: c.lon } : null,
+    plans: Array.from({ length: days }, (_, n) => ({ plan: plan(given[n]?.plan ?? given.at(-1)?.plan), evening: !!given[n]?.evening })), weather: { at: num(t?.weather?.at, 0), days: w },
+    looks: (Array.isArray(t?.looks) ? t.looks : []).filter(l => l && DAY.test(l.date)).map(l => ({ ...l, plan: ['work', 'casual', 'evening'].includes(l.plan) ? l.plan : 'casual', ids: ids(l.ids) })), ids: ids(t?.ids), extra: ids(t?.extra), out: ids(t?.out), packed: t?.packed && typeof t.packed === 'object' ? t.packed : {},
+  };
+}
+export const lastDay = t => addDays(t.start, t.days - 1);
+export const tempOn = (t, day) => t.weather.days[day]?.temp ?? t.temp;
+export const inside = t => t.in ? t.ids.filter(id => t.packed[id]) : [];
+// The trip that a day belongs to. When two overlap, the one that began last.
+export const underway = (trips, day) => [...trips].filter(([, t]) => !t.home && !t.off && t.start <= day && day <= lastDay(t)).sort(([, a], [, b]) => b.start.localeCompare(a.start))[0] || null;
+export const backFrom = (trips, day) => [...trips].find(([, t]) => t.in && !t.home && !t.off && lastDay(t) < day) || null;
+// Every piece in a confirmed suitcase that wasn't unpacked yet. It isn't at home, also on the evening before leaving.
+export const onTheRoad = trips => new Set([...trips].flatMap(([, t]) => t.home || t.off ? [] : inside(t)));
+export const wornOn = (t, wears, until) => new Set([...wears].flatMap(([day, w]) => day >= t.start && day <= lastDay(t) && (!until || day < until) ? w?.ids || [] : []));
+
+// What Today may choose from on a day. A top is worn once per trip, unless the user says it can go again.
+export function pool(items, trips, wears, day) {
+  const u = underway(trips, day);
+  if (!u?.[1].in) { const gone = onTheRoad(trips); return items.filter(i => !gone.has(i.id)); }
+  const t = u[1], have = new Set(inside(t)), worn = t.again === day ? new Set() : wornOn(t, wears, day);
+  return items.filter(i => have.has(i.id) && !(i.category === 'top' && worn.has(i.id)));
+}
+// What can go on a trip that starts on a day: not what is still away then, and not what won't be washed by then.
+const WASH = 2;
+export function packable(items, trips, start, today, self) {
+  const gone = new Set([...trips].flatMap(([id, t]) => id === self || t.home || t.off || daysBetween(lastDay(t), start) > WASH ? [] : inside(t))), time = daysBetween(today, start) >= WASH;
+  return items.filter(i => !gone.has(i.id) && (!i.laundry || time)).map(i => i.laundry ? { ...i, laundry: false } : i);
+}
+
+const RANK = { layer: 0, top: 1, bottom: 2, shoes: 3 };
+const union = (t, items) => { const by = new Map(items.map(i => [i.id, i])), all = [...new Set([...t.looks.flatMap(l => l.ids), ...t.extra])].filter(id => by.has(id)); return all.sort((a, b) => RANK[by.get(a).category] - RANK[by.get(b).category]); };
+const withBag = (t, items) => ({ ...t, ids: union(t, items) });
+// Plans the outfits and the smallest bag. Null when there is no top or no bottom to choose from.
+export function plan(items, t, seed = 0) {
+  const from = items.filter(i => !t.out.includes(i.id)), made = packTrip(from, { ...t, temps: t.plans.map((_, n) => tempOn(t, addDays(t.start, n))) }, seed);
+  return made && withBag({ ...t, looks: made.looks, seed }, items);
+}
+const context = (t, l) => ({ temp: tempOn(t, l.date), plan: l.plan });
+// The best other pieces for one place in one outfit, those already in the bag first when they are nearly as good.
+export function others(items, t, n, id) {
+  const look = t.looks[n], by = new Map(items.map(i => [i.id, i])), was = by.get(id), rest = look.ids.filter(x => x !== id).map(x => by.get(x)).filter(Boolean); if (!was) return [];
+  return items.filter(i => i.category === was.category && i.id !== id && !t.out.includes(i.id)).map(i => [i, score([...rest, i], context(t, look)) + (t.ids.includes(i.id) ? 0.8 : 0)]).sort((a, b) => b[1] - a[1]).map(([i]) => i);
+}
+export const swapIn = (items, t, n, id, next) => withBag({ ...t, edited: true, looks: t.looks.map((l, k) => k === n ? { ...l, ids: l.ids.map(x => x === id ? next : x) } : l) }, items);
+export const putIn = (items, t, id) => withBag({ ...t, edited: true, out: t.out.filter(x => x !== id), extra: [...new Set([...t.extra, id])], packed: t.in ? { ...t.packed, [id]: true } : t.packed }, items);
+// Takes a piece out of the bag. Outfits that used it get the next best one. Null when one of them can't do without it.
+export function takeOut(items, t, id) {
+  let now = { ...t, edited: true, extra: t.extra.filter(x => x !== id), out: [...new Set([...t.out, id])], packed: { ...t.packed, [id]: false } }; const it = items.find(i => i.id === id);
+  for (let n = 0; n < now.looks.length; n++) if (now.looks[n].ids.includes(id)) {
+    const [next] = others(items, now, n, id); if (!next && ['top', 'bottom'].includes(it?.category)) return null;
+    now = { ...now, looks: now.looks.map((l, k) => k === n ? { ...l, ids: next ? l.ids.map(x => x === id ? next.id : x) : l.ids.filter(x => x !== id) } : l) };
+  }
+  return withBag(now, items);
+}
+// A changed day gets new outfits, chosen from the bag where that works. The other days stay as they were.
+export function replan(items, t, n, change) {
+  const plans = t.plans.map((p, k) => k === n ? { ...p, ...change } : p), date = addDays(t.start, n), bag = t.ids.map(id => items.find(i => i.id === id)).filter(Boolean);
+  const day = { ...t, start: date, days: 1, plans: [plans[n]], temps: [tempOn(t, date)] }, free = items.filter(i => !t.out.includes(i.id));
+  const before = new Set(t.looks.filter(l => l.date !== date).flatMap(l => l.ids)), fits = list => packTrip(list.filter(i => i.category !== 'top' || !before.has(i.id)), day), good = m => m && m.looks.every(l => { const p = l.ids.map(id => items.find(i => i.id === id)); return p.every(i => Math.abs(i.formality - { casual: 1.8, work: 3.5, evening: 4 }[l.plan]) <= 1.8); });
+  const own = fits(bag), made = t.in ? own || packTrip(bag, day) : good(own) ? own : fits(free) || packTrip(free, day); if (!made) return null;
+  return withBag({ ...t, plans, edited: true, looks: [...t.looks.filter(l => l.date !== date), ...made.looks].sort((a, b) => a.date.localeCompare(b.date) || (a.plan === 'evening') - (b.plan === 'evening')) }, items);
+}
+// One more day away, dressed from what is there.
+export function stay(items, t) {
+  const n = t.days, longer = { ...t, days: n + 1, plans: [...t.plans, { plan: t.plans.at(-1).plan, evening: false }] }, have = new Set(inside(t));
+  return replan(t.in ? items.filter(i => have.has(i.id)) : items, longer, n, {}) || longer;
+}
+// Tops and bottoms that were worn go to the wash. Shoes and coats come straight back, as they would at home.
+export function unpack(items, t, wears) { const worn = wornOn(t, wears), all = inside(t).map(id => items.find(i => i.id === id)).filter(Boolean), wash = all.filter(i => worn.has(i.id) && ['top', 'bottom'].includes(i.category)); return { wash, back: all.filter(i => !wash.includes(i)) }; }
+// Days whose weather moved so far since the outfits were chosen that they may be wrong.
+export const shifted = (t, was) => t.looks.filter(l => { const a = was.days[l.date]?.temp ?? t.temp, b = tempOn(t, l.date); return Math.abs(a - b) >= 12 || wantsLayer(a) !== wantsLayer(b) && Math.abs(a - b) >= 5; }).map(l => l.date);

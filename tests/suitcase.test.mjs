@@ -1,0 +1,92 @@
+// The suitcase without a screen: weather by city, packing for each day's weather, and where every piece is.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SAMPLES } from '../js/samples.js';
+import * as bag from '../js/suitcase.js';
+import { byDay, cityWeather, findCity, addDays, daysBetween, apartKm } from '../js/weather.js';
+
+const items = SAMPLES, cat = id => items.find(i => i.id === id).category, tops = t => t.looks.map(l => l.ids.find(i => cat(i) === 'top'));
+const base = (over = {}) => bag.saneTrip({ place: 'Denver', start: '2027-01-05', days: 3, type: 'business', plans: bag.plansFor('business', over.days || 3), temp: 55, shoes: 2, ...over });
+const days = (start, temps) => ({ at: 1, days: Object.fromEntries(temps.map((temp, n) => [addDays(start, n), { temp, rain: 0 }])) });
+const packed = (t, more = {}) => ({ ...t, in: '2027-01-04T20:00:00Z', packed: Object.fromEntries(t.ids.map(i => [i, true])), ...more });
+const net = answer => { const real = globalThis.fetch, seen = []; globalThis.fetch = async url => { const u = new URL(url); seen.push(u); const a = answer(u); if (a instanceof Error) throw a; return { ok: true, json: async () => a }; }; return { seen, done: () => { globalThis.fetch = real; } }; };
+const hours = (from, to, temp) => { const time = [], apparent_temperature = [], precipitation_probability = []; for (let d = from; d <= to; d = addDays(d, 1)) for (let h = 0; h < 24; h++) { time.push(`${d}T${String(h).padStart(2, '0')}:00`); apparent_temperature.push(h < 8 || h > 20 ? -40 : temp(d)); precipitation_probability.push(h === 3 ? 100 : h === 15 ? 60 : 0); } return { hourly: { time, apparent_temperature, precipitation_probability } }; };
+
+test('A day’s weather is what it feels like from 8 AM to 8 PM, with the highest chance of rain in those hours', () => {
+  assert.deepEqual(byDay(hours('2027-01-05', '2027-01-06', d => d.endsWith('5') ? 40 : 61).hourly), { '2027-01-05': { temp: 40, rain: 60 }, '2027-01-06': { temp: 61, rain: 60 } });
+  assert.deepEqual(byDay(null), {}); assert.deepEqual(byDay({ time: ['2027-01-05T12:00'], apparent_temperature: [null] }), {});
+});
+test('Days within the forecast come from it, and days beyond it say that they are what is usual', async () => {
+  const n = net(u => hours(u.searchParams.get('start_date'), u.searchParams.get('end_date'), () => u.hostname.startsWith('archive') ? 30 : 50));
+  try {
+    const w = await cityWeather({ lat: 39.74, lon: -104.98 }, '2027-01-12', 5, '2026-12-29');
+    assert.deepEqual(Object.values(w).map(d => [d.temp, !!d.usual]), [[50, false], [50, false], [30, true], [30, true], [30, true]]);
+    const f = n.seen.find(u => u.hostname === 'api.open-meteo.com').searchParams; assert.deepEqual([f.get('start_date'), f.get('end_date')], ['2027-01-12', '2027-01-13']); // today and 15 days
+    assert.deepEqual(n.seen.filter(u => u.hostname.startsWith('archive')).map(u => u.searchParams.get('start_date')).sort(), ['2024-01-12', '2025-01-12', '2026-01-12']);
+  } finally { n.done(); }
+});
+test('Leap days, clock changes and the turn of the year don’t shift a trip', () => {
+  assert.equal(addDays('2026-12-30', 3), '2027-01-02'); assert.equal(addDays('2028-02-28', 1), '2028-02-29'); assert.equal(daysBetween('2027-03-13', '2027-03-15'), 2); assert.equal(daysBetween('2026-10-31', '2026-11-02'), 2); assert.equal(addDays('2026-11-01', 1), '2026-11-02');
+});
+test('City names are checked before use, and the service isn’t asked for one letter', async () => {
+  const n = net(() => ({ results: [{ name: 'Denver', admin1: 'Colorado', country: 'United States', country_code: 'US', latitude: 39.7392, longitude: -104.9847 }, { name: 'No place' }, null] }));
+  try { assert.deepEqual(await findCity('D'), []); assert.equal(n.seen.length, 0); assert.deepEqual(await findCity('Denver'), [{ name: 'Denver', region: 'Colorado', lat: 39.74, lon: -104.98 }]); } finally { n.done(); }
+  assert.ok(Math.abs(apartKm({ lat: 41.98, lon: -87.8 }, { lat: 39.74, lon: -104.98 }) - 1460) < 30);
+});
+test('Each day is dressed for its own weather and plan', () => {
+  const t = bag.plan(items, base({ weather: days('2027-01-05', [30, 80, 55]), plans: [{ plan: 'work', evening: false }, { plan: 'casual', evening: true }, { plan: 'work', evening: false }] }));
+  assert.deepEqual(t.looks.map(l => l.plan), ['work', 'casual', 'evening', 'work']); assert.deepEqual(t.looks.map(l => l.ids.some(i => cat(i) === 'layer')), [true, false, false, true]);
+  assert.deepEqual([...t.ids].sort(), [...new Set(t.looks.flatMap(l => l.ids))].sort());
+});
+test('A business trip fits a carry-on: two pairs of shoes at most, and no top twice', () => {
+  for (const temp of [20, 45, 60, 85]) for (let seed = 0; seed < 4; seed++) for (const n of [1, 3, 5]) {
+    const t = bag.plan(items, base({ days: n, temp }), seed), count = c => t.ids.filter(i => cat(i) === c).length;
+    assert.ok(count('shoes') <= 2 && count('bottom') <= 2, `${temp} ${n}`); if (n <= 3) assert.equal(new Set(tops(t)).size, n);
+  }
+});
+test('On the road only the suitcase counts, and a top that was worn doesn’t come back', () => {
+  const t = packed(bag.plan(items, base())), trips = new Map([['a', t]]), worn = new Map([['2027-01-05', { ids: t.looks[0].ids }]]);
+  const at = (day, w = new Map()) => bag.pool(items, trips, w, day).map(i => i.id);
+  assert.deepEqual(at('2027-01-05').sort(), [...t.ids].sort());
+  assert.deepEqual(at('2027-01-05', worn).sort(), [...t.ids].sort(), 'what was put on today stays on');
+  const next = at('2027-01-06', worn); assert.ok(!next.includes(tops(t)[0])); assert.ok(t.looks[0].ids.filter(i => cat(i) !== 'top').every(i => next.includes(i)));
+  assert.ok(bag.pool(items, new Map([['a', { ...t, again: '2027-01-06' }]]), worn, '2027-01-06').some(i => i.id === tops(t)[0]));
+  assert.ok(!at('2027-01-04').some(i => t.ids.includes(i)), 'the evening before, what is packed is packed'); assert.ok(!at('2027-01-09').some(i => t.ids.includes(i)), 'back, but not unpacked');
+  assert.equal(bag.pool(items, new Map([['a', { ...t, home: 'x' }]]), worn, '2027-01-09').length, items.length); assert.equal(bag.pool(items, new Map([['a', { ...t, off: 'x' }]]), worn, '2027-01-06').length, items.length);
+});
+test('A bag nobody confirmed changes nothing, and what was left at home isn’t suggested', () => {
+  const t = bag.plan(items, base()); assert.equal(bag.pool(items, new Map([['a', t]]), new Map(), '2027-01-05').length, items.length); assert.equal(bag.underway(new Map([['a', t]]), '2027-01-07')[0], 'a'); assert.equal(bag.underway(new Map([['a', t]]), '2027-01-08'), null);
+  const u = packed(t); u.packed[u.ids[0]] = false; assert.ok(!bag.pool(items, new Map([['a', u]]), new Map(), '2027-01-05').some(i => i.id === u.ids[0]));
+});
+test('A second trip doesn’t plan on what is still away or can’t be washed in time', () => {
+  const t = packed(bag.plan(items, base())), trips = new Map([['a', t]]), can = (start, today, list = items) => bag.packable(list, trips, start, today).map(i => i.id);
+  assert.ok(!can('2027-01-08', '2027-01-05').some(i => t.ids.includes(i))); assert.ok(!can('2027-01-09', '2027-01-05').some(i => t.ids.includes(i))); assert.equal(can('2027-01-10', '2027-01-05').length, items.length);
+  const dirty = items.map((i, n) => n ? i : { ...i, laundry: true }); assert.ok(!bag.packable(dirty, new Map(), '2027-01-06', '2027-01-05').some(i => i.id === dirty[0].id)); assert.equal(bag.packable(dirty, new Map(), '2027-01-07', '2027-01-05').find(i => i.id === dirty[0].id).laundry, false);
+});
+test('Swapping, adding and leaving out keep every outfit whole and the bag right', () => {
+  let t = bag.plan(items, base()); const whole = x => { for (const l of x.looks) { const c = l.ids.map(cat); assert.equal(c.filter(k => k === 'top').length, 1); assert.equal(c.filter(k => k === 'bottom').length, 1); assert.equal(new Set(c).size, c.length); assert.ok(l.ids.every(i => x.ids.includes(i))); } };
+  const top = tops(t)[0], next = bag.others(items, t, 0, top)[0]; let s = bag.swapIn(items, t, 0, top, next.id); whole(s); assert.ok(s.looks[0].ids.includes(next.id));
+  const more = items.find(i => i.category === 'top' && !t.ids.includes(i.id)); s = bag.putIn(items, t, more.id); assert.ok(s.ids.includes(more.id)); whole(s);
+  for (const id of t.ids) { s = bag.takeOut(items, t, id); assert.ok(s && !s.ids.includes(id), id); whole(s); assert.ok(!bag.plan(items, s, 3).ids.includes(id), 'Repack remembers what was refused'); }
+  const few = items.filter(i => i.category !== 'bottom' || i.id === t.ids.find(x => cat(x) === 'bottom')), f = bag.plan(few, base()); assert.equal(bag.takeOut(few, f, f.ids.find(x => cat(x) === 'bottom')), null);
+});
+test('Changing a day leaves the other days alone', () => {
+  const t = bag.plan(items, base()), s = bag.replan(items, t, 1, { evening: true }); assert.deepEqual(s.looks.map(l => [l.date, l.plan]), [['2027-01-05', 'work'], ['2027-01-06', 'work'], ['2027-01-06', 'evening'], ['2027-01-07', 'work']]);
+  assert.deepEqual([s.looks[0].ids, s.looks[3].ids], [t.looks[0].ids, t.looks[2].ids]); assert.deepEqual(bag.replan(items, s, 1, { evening: false }).looks.length, 3);
+});
+test('Staying longer dresses the extra day from the suitcase', () => {
+  const t = packed(bag.plan(items, base())), s = bag.stay(items, t); assert.equal(s.days, 4); assert.equal(s.plans.length, 4); assert.equal(s.looks.at(-1).date, '2027-01-08'); assert.ok(s.looks.at(-1).ids.every(i => t.ids.includes(i))); assert.deepEqual([...s.ids].sort(), [...t.ids].sort());
+  assert.equal(bag.underway(new Map([['a', s]]), '2027-01-08')[0], 'a');
+});
+test('Unpacking sends worn tops and bottoms to the wash and nothing else', () => {
+  const t = packed(bag.plan(items, base())), { wash, back } = bag.unpack(items, t, new Map([['2027-01-05', { ids: t.looks[0].ids }], ['2027-01-20', { ids: t.ids }]]));
+  assert.deepEqual(wash.map(i => i.id).sort(), t.looks[0].ids.filter(i => ['top', 'bottom'].includes(cat(i))).sort()); assert.equal(wash.length + back.length, t.ids.length);
+});
+test('A trip from before suitcases still opens, and a broken one doesn’t break the app', () => {
+  const old = bag.saneTrip({ place: 'Seattle', start: '2026-11-02', days: 4, work: 2, evenings: 1, shoes: 2, temp: 50, looks: [{ date: '2026-11-02', plan: 'work', ids: ['s-tee'] }], ids: ['s-tee'], seed: 0, packed: { 's-tee': true } });
+  assert.deepEqual(old.plans, [{ plan: 'work', evening: true }, { plan: 'work', evening: false }, { plan: 'casual', evening: false }, { plan: 'casual', evening: false }]); assert.equal(old.city, null); assert.equal(bag.tempOn(old, '2026-11-02'), 50); assert.ok(!old.in);
+  for (const bad of [null, {}, { start: 'x', days: 'x', plans: 'x', city: 'x', weather: { days: { x: 1, '2027-01-01': { temp: '9' } } }, looks: [null, { date: 1 }, { date: '2027-01-01', plan: '<b>', ids: [1, 'a'] }], ids: {}, packed: 3, extra: 1 }]) { const t = bag.saneTrip(bad); assert.ok(t.days >= 1 && t.plans.length === t.days); bag.underway(new Map([['a', t]]), '2027-01-01'); bag.pool(items, new Map([['a', t]]), new Map(), '2027-01-01'); }
+});
+test('A forecast that moves a lot marks those days', () => {
+  const t = bag.plan(items, base({ weather: days('2027-01-05', [60, 60, 60]) })), next = { ...t, weather: days('2027-01-05', [62, 40, 70]) }; assert.deepEqual(bag.shifted(next, t.weather), ['2027-01-06', '2027-01-07']);
+});

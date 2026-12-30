@@ -19,8 +19,8 @@ function check(list, pose, where) {
 }
 
 // The main button of a sheet is in view and really on top, without scrolling.
-async function onScreen(page, pose, name, where) {
-  const [b] = await boxes(page, `dialog [data-do=${name}]`);
+async function onScreen(page, pose, name, where, root = 'dialog') {
+  const [b] = await boxes(page, `${root} [data-do=${name}]`);
   assert.ok(b.y >= 0 && b.b <= pose.h - (pose.bottom || 0) + 1, `${where}: "${b.name}" needs scrolling to reach (${b.y | 0} to ${b.b | 0} of ${pose.h})`);
   assert.ok(await page.evaluate(([x, y, n]) => document.elementFromPoint(x, y)?.closest(`[data-do=${n}]`), [(b.x + b.r) / 2, (b.y + b.b) / 2, name]), `${where}: something covers "${b.name}"`);
 }
@@ -73,7 +73,12 @@ for (const [name, pose] of Object.entries(POSES)) {
     await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle');
     check(await boxes(page, 'dialog, dialog button, dialog input'), pose, `${name}, New Trip`); await onScreen(page, pose, 'pack', `${name}, New Trip`);
     const [list] = await boxes(page, 'dialog .list'); for (const b of await boxes(page, 'dialog .list button')) assert.ok(b.r <= list.r && b.x >= list.x, `${name}, New Trip: "${b.name}" is cut off`);
-    await page.click('[data-do=pack]'); await page.waitForSelector('.bag'); check(await boxes(page, '.page .head > *, .bag, .bag button, .list'), pose, `${name}, Trip`); assert.equal(await wide(), 0);
+    await page.waitForSelector('[data-city]'); check(await boxes(page, 'dialog button, dialog input'), pose, `${name}, New Trip with a city`); await onScreen(page, pose, 'pack', `${name}, New Trip with a city`);
+    await page.click('[data-do=pack]'); await page.waitForSelector('.bag'); check(await boxes(page, '.page .head > *, .offer, .offer button, .bag, .bag button, .list'), pose, `${name}, Trip`); assert.equal(await wide(), 0);
+    for (const [open, sel] of [['.days [data-day="0"]', 'a day'], ['[data-do=fill-bag]', 'the bag']]) { await page.click(open); check(await boxes(page, 'dialog, dialog .bar button, dialog .list button, dialog input, dialog .seg button'), pose, `${name}, ${sel}`); await page.click('dialog [data-do=close]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); }
+    await page.click('[data-do=delete-trip]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle'); await page.fill('#t-start', await page.evaluate(() => new Date().toLocaleDateString('en-CA'))); await page.click('[data-do=pack]'); await page.waitForSelector('.bag');
+    await page.click('[data-tab-to=today]'); check(await boxes(page, '.lead, .empty h2, .empty button'), pose, `${name}, an open suitcase`); await onScreen(page, pose, 'all-in', `${name}, an open suitcase`, '#view');
+    await page.click('[data-do=all-in]'); await page.waitForSelector('.hero'); check(await boxes(page, '.card, .card button'), pose, `${name}, Today on a trip`); await onScreen(page, pose, 'wear', `${name}, Today on a trip`, '#view'); assert.equal(await wide(), 0);
     assert.deepEqual(errors, []);
     await context.close();
   });
@@ -88,7 +93,7 @@ test('No piece of clothing sits on the fold when open sideways', async () => {
     await clear('.piece, .page button', 'Closet');
     await page.click('[data-tab-to=settings]'); await clear('.settings button, .settings .list', 'Settings');
     await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle'); await page.click('[data-do=pack]'); await page.waitForSelector('.bag');
-    await clear('.bag button, .days figure', 'a trip'); await page.click('[data-do=back]'); await clear('.trip', 'Trips');
+    await clear('.offer button, .bag button, .days figure, .list button, .page > .btn', 'a trip'); await page.click('[data-do=back]'); await clear('.trip', 'Trips');
     await context.close();
   }
 });

@@ -81,7 +81,8 @@ test('A closet with no clean shoes still gets outfits, and a trip', async () => 
   await page.click('[data-tab-to=closet]');
   for (const name of ['White Leather Sneakers', 'Brown Loafers', 'Black Leather Boots']) { await page.click(`.piece:has-text("${name}")`); await page.click('dialog [data-do=laundry]'); await shut(page); }
   await page.click('[data-tab-to=today]'); assert.equal(await page.locator('.hero .shoes').count(), 0); assert.equal(await page.locator('.hero .top').count(), 1);
-  await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); assert.equal(await page.textContent('#s-shoes'), '0'); await page.click('[data-do=pack]'); await page.waitForSelector('.bag');
+  await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle'); await page.click('[data-do=pack]'); await page.waitForSelector('.bag');
+  for (const name of ['Sneakers', 'Loafers', 'Boots']) assert.equal(await page.locator(`.bag [aria-label*="${name}"]`).count(), 0, 'shoes in the wash aren’t packed for tomorrow'); assert.ok(await page.locator('.days figure').count() >= 3);
   await context.close();
 });
 

@@ -3,7 +3,9 @@ import { draw, KINDS } from './art.js';
 import { SAMPLES } from './samples.js';
 import { paperFor, toLch, colorName } from './color.js';
 import { filterCloset, brandOptions, colorOptions } from './filter.js';
-import { outfits, reason, packTrip, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
+import { outfits, reason, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
+import { findCity, cityWeather, addDays, daysBetween, apartKm } from './weather.js';
+import * as bag from './suitcase.js';
 import { openStore } from './store.js';
 import { startSync } from './sync.js';
 import { openBatch, waiting, toCheck, sane, named, fingerprint, phone, NEW } from './batch.js';
@@ -33,7 +35,6 @@ function safeItem(i) {
   const category = Object.hasOwn(KINDS, i?.category) ? i.category : 'top';
   return { ...sane(i), category, kind: Object.hasOwn(KINDS[category], i?.kind) ? i.kind : Object.keys(KINDS[category])[0], color: /^#[0-9a-f]{6}$/i.test(i?.color) ? i.color : '#8a8f98', warmth: level(i?.warmth, 2), formality: level(i?.formality, 3), name: String(i?.name ?? ''), brand: String(i?.brand ?? ''), added: String(i?.added ?? '') };
 }
-const safeTrip = t => ({ ...t, temp: num(t?.temp, 55), days: num(t?.days, 1), looks: Array.isArray(t?.looks) ? t.looks : [], ids: Array.isArray(t?.ids) ? t.ids : [] });
 const each = (map, fn) => new Map([...map].map(([k, v]) => [k, fn(v)]));
 const samplesOn = () => S.settings.samples !== false;
 let itemCache;
@@ -47,7 +48,9 @@ function items() {
 const byId = id => items().find(i => i.id === id) || SAMPLES.find(i => i.id === id) || null;
 const NONE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>'); // while a photo comes down from the cloud
 const face = it => it.photo || it.original; // a photo that is still being worked on shows as it was taken
-const wearable = () => items().filter(i => !waiting(i));
+const owned = () => items().filter(i => !waiting(i));
+const trip = () => bag.underway(S.trips, today()); // [id, trip] while a trip is under way
+const wearable = () => bag.pool(owned(), S.trips, S.wears, today()); // what the user can put on today: the suitcase on a trip, what is at home otherwise
 const src = it => face(it) ? urls.get(face(it)) || NONE : draw(it.kind, it.color, it.pattern);
 const pic = (it, extra = '') => `<img src="${esc(src(it))}" alt="${esc(it.name)}" draggable="false" ${extra}>`;
 function wearStats() {
@@ -99,9 +102,9 @@ function slide(from, to) {
   if (d.some(x => Math.abs(x) > 1)) spring(to, p => ({ inset: d.map(x => `${x * (1 - p)}px`).join(' ') }), { response: 0.32, damping: 0.84, pseudo: '::before' });
 }
 const appear = el => el && !still() && el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.25, 0.05, 0.1, 1)' });
-function go(tab) {
+function go(tab, keep) {
   const same = S.tab === tab;
-  if (same && tab === 'trips') S.trip = null;
+  if (tab === 'trips' && !keep) S.trip = null;
   S.tab = tab; document.body.dataset.tab = tab; drawDock(); render(); scrollTo(0, 0);
   if (!same) appear(view);
 }
@@ -119,6 +122,8 @@ function tint() {
 /* Today */
 function refill(keep = false) {
   S.queue = outfits(wearable(), ctx()).map(pieces => ({ pieces }));
+  const t = trip()?.[1], look = t?.in && !S.around && t.looks.find(l => l.date === today() && l.plan === S.plan)?.ids; // on a trip, what was planned for the day comes first
+  if (look) { const all = wearable().filter(i => !i.laundry), on = look.map(id => all.find(i => i.id === id)); if (on.length > 1 && on.every(Boolean)) S.queue = [{ pieces: on }, ...S.queue.filter(q => q.pieces.map(i => i.id).sort().join() !== [...look].sort().join())]; }
   S.at = 0; S.picks = 0;
   if (!keep) S.outfit = S.queue[0]?.pieces || null;
 }
@@ -140,17 +145,52 @@ const clothLabel = (cat, it) => { const list = choices(cat); return `${LABEL[cat
 const shape = list => `${list.some(i => i.category === 'layer') ? '' : 'bare'} ${list.some(i => i.category === 'shoes') ? '' : 'barefoot'}`;
 const flat = (list, cls = '') => `<span class="flat ${cls} ${shape(list)}">${list.map(i => `<span class="cloth ${i.category}">${pic(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}</span>`).join('')}</span>`;
 const more = () => S.queue.map((q, i) => [q, i]).filter(([q]) => !q.pieces.every(p => S.outfit.some(o => o.id === p.id))).slice(0, 3).map(([q, i]) => `<button type="button" class="look" data-look="${i}" style="${mat(q.pieces)}" aria-label="${esc(q.pieces.map(p => p.name).join(', '))}">${flat(q.pieces)}</button>`).join('');
+// Today dresses from home or from a suitcase. When that changes (leaving, coming back, packing), it starts over with the right weather and plan.
+function whereabouts() {
+  const u = trip(), t = u?.[1], key = `${today()} ${t?.in ? u[0] + (t.again || '') + bag.inside(t).length : 'home ' + bag.onTheRoad(S.trips).size}`;
+  if (S.where === key) return; S.where = key; S.around = null;
+  if (t?.in) { S.temp = bag.tempOn(t, today()); S.plan = t.plans[daysBetween(t.start, today())]?.plan || S.plan; }
+  else { S.temp = Math.round(num(S.settings.temp, S.temp)); if (PLANS[S.settings.plan]) S.plan = S.settings.plan; }
+  refill(); const w = S.wears.get(today()), on = w?.ids?.map(byId).filter(Boolean); if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) S.outfit = on;
+}
+const upTo = day => day === today() ? 'today' : daysBetween(today(), day) === 1 ? 'tomorrow' : fromKey(day).toLocaleDateString('en-US', { weekday: 'long' });
+const wet = (t, day) => (t.weather.days[day]?.rain || 0) >= 50;
+// One line in the card that says where the clothes come from, or what to do about a suitcase.
+function caseLine() {
+  const u = trip(), back = bag.backFrom(S.trips, today()), soon = [...S.trips].find(([, t]) => !t.in && !t.home && !t.off && t.start === addDays(today(), 1));
+  const line = (text, what, label, id) => `<div class="around case" ${S.around ? 'hidden' : ''}><span>${icon('bag', 16)}${esc(text)}</span><button type="button" class="text small" data-do="${what}" data-id="${esc(id)}">${label}</button></div>`;
+  if (u?.[1].in) return line(`${u[1].place} suitcase${wet(u[1], today()) ? ', rain likely' : ''}`, 'open-trip', 'Open', u[0]);
+  if (back) return line(`Back from ${back[1].place}?`, 'unpack', 'Unpack', back[0]);
+  return soon ? line(`${soon[1].place} tomorrow`, 'open-trip', 'Pack', soon[0]) : '';
+}
+function drawAway(lead, [id, t]) { // a trip has begun, and nobody has said what is in the suitcase
+  const n = t.ids.filter(i => t.packed[i]).length, p = pieces(t.ids), b = (what, text, cls = '') => `<button type="button" class="btn ${cls}" data-do="${what}" data-id="${esc(id)}">${text}</button>`;
+  view.innerHTML = `<section class="today none">${lead}<div class="empty"><div class="ghost">${p.slice(0, 4).map(i => pic(i)).join('')}</div><h2>What’s in your ${esc(t.place)} suitcase?</h2><p class="quiet">Until ${upTo(bag.lastDay(t))}, Today suggests only what you brought. ${n && n < p.length ? `You ticked ${n} of ${p.length} pieces.` : ''}</p><div class="tools">${b('all-in', 'Everything’s In', 'main')}${n && n < p.length ? b('ticked-in', 'Only What I Ticked') : ''}${b('open-trip', 'Check the List')}${b('not-gone', 'I Didn’t Go')}</div></div></section>`;
+}
 function drawToday() {
+  whereabouts(); S.drawn = S.where;
   const day = new Date().toLocaleDateString('en-US', { weekday: 'long' });
   const lead = `<header class="lead"><h1>${day}</h1><button type="button" class="deg" data-do="weather" aria-label="${S.temp} degrees. Change the weather, layer and shoes.">${S.temp}<span>°</span></button></header>`;
+  const u = trip(); if (u && !u[1].in) return drawAway(lead, u);
   const need = missing();
+  if ((need.length || !S.outfit) && u) { // in a suitcase, something can run out
+    const t = u[1], had = need.includes('top') && bag.inside(t).some(i => byId(i)?.category === 'top');
+    view.innerHTML = `<section class="today none">${lead}<div class="empty"><h2>${had ? 'Every top has been worn' : `No ${need[0] || 'outfit'} in your suitcase`}</h2><p class="quiet">${had ? `All the tops in your ${esc(t.place)} suitcase have had their day.` : 'An outfit needs a top and a bottom.'}</p><div class="tools">${had ? '<button type="button" class="btn main" data-do="again">Wear One Again</button>' : ''}<button type="button" class="btn" data-do="open-trip" data-id="${esc(u[0])}">Open the Suitcase</button></div></div></section>`;
+    return;
+  }
+  const away = need.length && ([...S.trips].find(([, t]) => t.in && !t.home && !t.off)); // what is missing may still be in a suitcase
+  if (away) {
+    const done = bag.lastDay(away[1]) < today();
+    view.innerHTML = `<section class="today none">${lead}<div class="empty"><h2>${need.includes('top') ? 'No tops at home' : 'No pants at home'}</h2><p class="quiet">${done ? `Unpack your ${esc(away[1].place)} suitcase to dress from everything again.` : `They’re in your ${esc(away[1].place)} suitcase, or in the wash.`}</p><div class="tools"><button type="button" class="btn main" data-do="${done ? 'unpack' : 'open-trip'}" data-id="${esc(away[0])}">${done ? 'Unpack' : 'Open the Suitcase'}</button></div></div></section>`;
+    return;
+  }
   if (need.length || !S.outfit) {
     view.innerHTML = `<section class="today none">${lead}<div class="empty"><div class="ghost">${[['shirt', '#f4f4f1'], ['trousers', '#cfc3a9'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>${need.length === 2 ? 'Your closet is empty' : 'Almost enough for an outfit'}</h2><p class="quiet">An outfit needs a top and a bottom. Shoes and layers are welcome, not required. ${need.length === 1 ? `Still missing: a ${need[0]}.` : ''}</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div></section>`;
     return;
   }
   view.innerHTML = `<section class="today"><div class="flat hero ${shape(S.outfit)}">${S.outfit.map(i => `<button type="button" class="cloth ${i.category}" data-swipe="${i.category}" data-item="${esc(i.id)}" aria-label="${esc(clothLabel(i.category, i))}">${pic(i).replace(/alt="[^"]*"/, 'alt=""')}</button>`).join('')}</div>${lead}
   <div class="card glass">${seg('plan', PLANS, S.plan, 'Plan')}
-  <div class="around" ${S.around ? '' : 'hidden'}><span>Built around ${esc(byId(S.around)?.name)}</span><button type="button" class="text" data-do="unpin" aria-label="Stop building around this piece">${icon('x', 16)}</button></div>
+  <div class="around" ${S.around ? '' : 'hidden'}><span>Built around ${esc(byId(S.around)?.name)}</span><button type="button" class="text" data-do="unpin" aria-label="Stop building around this piece">${icon('x', 16)}</button></div>${caseLine()}
   <p class="why" aria-live="polite">${why()}</p>
   <div class="acts"><button type="button" class="btn main" data-do="wear">${wearLabel()}</button><span class="also"><button type="button" class="round" data-do="shuffle" aria-label="Show Another Outfit">${icon('shuffle')}</button>${connected() ? `<button type="button" class="round" data-do="ask" aria-label="Style Me">${icon('wand')}</button>` : ''}</span></div></div>
   <div class="more"><h2>Also good today</h2><div class="looks">${more()}</div></div></section>`;
@@ -204,7 +244,7 @@ function change(cat, dir, how) {
   const list = choices(cat), i = list.findIndex(x => x.id === slot(cat)?.id), it = list[(i + dir + list.length) % list.length];
   if (!it || list.length < 2) return false;
   S.outfit = S.outfit.map(p => p.category === cat ? it : p);
-  if (S.around && byId(S.around)?.category === cat) { S.around = null; $('.around').hidden = true; }
+  if (S.around && byId(S.around)?.category === cat) { S.around = null; $('.around').hidden = true; $('.case')?.removeAttribute('hidden'); }
   swap(it, dir, how); captions();
   return true;
 }
@@ -360,20 +400,40 @@ function fly(from, to, at) { // `at` is where it starts, when the sheet around i
 }
 
 function weatherSheet() {
-  openSheet('Weather', `<div class="field"><span>Feels like <output id="t-out">${S.temp}</output>°F</span><input type="range" id="temp" min="0" max="105" value="${S.temp}" aria-label="Temperature"></div>
-  <button type="button" class="btn wide" data-do="locate">Use My Location</button>
+  const u = trip(), t = u?.[1].in ? u[1] : null, was = S.temp;
+  openSheet('Weather', `<div class="field"><span>Feels like <output id="t-out">${S.temp}</output>°F${t ? ` in ${esc(t.place)}` : ''}</span><input type="range" id="temp" min="0" max="105" value="${S.temp}" aria-label="Temperature"></div>
+  ${t ? (t.city ? `<button type="button" class="btn wide" data-do="trip-weather" data-id="${esc(u[0])}">Use the Forecast for ${esc(t.place)}</button>` : '') : '<button type="button" class="btn wide" data-do="locate">Use My Location</button>'}
   <fieldset><legend>Layer</legend>${seg('layer', { auto: 'By Weather', on: 'Always', off: 'Never' }, S.layer, 'Layer')}</fieldset>
   <fieldset><legend>Shoes</legend>${seg('shoes', { on: 'Include', off: 'Leave Out' }, S.shoes, 'Shoes')}</fieldset>
-  <p class="quiet small">Outfits add a layer below 66°.</p>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { refill(); render(); saveSettings({ temp: S.temp, layer: S.layer, shoes: S.shoes, tempDay: today() }); } });
+  <p class="quiet small">Outfits add a layer below 66°.</p>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => {
+    refill(); if (t) { if (S.temp !== was) setTrip(u[0], now => ({ ...now, weather: { ...now.weather, days: { ...now.weather.days, [today()]: { ...now.weather.days[today()], temp: S.temp, hand: true } } } })); saveSettings({ layer: S.layer, shoes: S.shoes }); }
+    else saveSettings({ temp: S.temp, layer: S.layer, shoes: S.shoes, tempDay: today() });
+    render();
+  } });
 }
+// Where home is, to the half degree: enough to tell home from away, too coarse for an address. It stays on this phone and never syncs.
+function homeBase(at, asked) {
+  try {
+    if (at) localStorage.setItem('valet-home', JSON.stringify({ lat: Math.round(at.lat * 2) / 2, lon: Math.round(at.lon * 2) / 2, asked }));
+    const h = JSON.parse(localStorage.getItem('valet-home')); return Number.isFinite(h?.lat) && Number.isFinite(h?.lon) ? h : null;
+  } catch { return null; }
+}
+const FAR = 150; // km from home that count as being away
 async function locate(quiet) {
   try {
-    const pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { timeout: 10000, maximumAge: 9e5 }));
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.coords.latitude.toFixed(2)}&longitude=${pos.coords.longitude.toFixed(2)}&current=apparent_temperature&temperature_unit=fahrenheit`);
+    const pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { timeout: 10000, maximumAge: 9e5 })), here = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+    const home = homeBase(); if (!home) homeBase(here);
+    else if (!trip() && apartKm(home, here) > FAR && home.asked !== today()) { homeBase(home, today()); toast('You seem to be away from home', 'Tell Valet', () => awaySheet(here)); }
+    if (trip()?.[1].in) return; // a trip has its own forecast
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${here.lat.toFixed(2)}&longitude=${here.lon.toFixed(2)}&current=apparent_temperature&temperature_unit=fahrenheit`);
     S.temp = Math.round((await r.json()).current.apparent_temperature);
     if (sheet.open && $('#temp')) { $('#temp').value = S.temp; $('#t-out').textContent = S.temp; } else if (quiet && !wornNow()) { refill(); render(); }
     saveSettings({ temp: S.temp, geo: true, tempDay: today() });
   } catch { if (!quiet) toast('Couldn’t get your weather. Set it with the slider instead.'); }
+}
+function awaySheet(here) {
+  S.here = here;
+  openSheet('Away From Home', `<p>Today is suggesting clothes from your closet at home. If you brought a suitcase, say what’s in it.</p><div class="big"><button type="button" data-do="trip-here">${icon('bag', 28)}<span><b>I Have a Suitcase</b><span>Say where you are and what you brought</span></span></button><button type="button" data-do="home-here">${icon('hanger', 28)}<span><b>This Is Home Now</b><span>My clothes are here with me</span></span></button></div>`);
 }
 
 let asking = null;
@@ -404,7 +464,8 @@ function itemSheet(id, grow) {
   const { count, last } = wearStats(), n = count[id] || 0;
   openSheet(it.name, `<div class="mat" style="${mat([it])}">${pic(it)}</div>
   <p class="quiet">${n ? `Worn ${n === 1 ? 'once' : n + ' times'}, last on ${longDate(last[id])}.` : 'Not worn yet.'}${it.brand ? ` ${esc(it.brand)}.` : ''}</p>
-  <button type="button" class="btn main wide" data-do="around" data-id="${esc(id)}" ${it.laundry || waiting(it) ? 'disabled' : ''}>Build an Outfit Around It</button>
+  <button type="button" class="btn main wide" data-do="around" data-id="${esc(id)}" ${wearable().some(i => i.id === id && !i.laundry) ? '' : 'disabled'}>Build an Outfit Around It</button>
+  ${trip()?.[1].in && !bag.inside(trip()[1]).includes(id) ? '<p class="quiet small">This one is at home.</p>' : !trip()?.[1].in && bag.onTheRoad(S.trips).has(id) ? '<p class="quiet small">This one is in a suitcase.</p>' : ''}
   ${toCheck(it) ? '<button type="button" class="btn wide" data-do="check">Take a Look</button>' : ''}
   ${S.tab === 'today' && choices(it.category).length > 1 ? `<button type="button" class="btn wide" data-do="swap" data-cat="${it.category}">Swap for Another</button>` : ''}
   ${S.tab === 'today' && it.category === 'shoes' ? '<button type="button" class="btn wide" data-do="no-shoes">Leave Shoes Out</button>' : ''}
@@ -450,8 +511,9 @@ async function addMany(files) {
 function busyNote() {
   const { saving, left, most, message, check } = S.batch, look = check ? `<button type="button" class="text small" data-do="check">Check ${check}</button>` : '';
   if (saving) return `<div class="busy"><p class="small"><b>Saving photo ${Math.min(saving.done + 1, saving.of)} of ${saving.of}</b><br>Keep Valet open for a moment.</p><div class="meter"><i style="width:${saving.done / saving.of * 100}%"></i></div></div>`;
+  const wash = items().filter(i => i.laundry && !i.sample).length;
   if (left) return `<div class="busy"><p class="small" role="status"><b>${left} ${left === 1 ? 'photo' : 'photos'} to go</b><br>${esc(message || 'You can use Valet meanwhile. If you close it, this goes on next time.')}</p><div class="meter"><i style="width:${(1 - left / Math.max(most, left)) * 100}%"></i></div></div>${look}`;
-  return check ? `<p class="small">${check === 1 ? 'One photo needs' : `${check} photos need`} a quick look.</p>${look}` : '';
+  return check ? `<p class="small">${check === 1 ? 'One photo needs' : `${check} photos need`} a quick look.</p>${look}` : wash > 1 && account() && !account().expired ? `<p class="small">${wash} pieces are in the wash.</p><button type="button" class="text small" data-do="clean">All Clean</button>` : '';
 }
 function onBatch(s) {
   const had = !!busyNote(); S.batch = s;
@@ -728,47 +790,173 @@ function editPiece(id, back) { const it = byId(id); if (!it) return; D = blank({
 function nextPhoto() { D = blank({ files: D.files, n: D.n + 1, light: !D.files[D.n + 1].images }); loadPhoto(); }
 /* Trips */
 const pieces = ids => (ids || []).map(byId).filter(Boolean);
-const span = t => { const a = fromKey(t.start), b = new Date(a); b.setDate(b.getDate() + t.days - 1); return t.days === 1 ? longDate(t.start) : `${longDate(t.start)} to ${longDate(dayKey(b))}`; };
+const span = t => t.days === 1 ? longDate(t.start) : `${longDate(t.start)} to ${longDate(bag.lastDay(t))}`;
+const packing = (id, t) => bag.packable(owned(), S.trips, t.start, today(), id); // what could go on this trip
+// Changes a trip from how it is right now, because its weather may have arrived meanwhile.
+function setTrip(id, fn) { const t = S.trips.get(id); if (!t) return null; const now = bag.saneTrip(fn(t)); S.trips.set(id, now); write(() => store.set('trips', id, now)); return now; }
+const over = t => t.home || t.off || !t.in && bag.lastDay(t) < today();
+const stateOf = t => t.off ? 'Didn’t go' : t.home ? 'Unpacked' : t.in ? (bag.lastDay(t) < today() ? 'Ready to unpack' : t.start <= today() ? 'You’re there now' : 'Packed') : bag.lastDay(t) < today() ? 'Past' : 'Not packed yet';
 function drawTrips() {
   const t = S.trip && S.trips.get(S.trip);
   if (t) return drawTrip(S.trip, t);
-  const list = [...S.trips].sort((a, b) => b[1].start.localeCompare(a[1].start));
-  view.innerHTML = `<section class="page"><header class="head"><h1>Trips</h1>${list.length ? `<button type="button" class="btn" style="min-height:44px" data-do="new-trip">Plan a Trip</button>` : ''}</header>
-  <div class="trips">${list.map(([id, t]) => { const p = pieces(t.ids); return `<button type="button" class="trip" style="${mat(p)}" data-trip="${esc(id)}"><span class="trip-text"><strong>${esc(t.place)}</strong><span class="small">${span(t)}</span><span class="small">${p.length} pieces, ${t.looks.length} looks</span></span>${flat(pieces(t.looks[0]?.ids))}</button>`; }).join('')}</div>
-  ${list.length ? '' : `<div class="empty"><div class="ghost">${[['blazer', '#253253'], ['trousers', '#cfc3a9'], ['shirt', '#dfe9f5', 'pinstriped'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>Pack less, repeat smarter</h2><p class="quiet">Say where, how long and what’s planned. Valet finds the fewest pieces that cover every day.</p><button type="button" class="btn main" data-do="new-trip">Plan a Trip</button></div>`}</section>`;
+  const card = ([id, t]) => { const p = pieces(t.ids); return `<button type="button" class="trip" style="${mat(p)}" data-trip="${esc(id)}"><span class="trip-text"><strong>${esc(t.place)}</strong><span class="small">${span(t)}</span><span class="small">${stateOf(t)}, ${pieceCount(p.length).toLowerCase()}</span></span>${flat(pieces(t.looks[0]?.ids))}</button>`; };
+  const all = [...S.trips], next = all.filter(([, t]) => !over(t)).sort((a, b) => a[1].start.localeCompare(b[1].start)), past = all.filter(([, t]) => over(t)).sort((a, b) => b[1].start.localeCompare(a[1].start));
+  view.innerHTML = `<section class="page"><header class="head"><h1>Trips</h1>${all.length ? '<button type="button" class="btn" style="min-height:44px" data-do="new-trip">Plan a Trip</button>' : ''}</header>
+  ${next.length ? `<div class="trips">${next.map(card).join('')}</div>` : ''}${past.length ? `${next.length ? '<h2>Before</h2>' : ''}<div class="trips">${past.map(card).join('')}</div>` : ''}
+  ${all.length ? '' : `<div class="empty"><div class="ghost">${[['blazer', '#253253'], ['trousers', '#cfc3a9'], ['shirt', '#dfe9f5', 'pinstriped'], ['loafers', '#6d4128']].map(a => `<img alt="" src="${draw(...a)}">`).join('')}</div><h2>Pack less, repeat smarter</h2><p class="quiet">Say where and how long. Valet checks the weather, finds the fewest pieces that cover every day, and dresses you from your suitcase while you’re away.</p><button type="button" class="btn main" data-do="new-trip">Plan a Trip</button></div>`}</section>`;
+}
+const EXTRAS = t => ['Underwear, ' + (t.days + 1), 'Socks, ' + (t.days + 1) + ' pairs', 'Sleepwear', 'Toiletries', 'Chargers'];
+const leftToPack = t => pieces(t.ids).filter(i => !t.packed[i.id]).length + EXTRAS(t).filter(e => !t.packed[e]).length;
+const leftText = t => { const n = leftToPack(t); return n ? `${n} left to pack` : 'All packed'; };
+const dayName = k => fromKey(k).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
+const skies = (t, day) => { const w = t.weather.days[day]; return w ? `${w.temp}°${w.rain >= 50 ? ', rain' : ''}${w.usual ? ', usually' : ''}` : `${t.temp}°`; };
+function tripNote(id, t) {
+  const b = (what, text, main) => `<button type="button" class="btn ${main ? 'main' : ''}" data-do="${what}" data-id="${esc(id)}">${text}</button>`, box = (text, ...buttons) => `<div class="offer"><p>${text}</p>${buttons.some(Boolean) ? `<div class="tools">${buttons.join('')}</div>` : ''}</div>`, now = today(), last = bag.lastDay(t);
+  if (t.off) return box('You didn’t go on this trip.');
+  if (t.home) return box(`Unpacked on ${longDate(dayKey(new Date(t.home)))}.`);
+  if (t.in && last < now) return box('Welcome back. What you wore goes to the wash, and the rest back to the closet.', b('unpack', 'Unpack', true));
+  if (t.in && t.start <= now) return box(`Today dresses you from this suitcase until ${upTo(last)}. Tap a piece that isn’t here after all.`, b('stay', 'Staying Longer'), b('unpack', 'Unpack Now'));
+  if (t.in) return box(`Packed. From ${upTo(t.start) === 'tomorrow' ? 'tomorrow' : longDate(t.start)}, Today suggests only what’s in here.`, b('open-bag', 'Open It Again'));
+  if (last < now) return box('This trip is over, and its suitcase was never closed.');
+  return box(`Tick each piece as it goes in${t.ids.some(i => t.packed[i]) ? '' : ', or close the suitcase in one go'}.`, b('all-in', 'Everything’s In', true));
 }
 function drawTrip(id, t) {
-  const p = pieces(t.ids), done = t.packed || {}, extras = ['Underwear, ' + (t.days + 1), 'Socks, ' + (t.days + 1) + ' pairs', 'Sleepwear', 'Toiletries', 'Chargers'];
-  const left = p.filter(i => !done[i.id]).length + extras.filter(e => !done[e]).length;
-  const name = { work: 'Work', casual: 'Casual', evening: 'Evening' };
-  view.innerHTML = `<section class="page"><header class="head"><button type="button" class="round" data-do="back" aria-label="All Trips">${icon('left', 20)}</button><button type="button" class="btn" style="min-height:44px" data-do="repack">${icon('shuffle', 18)}Repack</button></header>
-  <div><h1>${esc(t.place)}</h1><p class="quiet" style="margin-top:6px">${span(t)}, around ${t.temp}°</p></div>
-  <div class="row"><h2>${p.length} pieces, ${t.looks.length} looks</h2><span class="quiet small" id="left">${left ? left + ' left to pack' : 'All packed'}</span></div>
-  <div class="bag" style="${mat(p)}">${p.map(i => `<button type="button" data-pack="${esc(i.id)}" aria-pressed="${!!done[i.id]}" aria-label="${esc(i.name)}, packed">${pic(i)}<span class="tick">${icon('check', 14)}</span></button>`).join('')}</div>
-  <h2>Each day</h2><div class="days">${t.looks.map(l => { const w = pieces(l.ids), d = fromKey(l.date); return `<figure><div class="look" style="${mat(w)}">${flat(w)}</div><figcaption><b>${d.toLocaleDateString('en-US', { weekday: 'short' })} ${d.getDate()}</b> ${name[l.plan]}</figcaption></figure>`; }).join('')}</div>
-  <h2>Also pack</h2><div class="list">${extras.map(e => `<button type="button" data-pack="${esc(e)}" aria-pressed="${!!done[e]}"><span>${esc(e)}</span><i class="box">${icon('check', 14)}</i></button>`).join('')}</div>
+  const p = pieces(t.ids), open = !t.in && !over(t), moved = (t.moved || []).filter(d => d >= today()), blind = !over(t) && !Object.keys(t.weather.days).length, usual = Object.values(t.weather.days).some(w => w.usual), tops = p.filter(i => i.category === 'top').length;
+  view.innerHTML = `<section class="page"><header class="head"><button type="button" class="round" data-do="back" aria-label="All Trips">${icon('left', 20)}</button>${open ? `<button type="button" class="btn" style="min-height:44px" data-do="repack" data-id="${esc(id)}">${icon('shuffle', 18)}Repack</button>` : ''}</header>
+  <div><h1>${esc(t.place)}</h1><p class="quiet" style="margin-top:4px">${[t.city?.region, span(t), t.type === 'business' ? 'business' : 'leisure'].filter(Boolean).map(esc).join(', ')}</p></div>
+  ${tripNote(id, t)}
+  ${moved.length && !over(t) ? `<div class="note"><p class="small">The forecast for ${moved.map(dayName).join(' and ')} changed since this was planned.</p>${open ? `<button type="button" class="text small" data-do="repack" data-id="${esc(id)}">Repack</button>` : ''}</div>` : ''}
+  ${blind ? `<div class="note"><p class="small">${t.city ? `No forecast yet, so this is planned for ${t.temp}°.` : `Planned for ${t.temp}°. Tap a day to change its weather.`}</p>${t.city ? `<button type="button" class="text small" data-do="trip-weather" data-id="${esc(id)}">Try Again</button>` : ''}</div>` : ''}
+  ${!over(t) && tops < t.days ? `<p class="small">${tops === 1 ? 'There is one top' : `There are ${tops} tops`} for ${t.days} days, so ${t.days - tops === 1 ? 'one day repeats' : 'some days repeat'}.</p>` : ''}
+  <div class="row"><h2>${pieceCount(p.length)}</h2><span class="quiet small" id="left">${open ? leftText(t) : ''}</span></div>
+  <div class="bag ${t.in ? 'closed' : ''}" style="${mat(p)}">${p.map(i => `<button type="button" data-pack="${esc(i.id)}" ${over(t) ? 'disabled' : ''} aria-pressed="${!!t.packed[i.id]}" aria-label="${esc(i.name)}, ${t.in ? 'in the suitcase' : 'packed'}">${pic(i)}<span class="tick">${icon('check', 14)}</span>${t.in && !t.packed[i.id] ? '<span class="stay">At home</span>' : ''}</button>`).join('')}</div>
+  ${over(t) ? '' : '<button type="button" class="btn wide" data-do="fill-bag">Add or Remove Pieces</button>'}
+  <h2>Each day</h2>${usual ? '<p class="quiet small" style="margin-top:-12px">Too far ahead for a forecast, so some days show what’s usual there. It updates by itself.</p>' : ''}<div class="days">${t.looks.map(l => { const w = pieces(l.ids); return `<figure><button type="button" class="look" data-day="${daysBetween(t.start, l.date)}" ${over(t) ? 'disabled' : ''} style="${mat(w)}" aria-label="${dayName(l.date)}, ${PLANS[l.plan]}, ${skies(t, l.date)}. Change.">${flat(w)}</button><figcaption><b>${dayName(l.date)}</b> ${PLANS[l.plan]}<br>${skies(t, l.date)}</figcaption></figure>`; }).join('')}</div>
+  <h2>Also pack</h2><div class="list">${EXTRAS(t).map(e => `<button type="button" data-pack="${esc(e)}" ${over(t) ? 'disabled' : ''} aria-pressed="${!!t.packed[e]}"><span>${esc(e)}</span><i class="box">${icon('check', 14)}</i></button>`).join('')}</div>
   <button type="button" class="btn red wide" data-do="delete-trip">Delete Trip</button></section>`;
 }
-let T = null;
-const steps = { days: [1, 21], work: [0, 21], evenings: [0, 21], shoes: [0, 3] };
-function tripSheet() {
-  if (missing().length) return toast('Add at least one top and one bottom first.');
-  const d = new Date(); d.setDate(d.getDate() + 7);
-  T = { place: '', start: dayKey(d), days: 4, work: 2, evenings: 1, shoes: S.shoes === 'off' || !choices('shoes').length ? 0 : 2, temp: 55 };
-  const step = (k, label) => `<div><span>${label}</span><span class="step"><button type="button" class="round" data-step="${k}" data-by="-1" aria-label="Fewer: ${label}">${icon('minus', 16)}</button><output id="s-${k}">${T[k]}</output><button type="button" class="round" data-step="${k}" data-by="1" aria-label="More: ${label}">${icon('plus', 16)}</button></span></div>`;
-  openSheet('New Trip', `<label class="field"><span>Where</span><input class="in" id="t-place" placeholder="Seattle" maxlength="40" autocomplete="off"></label>
+
+/* A new trip */
+let T = null, cityTimer;
+const backText = () => T.days === 1 ? 'Back the same day' : `Back on ${fromKey(addDays(T.start, T.days - 1)).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}`;
+const past = () => [...S.trips.values()].sort((a, b) => b.start.localeCompare(a.start)), usualDays = type => past().find(t => t.type === type && !t.off && type === 'leisure')?.days || bag.TYPES[type].days;
+function tripSheet({ start } = {}) {
+  const have = new Set(owned().map(i => i.category)); if (!have.has('top') || !have.has('bottom')) return toast('Add at least one top and one bottom first.');
+  const type = past()[0]?.type || 'business', been = [...new Map(past().filter(t => t.city).map(t => [t.place, t])).values()].slice(0, 3);
+  T = { place: '', city: null, start: start || addDays(today(), 1), type, days: usualDays(type), temp: S.temp, found: [], own: false, hand: false };
+  openSheet('New Trip', `<label class="field"><span>Where</span><input class="in" id="t-place" placeholder="Denver" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done"></label>
+  <div class="chips" id="t-cities">${been.map((t, n) => `<button type="button" data-repeat="${esc(t.place)}">${n ? '' : 'Repeat '}${esc(t.place)}</button>`).join('')}</div>
+  ${seg('type', { business: 'Business', leisure: 'Leisure' }, type, 'Kind of trip')}
   <label class="field"><span>Leaving</span><input class="in" type="date" id="t-start" value="${T.start}"></label>
-  <div class="list">${step('days', 'Days')}${step('work', 'Work days')}${step('evenings', 'Evenings out')}${step('shoes', 'Most pairs of shoes')}</div>
-  <div class="field"><span>Daytime feels like <output id="tt-out">${T.temp}</output>°F</span><input type="range" id="t-temp" min="0" max="105" value="${T.temp}" aria-label="Expected temperature"></div>
-  <button type="button" class="btn main wide" data-do="pack">Pack My Bag</button>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>' });
+  <div class="list"><div><span>Days<span class="small quiet" id="t-back" style="display:block">${backText()}</span></span><span class="step"><button type="button" class="round" data-step="days" data-by="-1" aria-label="Fewer days">${icon('minus', 16)}</button><output id="s-days">${T.days}</output><button type="button" class="round" data-step="days" data-by="1" aria-label="More days">${icon('plus', 16)}</button></span></div></div>
+  <div class="field" id="t-hand" hidden><p class="small" role="status">Valet can’t look up the weather there right now, so set it yourself.</p><span>Daytime feels like <output id="tt-out">${T.temp}</output>°F</span><input type="range" id="t-temp" min="0" max="105" value="${T.temp}" aria-label="Expected temperature"></div>
+  <button type="button" class="btn main wide" data-do="pack">Pack My Bag</button>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { T = null; clearTimeout(cityTimer); } });
+}
+const cityName = c => [c.name, c.region].filter(Boolean).join(', ');
+function lookForCity(text) {
+  T.city = null; clearTimeout(cityTimer); const mine = T;
+  cityTimer = setTimeout(async () => {
+    const found = text.trim().length > 2 ? await findCity(text).catch(() => []) : [], box = $('#t-cities'); if (T !== mine || !box || $('#t-place').value !== text) return;
+    T.found = found; box.innerHTML = found.slice(0, 4).map((c, n) => `<button type="button" data-city="${n}">${esc(cityName(c))}</button>`).join('');
+  }, 300);
+}
+function pickCity(n) { const c = T.found[n]; if (!c) return; T.city = c; $('#t-place').value = cityName(c); $('#t-cities').innerHTML = ''; $('#t-hand').hidden = true; $('#t-place').blur(); }
+function setType(type) { T.type = type; if (!T.own) T.days = usualDays(type); $('#s-days').textContent = T.days; $('#t-back').textContent = backText(); }
+function repeatTrip(place) {
+  const t = past().find(x => x.place === place && x.city); if (!t) return;
+  Object.assign(T, { city: t.city, type: t.type, days: t.days, own: true, plans: t.plans }); $('#t-place').value = cityName(t.city); $('#t-cities').innerHTML = ''; $('#s-days').textContent = T.days; $('#t-back').textContent = backText();
+  $$('[data-seg=type]', sheet).forEach(x => x.setAttribute('aria-pressed', x.dataset.value === t.type));
 }
 async function pack() {
-  T.place = $('#t-place').value.trim() || 'Trip'; T.start = $('#t-start').value || T.start;
-  const plan = packTrip(wearable(), T); if (!plan) return toast('Not enough clean clothes for this trip.');
-  const id = 't-' + Date.now().toString(36), t = { ...T, ...plan, seed: 0, packed: {} };
-  S.trips.set(id, t); S.trip = id; closeSheet(); render(); scrollTo(0, 0); appear(view); write(() => store.set('trips', id, t));
+  const mine = T, btn = $('[data-do=pack]', sheet), typed = $('#t-place').value.trim(); T.start = $('#t-start').value || T.start; if (!typed) { $('#t-place').focus(); return toast('Say where you’re going first.'); }
+  btn.disabled = true; btn.textContent = 'Checking the weather…';
+  const city = T.city || (T.hand ? null : (await findCity(typed).catch(() => []))[0]) || null, weather = city && await cityWeather(city, T.start, T.days, today()).catch(() => null);
+  if (T !== mine) return; btn.disabled = false; btn.textContent = 'Pack My Bag';
+  if (!weather && !T.hand) { T.city = city; T.hand = true; $('#t-hand').hidden = false; $('#t-hand').scrollIntoView({ block: 'nearest' }); return; } // the next tap goes on with the slider
+  const id = 't-' + Date.now().toString(36), plans = T.plans?.length === T.days && past().find(t => t.plans === T.plans)?.type === T.type ? T.plans : bag.plansFor(T.type, T.days), base = bag.saneTrip({ place: city?.name || typed, city, start: T.start, days: T.days, type: T.type, plans, temp: T.temp, shoes: S.shoes === 'off' ? 0 : 2, weather: { at: weather ? Date.now() : 0, days: weather || {} } });
+  const made = bag.plan(packing(id, base), base); if (!made) return toast('Not enough clean clothes for this trip.');
+  S.trips.set(id, made); S.trip = id; closeSheet(); go('trips', true); appear(view); write(() => store.set('trips', id, made));
 }
-function saveTrip(patch) { const t = { ...S.trips.get(S.trip), ...patch }; S.trips.set(S.trip, t); write(() => store.set('trips', S.trip, t)); return t; }
+
+/* The bag */
+const redrawTrip = () => { const y = scrollY; render(); scrollTo(0, y); };
+function tick(b, what) {
+  const id = S.trip, t = S.trips.get(id); if (t.in && t.ids.includes(what)) return caseSheet(what);
+  const on = !t.packed[what], now = setTrip(id, x => ({ ...x, packed: { ...x.packed, [what]: on } }));
+  b.setAttribute('aria-pressed', on); $('#left').textContent = t.in ? '' : leftText(now);
+  if (on && !now.in && now.ids.every(i => now.packed[i])) closeBag(id, true); // the last piece closes it
+}
+function closeBag(id, all) {
+  const t = setTrip(id, x => ({ ...x, in: new Date().toISOString(), packed: all ? { ...x.packed, ...Object.fromEntries(x.ids.map(i => [i, true])) } : x.packed })); if (!t) return;
+  washed(bag.inside(t));
+  render(); if (S.tab === 'today') arrive(); else if (t.start > today()) toast(`Packed. From ${upTo(t.start)}, Today uses this suitcase.`, 'Undo', () => { setTrip(id, x => ({ ...x, in: null })); render(); });
+}
+// What goes into a suitcase came out of the wash.
+const washed = ids => pieces(ids).filter(i => i.laundry).forEach(({ id, ...it }) => store.edit('items', id, now => ({ ...(now || it), laundry: false })).catch(console.error));
+function caseSheet(piece) {
+  const it = byId(piece), t = S.trips.get(S.trip), there = bag.inside(t).includes(piece);
+  openSheet(it.name, `<div class="mat" style="${mat([it])}">${pic(it)}</div><div class="list"><button type="button" role="switch" aria-checked="${there}" data-do="left" data-id="${esc(piece)}"><span>In the Suitcase</span><i class="switch"></i></button></div><p class="quiet small">Turn this off for something you left at home. Today won’t suggest it on this trip.</p>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
+}
+function leftHome(piece, was) { setTrip(S.trip, t => ({ ...t, packed: { ...t.packed, [piece]: !was } })); if (!was) washed([piece]); $('[data-do=left]').setAttribute('aria-checked', !was); redrawTrip(); if (was) toast(`${byId(piece).name} is at home`); }
+function repackTrip(id) {
+  const t = S.trips.get(id), made = bag.plan(packing(id, t), { ...t, extra: t.extra, moved: null }, (t.seed || 0) + 1); if (!made) return toast('Not enough clean clothes for this trip.');
+  const same = made.ids.join() === t.ids.join() && made.looks.map(l => l.ids).join() === t.looks.map(l => l.ids).join(); setTrip(id, () => ({ ...made, moved: null, edited: false })); redrawTrip(); if (same) toast('This is already the smallest bag that works.');
+}
+function fillSheet() {
+  const id = S.trip, t = S.trips.get(id), all = [...new Map([...pieces(t.ids), ...packing(id, t)].map(i => [i.id, i])).values()], cats = ['top', 'bottom', 'layer', 'shoes'];
+  openSheet('In the Bag', cats.map(c => { const l = all.filter(i => i.category === c); return l.length ? `<h2>${CATS[c]}</h2><div class="picks">${l.map(i => `<button type="button" data-bag="${esc(i.id)}" aria-pressed="${t.ids.includes(i.id)}"><span class="tile plain">${pic(i)}<span class="tick">${icon('check', 14)}</span></span><span class="small">${esc(i.name)}</span></button>`).join('')}</div>` : ''; }).join(''), { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { if (S.tab === 'trips') redrawTrip(); } });
+}
+function toggleBag(b, piece) {
+  const id = S.trip, t = S.trips.get(id), on = t.ids.includes(piece), list = [...new Map([...packing(id, t), ...pieces(t.ids)].map(i => [i.id, i])).values()], made = on ? bag.takeOut(list, t, piece) : bag.putIn(list, t, piece);
+  if (!made) return toast('An outfit needs this one, and nothing else can take its place.');
+  const now = setTrip(id, () => made); if (t.in && !on) washed([piece]); $$('[data-bag]', sheet).forEach(x => x.setAttribute('aria-pressed', now.ids.includes(x.dataset.bag))); // another piece may have come in for it
+}
+
+/* One day of a trip */
+let dayN = 0;
+function daySheet(n, again) {
+  const t = S.trips.get(S.trip), date = addDays(t.start, n), p = t.plans[n], looks = t.looks.map((l, k) => [l, k]).filter(([l]) => l.date === date), top = again ? $('.body', sheet)?.scrollTop : 0, temp = bag.tempOn(t, date); dayN = n;
+  openSheet(fromKey(date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }), `${seg('day', { work: 'Work', casual: 'Casual' }, p.plan, 'Plan')}
+  <div class="list"><button type="button" role="switch" aria-checked="${p.evening}" data-do="evening"><span>Evening Out</span><i class="switch"></i></button></div>
+  ${looks.map(([l, k]) => `<h2>${l.plan === 'evening' ? 'Evening' : 'Daytime'}</h2><div class="list">${pieces(l.ids).map(i => `<div><span class="thumb">${pic(i)}<span>${esc(i.name)}</span></span>${bag.others(dayPieces(t), t, k, i.id).length ? `<button type="button" class="text small" data-do="swap-day" data-look="${k}" data-id="${esc(i.id)}" aria-label="Swap ${esc(i.name)}">Swap</button>` : ''}</div>`).join('')}</div>`).join('')}
+  <div class="field"><span>Feels like <output id="d-out">${temp}</output>°F${t.weather.days[date]?.usual ? ', usually' : t.weather.days[date]?.rain >= 50 ? ', rain likely' : ''}</span><input type="range" id="d-temp" min="0" max="105" value="${temp}" aria-label="Temperature that day"></div>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { if (S.tab === 'trips') redrawTrip(); } });
+  $('.body', sheet).scrollTop = top || 0;
+}
+// On the road a day is dressed from the suitcase, before that from everything that could come along.
+const dayPieces = t => { const here = new Set(bag.inside(t)); return t.in ? owned().filter(i => here.has(i.id)) : [...new Map([...packing(S.trip, t), ...pieces(t.ids)].map(i => [i.id, i])).values()]; };
+function changeDay(change) { const t = S.trips.get(S.trip), made = bag.replan(dayPieces(t), t, dayN, change); if (!made) { daySheet(dayN, true); return toast('Nothing in the closet fits that.'); } setTrip(S.trip, () => made); S.where = null; daySheet(dayN, true); }
+function dayTemp(temp) { const t = S.trips.get(S.trip), date = addDays(t.start, dayN), warm = { ...t, weather: { ...t.weather, days: { ...t.weather.days, [date]: { rain: t.weather.days[date]?.rain || 0, temp, hand: true } } } }; setTrip(S.trip, () => bag.replan(dayPieces(t), warm, dayN, {}) || warm); S.where = null; daySheet(dayN, true); }
+let swaps = {}; // so that Swap goes through all the others before one comes back
+function swapDay(k, id) {
+  const t = S.trips.get(S.trip), list = dayPieces(t), key = `${S.trip} ${k} ${byId(id).category}`, seen = swaps[key] ||= [id], all = bag.others(list, t, k, id), next = all.find(i => !seen.includes(i.id)) || (swaps[key] = [], all[0]); if (!next) return;
+  swaps[key].push(next.id); setTrip(S.trip, () => bag.swapIn(list, t, k, id, next.id)); daySheet(dayN, true); $(`[data-do=swap-day][data-look="${k}"][data-id="${CSS.escape(next.id)}"]`)?.focus({ preventScroll: true });
+}
+
+/* On the road, and back */
+function stayOn(id) {
+  const was = S.trips.get(id), next = bag.stay(owned(), was); setTrip(id, () => next); redrawTrip(); tripWeather(id, true);
+  toast(`Back ${upTo(bag.lastDay(next))} now`, 'Undo', () => { setTrip(id, () => was); redrawTrip(); });
+}
+function unpackTrip(id) {
+  const t = S.trips.get(id), { wash, back } = bag.unpack(items(), t, S.wears), n = k => `${k} ${k === 1 ? 'piece' : 'pieces'}`, laundry = on => wash.forEach(({ id: i, ...it }) => store.edit('items', i, now => ({ ...(now || it), laundry: on })).catch(console.error));
+  const early = bag.lastDay(t) >= today() && t.start <= today(); setTrip(id, x => ({ ...x, home: new Date().toISOString() })); laundry(true); render();
+  toast(wash.length ? `${n(wash.length)} to the wash, ${back.length} back in the closet` : `${n(back.length)} back in the closet`, 'Undo', () => { setTrip(id, x => ({ ...x, home: null })); laundry(false); render(); }); if (early) S.where = null;
+}
+
+/* Weather for a trip */
+const asked = new Map();
+async function tripWeather(id, force) {
+  const t = S.trips.get(id); if (!t?.city || over(t) || asked.get(id) > Date.now() - (force ? 0 : 6e4)) return;
+  const ahead = Array.from({ length: t.days }, (_, n) => addDays(t.start, n)).filter(d => d >= today()), known = ahead.every(d => t.weather.days[d]), near = ahead.some(d => t.weather.days[d]?.usual && daysBetween(today(), d) <= 15);
+  if (!ahead.length || !force && known && !near && Date.now() - t.weather.at < 6 * 36e5) return;
+  asked.set(id, Date.now()); let got; try { got = await cityWeather(t.city, t.start, t.days, today()); } catch (e) { console.warn('weather', e); return false; }
+  const now = S.trips.get(id); if (!now || over(now)) return;
+  const days = { ...now.weather.days }; for (const [d, w] of Object.entries(got)) if (force || !days[d]?.hand) days[d] = w;
+  let next = { ...now, weather: { at: Date.now(), days } }; const changed = bag.shifted(next, now.weather).filter(d => d >= today());
+  if (changed.length && !now.in) next = !now.edited && !now.ids.some(i => now.packed[i]) && bag.plan(packing(id, now), next, now.seed || 0) || { ...next, moved: [...new Set([...(now.moved || []), ...changed])] };
+  setTrip(id, () => next); if (trip()?.[0] === id && !wornNow()) S.where = null;
+  if (!sheet.open && (S.tab === 'today' || S.trip === id && S.tab === 'trips')) S.tab === 'trips' ? redrawTrip() : render();
+}
 
 /* Settings and backup */
 const ago = at => { const m = Math.round((Date.now() - new Date(at)) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : longDate(dayKey(new Date(at))); };
@@ -871,8 +1059,18 @@ const DO = {
   narrow: b => narrowSheet(b.dataset.list),
   'narrow-none'(b) { S[b.dataset.list] = []; closeSheet(); drawCloset(); },
   'clear-filters'() { S.brands = []; S.colors = []; drawCloset(); },
-  'new-trip': tripSheet, pack, back() { S.trip = null; render(); scrollTo(0, 0); appear(view); },
-  repack() { const t = S.trips.get(S.trip), seed = (t.seed || 0) + 1, plan = packTrip(wearable(), t, seed); if (!plan) return toast('Not enough clean clothes for this trip.'); const same = plan.ids.join() === t.ids.join(); saveTrip({ ...plan, seed }); render(); if (same) toast('This is already the smallest bag that works.'); },
+  'new-trip': () => tripSheet(), pack, back() { S.trip = null; render(); scrollTo(0, 0); appear(view); },
+  'open-trip'(b) { closeSheet(); S.trip = b.dataset.id; go('trips', true); tripWeather(b.dataset.id); },
+  'all-in': b => closeBag(b.dataset.id, true), 'ticked-in': b => closeBag(b.dataset.id, false), 'open-bag'(b) { setTrip(b.dataset.id, t => ({ ...t, in: null })); render(); },
+  'not-gone'(b) { const id = b.dataset.id; setTrip(id, t => ({ ...t, off: new Date().toISOString() })); render(); toast('Today dresses you from home', 'Undo', () => { setTrip(id, t => ({ ...t, off: null })); render(); }); },
+  again() { setTrip(trip()[0], t => ({ ...t, again: today() })); render(); arrive(); },
+  unpack: b => unpackTrip(b.dataset.id), stay: b => stayOn(b.dataset.id),
+  repack: b => repackTrip(b.dataset.id), 'fill-bag': () => fillSheet(),
+  'trip-weather': async b => { b.disabled = true; closeSheet(); if (await tripWeather(b.dataset.id, true) === false) toast('Couldn’t get the forecast. Check your connection.'); },
+  'swap-day': b => swapDay(+b.dataset.look, b.dataset.id), evening: b => changeDay({ evening: b.getAttribute('aria-checked') !== 'true' }),
+  left: b => leftHome(b.dataset.id, b.getAttribute('aria-checked') === 'true'),
+  'trip-here'() { tripSheet({ start: today() }); }, 'home-here'() { homeBase(S.here); closeSheet(); toast('Got it. This is home.'); },
+  clean() { const wash = items().filter(i => i.laundry); for (const { id, ...it } of wash) store.edit('items', id, now => ({ ...(now || it), laundry: false })).catch(console.error); toast(`${wash.length} ${wash.length === 1 ? 'piece' : 'pieces'} back in the closet`, 'Undo', () => wash.forEach(({ id }) => store.edit('items', id, now => now && ({ ...now, laundry: true })).catch(console.error))); },
   'delete-trip'() { const id = S.trip, t = S.trips.get(id); S.trips.delete(id); S.trip = null; render(); write(() => store.remove('trips', id)); toast(`Deleted ${t.place}`, 'Undo', () => { S.trips.set(id, t); render(); write(() => store.set('trips', id, t)); }); },
 };
 function setShoes(v) { S.shoes = v; if (byId(S.around)?.category === 'shoes') S.around = null; refill(); render(); saveSettings({ shoes: v }); }
@@ -886,19 +1084,25 @@ document.addEventListener('click', e => {
   if (b.id === 'add') return addSheet();
   if (d.tabTo) return go(d.tabTo);
   if (d.item) return itemSheet(d.item, $('img:last-of-type', b));
-  if (d.trip) { S.trip = d.trip; render(); scrollTo(0, 0); return appear(view); }
+  if (d.trip) { S.trip = d.trip; render(); scrollTo(0, 0); tripWeather(d.trip); return appear(view); }
+  if (d.city) return pickCity(+d.city);
+  if (d.repeat) return repeatTrip(d.repeat);
+  if (d.day) return daySheet(+d.day);
+  if (d.bag) return toggleBag(b, d.bag);
   if (d.look) { S.at = +d.look; return show(S.queue[S.at].pieces); }
   if ('narrow' in d) { const on = S[d.list], id = d.narrow; S[d.list] = on.includes(id) ? on.filter(x => x !== id) : [...on, id]; b.setAttribute('aria-pressed', S[d.list].includes(id)); $('[data-do=close]', sheet).textContent = `Show ${pieceCount(filterCloset(items(), picked()).length)}`; return drawCloset(); }
   if (d.shot) { const p = D.files[D.n]; p.pick = +d.shot; D.shot = null; D.shooting = false; D.mode = 'clean'; return loadPhoto(); }
   if (d.pickProduct) { if (F.piece) return addProducts([F.list[d.pickProduct]], F.piece); const on = F.on.has(+d.pickProduct); F.on[on ? 'delete' : 'add'](+d.pickProduct); b.setAttribute('aria-pressed', !on); const go = $('[data-do=add-picks]'); go.disabled = !F.on.size; go.textContent = F.on.size ? `Add ${pieceCount(F.on.size)}` : 'Tick What You Own'; return; }
   if ('chip' in d) { $('#ask').value = b.textContent; return; }
-  if (d.step) { const [lo, hi] = steps[d.step], max = d.step === 'work' || d.step === 'evenings' ? T.days : hi; T[d.step] = Math.max(lo, Math.min(max, T[d.step] + +d.by)); if (d.step === 'days') { T.work = Math.min(T.work, T.days); T.evenings = Math.min(T.evenings, T.days); } for (const k in steps) $('#s-' + k).textContent = T[k]; return; }
-  if (d.pack) { const t = S.trips.get(S.trip), on = !t.packed?.[d.pack], n = saveTrip({ packed: { ...t.packed, [d.pack]: on } }); b.setAttribute('aria-pressed', on); const total = n.ids.length + 5, done = Object.values(n.packed).filter(Boolean).length; $('#left').textContent = total - done > 0 ? `${total - done} left to pack` : 'All packed'; return; }
+  if (d.step) { T.days = Math.max(1, Math.min(21, T.days + +d.by)); T.own = true; $('#s-days').textContent = T.days; $('#t-back').textContent = backText(); return; }
+  if (d.pack) return tick(b, d.pack);
   if (d.seg) {
     const chosen = `[data-seg="${d.seg}"][aria-pressed=true]`, from = $(chosen, b.parentElement)?.getBoundingClientRect(), where = sheet.contains(b) ? sheet : view;
     $$(`[data-seg="${d.seg}"]`, b.parentElement).forEach(x => x.setAttribute('aria-pressed', x === b));
     const v = d.value;
-    if (d.seg === 'plan') { S.plan = v; refill(); show(S.outfit); saveSettings({ plan: v }); }
+    if (d.seg === 'plan') { S.plan = v; refill(); show(S.outfit); if (!trip()?.[1].in) saveSettings({ plan: v }); }
+    if (d.seg === 'type') setType(v);
+    if (d.seg === 'day') changeDay({ plan: v });
     if (d.seg === 'filter') { S.filter = v; flight?.(); drawCloset(); appear($('.grid')); }
     if (d.seg === 'layer') S.layer = v;
     if (d.seg === 'shoes') S.shoes = v;
@@ -916,12 +1120,16 @@ let edgeTimer;
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'temp') { S.temp = +t.value; $('#t-out').textContent = t.value; }
-  if (t.id === 't-temp') { T.temp = +t.value; $('#tt-out').textContent = t.value; }
+  if (t.id === 't-temp') { T.temp = +t.value; T.hand = true; $('#tt-out').textContent = t.value; }
+  if (t.id === 'd-temp') $('#d-out').textContent = t.value;
+  if (t.id === 't-place') lookForCity(t.value);
   if (t.id === 'edge') { D.edge = t.value / 100; clearTimeout(edgeTimer); edgeTimer = setTimeout(() => { if (D) { recut(); paintPreview(); } }, 60); }
   const f = /^f-(\w+)$/.exec(t.id)?.[1];
   if (f && D) { D[f] = t.value; D.touched.add(f); if (['color', 'kind', 'pattern'].includes(f)) paintPreview(); }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'd-temp') dayTemp(+e.target.value);
+  if (e.target.id === 't-start' && e.target.value) { T.start = e.target.value; $('#t-back').textContent = backText(); }
   if (e.target.id === 'sort') { S.sort = e.target.value; drawCloset(); }
   if (e.target.id === 'files') { const f = e.target.files; if (f.length) startPhotos(f); setTimeout(() => e.target.value = ''); }
   if (e.target.id === 'backup-file' && e.target.files[0]) { importAll(e.target.files[0]); e.target.value = ''; }
@@ -960,7 +1168,8 @@ function redraw() {
   if (store) learn([...S.own.values()]).then(got => { if (got.some(Boolean)) later(); }); // photos from the cloud arrive after their pieces
   if (S.outfit) S.outfit = S.outfit.map(p => byId(p.id)).filter(Boolean);
   if (!slot('top') || !slot('bottom')) refill();
-  if (S.tab === 'today' && $('.hero') && S.outfit) return show(S.outfit, 0);
+  if (S.tab === 'today') whereabouts();
+  if (S.tab === 'today' && $('.hero') && S.outfit && S.drawn === S.where) return show(S.outfit, 0);
   render();
 }
 function useSettings() { // at the start, and when another phone changed them
@@ -969,10 +1178,11 @@ function useSettings() { // at the start, and when another phone changed them
   if (PLANS[s.plan]) S.plan = s.plan;
   if (['auto', 'on', 'off'].includes(s.layer)) S.layer = s.layer;
   if (['on', 'off'].includes(s.shoes)) S.shoes = s.shoes;
+  if (trip()?.[1].in) S.where = null; // on a trip the suitcase's weather and plan count
   if (was !== [S.temp, S.plan, S.layer, S.shoes].join() && !wornNow()) { itemCache = null; refill(); }
 }
 function onChange(name, map) {
-  if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, safeTrip);
+  if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, bag.saneTrip);
   else { S.settings = map.get('main') || {}; if (S.loaded && !sheet.open) useSettings(); }
   itemCache = null;
   if (S.loaded) later();
@@ -997,6 +1207,7 @@ ready.then(() => {
     const tell = () => { if (checks) return; if (toastEl.classList.contains('on') && $('button', toastEl)) return setTimeout(tell, 1000); toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet()); }; tell(); // never in place of an Undo
   } });
   batch.start().catch(console.error);
+  for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id);
   if (S.settings.geo) locate(true);
   if (store.kind === 'device') sync = startSync(store, { onStatus(s) {
     S.sync = s; if (s.state === 'saved' && !S.heard) { S.heard = true; batch?.wake(); } const line = $('#sync-line'); if (line) line.textContent = syncLine();

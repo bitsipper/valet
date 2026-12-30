@@ -85,18 +85,20 @@ export function reason(pieces, { temp, plan }) {
 export const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
 
-// Fewest pieces that still dress every plan: a new piece costs, a packed one is free.
+// Fewest pieces that still dress every plan: a new piece costs, a packed one is free. Each day has its own plan and weather when
+// `plans` and `temps` are given. Otherwise the first `work` days are for work, the first `evenings` have an evening, all at `temp`.
 export function packTrip(items, trip, seed = 0) {
   const start = fromKey(trip.start), looks = [], packed = new Map(), uses = {};
   for (let i = 0; i < trip.days; i++) {
     const d = new Date(start); d.setDate(d.getDate() + i);
-    looks.push({ date: dayKey(d), plan: i < trip.work ? 'work' : 'casual' });
-    if (i < trip.evenings) looks.push({ date: dayKey(d), plan: 'evening' });
+    const p = trip.plans?.[i] || { plan: i < trip.work ? 'work' : 'casual', evening: i < trip.evenings }, temp = trip.temps?.[i] ?? trip.temp;
+    looks.push({ date: dayKey(d), plan: p.plan, temp });
+    if (p.evening) looks.push({ date: dayKey(d), plan: 'evening', temp });
   }
-  const cost = { layer: 3.2, bottom: 2, top: 0.4, shoes: 3.5 }, layer = wantsLayer(trip.temp);
+  const cost = { layer: 3.2, bottom: 2, top: 0.4, shoes: 3.5 };
   const order = [...looks].sort((a, b) => FORMAL[b.plan] - FORMAL[a.plan]);
   for (const look of order) {
-    const ctx = { temp: trip.temp, plan: look.plan, shoes: trip.shoes !== 0 }, p = pools(items, ctx, layer);
+    const ctx = { temp: look.temp, plan: look.plan, shoes: trip.shoes !== 0 }, p = pools(items, ctx, wantsLayer(look.temp));
     if (!p.top.length || !p.bottom.length) return null;
     const shoesOut = [...packed.values()].filter(x => x.category === 'shoes').length >= trip.shoes;
     if (shoesOut && p.shoes[0]) p.shoes = [...packed.values()].filter(x => x.category === 'shoes');
@@ -115,5 +117,6 @@ export function packTrip(items, trip, seed = 0) {
     best.forEach(q => { packed.set(q.id, q); uses[q.id] = (uses[q.id] || 0) + 1; });
   }
   const rank = { layer: 0, top: 1, bottom: 2, shoes: 3 };
+  looks.forEach(l => delete l.temp);
   return { looks, ids: [...packed.values()].sort((a, b) => rank[a.category] - rank[b.category]).map(q => q.id) };
 }

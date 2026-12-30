@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: The suitcase
+- Where a piece is follows from the trips: it is in a suitcase when a trip was confirmed, has it ticked and wasn't unpacked. Nothing extra is stored on the piece, so the two can't disagree, and a trip needs no new record kind and no database change.
+- All rules are in `js/suitcase.js`, without a screen, and `wearable()` goes through `bag.pool()`. Swiping, shuffling, Style Me and building around a piece all start from it, so none can bring in a piece from home.
+- What is packed counts as gone from home from the moment the bag is closed, also on the evening before leaving.
+- A worn top is out for the rest of the trip, but stays available on the day it is worn. When every top was worn, Today says so and offers "Wear One Again" for that day.
+- On a trip Today opens with the outfit planned for that day, then other combinations.
+- "Everything's In" and ticking the last piece both close the bag. After that, tapping a piece asks whether it is really there, so a stray tap can't lose a coat.
+- A closed bag is never repacked by a changed forecast. An untouched open one is. One that was edited or half ticked only shows a note.
+- Trips saved before this have one temperature and counts of work days and evenings. They are read as days, and work without a city.
+- The most pairs of shoes was a setting per trip. It is now two for everyone, because the user travels with a carry-on. The test that read that setting now looks into the bag.
+- What is in the wash can be planned from two days ahead. What is away can be planned from three days after that trip ends. A guess, to be corrected after real trips.
+- Unpacking sends worn tops and bottoms to the wash. Coats and shoes go back to the closet. The Closet shows how much is in the wash, with "All Clean", because otherwise every trip would leave pieces to be turned back one by one.
+- Weather is Open-Meteo, as before: city search, the forecast for today and 15 days, and beyond that the same week in the last three years. It could not be reached from the build environment, so only a stand-in was used.
+- Home is kept to the half degree, on the phone only, to tell home from away. SPEC says no position is stored, and that holds for the account and backups.
+
 ## 2026-12-29: Adding many photos
 - The user wants a sturdy upload for any number, not one built around 50. The 50 file test stays, as a test.
 - A chosen file is saved as it came, before anything is decoded. iPhones stop a web app at any moment, and decoding 50 photos takes minutes. The files wait in the `meta` store, so the phone's database needs no upgrade, and they never leave the phone.
