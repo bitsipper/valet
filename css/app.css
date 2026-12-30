@@ -81,8 +81,8 @@ main:has(.stuck) ~ .dock, main:has(.boot) ~ .dock { display: none; }
 /* Tabs */
 .dock { position: fixed; z-index: 5; left: 0; right: 0; bottom: var(--bottom); display: flex; justify-content: center; gap: 8px; pointer-events: none; }
 .dock > * { pointer-events: auto; }
-.tabs { display: flex; border-radius: 32px; padding: 4px; }
-.tabs button { position: relative; width: clamp(52px, (100vw - 112px) / 4, 80px); height: 56px; border-radius: 28px; display: grid; place-content: center; justify-items: center; font-size: 0.6875rem; line-height: 1.3; font-weight: 600; color: var(--ink-2); }
+.tabs { display: flex; border-radius: 32px; padding: 4px; isolation: isolate; }
+.tabs button { position: relative; width: clamp(52px, (100vw - 112px) / 4, 80px); height: 56px; border-radius: 28px; display: grid; place-content: center; justify-items: center; font-size: min(0.6875rem, 3.6vw, 13px); line-height: 1.3; font-weight: 600; color: var(--ink-2); }
 .tabs button[aria-current=page] { color: var(--ink); } .tabs [aria-current]::before { background: var(--fill); box-shadow: none; }
 .add { width: 64px; height: 64px; border-radius: 32px; display: grid; place-items: center; }
 [data-side] .dock { left: auto; right: max(calc((env(safe-area-inset-right) - 64px) / 2), 12px); bottom: max(env(safe-area-inset-bottom), 16px); flex-direction: column; align-items: center; }
@@ -102,7 +102,7 @@ body[data-tab=today] { background: var(--paper); }
 body[data-tab=today]::before { opacity: 0.85; }
 body[data-tab=today]::after { opacity: calc(var(--panes) * 0.3); }
 
-body:not([data-ready]) :is(.hero, .why, .looks) { opacity: 0; animation: late 0.3s 1.5s forwards; } /* until the closet is open, these would show sample clothes */
+body:not([data-ready]) :is(.hero, .why, .looks) { opacity: 0; } /* until the closet is open, or 1.5 seconds pass, these would show sample clothes */
 
 /* An outfit laid flat */
 .flat { position: relative; display: block; }
@@ -171,8 +171,9 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
   [data-book] .days { display: grid; grid-template-columns: repeat(2, calc(25vw - var(--left) / 2 - 12px)) repeat(2, minmax(0, 1fr)); gap: 16px; }
   [data-book] .trips, [data-book] .settings { grid-template-columns: calc(50vw - var(--left) - 8px) minmax(0, 1fr); }
 } /* two pages: the fold falls in the middle gap */
+.row:has(.narrow) { flex-wrap: wrap; gap: 8px; } .row > .pick { margin-left: auto; } /* the sort menu drops below when the filters need the width */
 .settings { display: grid; gap: 24px 16px; align-items: start; } .group { display: grid; gap: 16px; } .group > p { padding: 0 16px; }
-.narrow { display: flex; gap: 8px; }
+.narrow { display: flex; gap: 8px; max-width: 100%; }
 .pill { min-height: 44px; padding: 0 12px 0 16px; border-radius: 22px; background: var(--fill); font-size: var(--small); font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .pill { min-width: 64px; } .pill + .pill { flex: none; }
 .pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

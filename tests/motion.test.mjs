@@ -76,6 +76,47 @@ test('A tapped piece travels into its sheet and lands exactly on the picture the
   assert.ok(Math.abs(to.x + to.w / 2 - at.end[0]) < 2 && Math.abs(to.y + to.h / 2 - at.end[1]) < 2, `ends on the picture: ${at.end}`);
   assert.deepEqual(await page.$$eval('.mat img, .piece img', e => e.filter(i => i.style.opacity).length), 0, 'both pictures are visible again'); assert.deepEqual(errors, []); await context.close();
 });
+test('A sheet can be caught while it is still rising, without a jump', async () => {
+  const { page, context, errors } = await open(app, phone, moving); await quiet(page);
+  const jump = await page.evaluate(() => { // stops the rise partway, then presses the bar the way a finger does
+    document.querySelector('#add').click(); const s = document.querySelector('#sheet'), top = () => s.getBoundingClientRect().y; s.setPointerCapture = () => {};
+    s.getAnimations().forEach(a => { a.pause(); a.currentTime = 90; }); const before = top(), bar = document.querySelector('.bar'), fire = (type, y) => bar.dispatchEvent(new PointerEvent(type, { bubbles: true, clientY: y, clientX: 200, pointerId: 1, isPrimary: true }));
+    fire('pointerdown', 300); const caught = top(); fire('pointermove', 280); const pulled = top(); fire('pointerup', 280); return { before, caught, pulled, open: s.open };
+  });
+  assert.ok(jump.before > 300, `it was still rising: ${jump.before}`); assert.ok(Math.abs(jump.caught - jump.before) < 1.5, `jumped from ${jump.before} to ${jump.caught}`); assert.ok(Math.abs(jump.before - jump.pulled - 20) < 1.5, 'follows the finger'); assert.equal(jump.open, true);
+  await quiet(page); const r = await rect(page, '#sheet'); assert.ok(Math.abs(r.y + r.h - phone.h) < 1, 'and comes to rest open'); assert.deepEqual(errors, []); await context.close();
+});
+test('A dismissed piece goes back to its place in the grid', async () => {
+  const { page, context, errors } = await open(app, phone, moving); await quiet(page); await page.click('[data-tab-to=closet]'); await quiet(page); await page.click('.piece'); await quiet(page);
+  const end = await page.evaluate(() => { document.querySelector('dialog [data-do=close]').click(); const f = document.querySelector('.fly'), g = document.querySelector('.piece img').getBoundingClientRect(); return f && [f.offsetLeft + f.offsetWidth / 2 - g.x - g.width / 2, f.offsetTop + f.offsetHeight / 2 - g.y - g.height / 2]; });
+  assert.ok(end?.every(d => Math.abs(d) < 2), `${end}`); await page.waitForTimeout(80); assert.equal(await page.locator('.fly').count(), 1, 'still on its way'); await quiet(page); await page.waitForFunction(() => !document.querySelector('.fly, .leaving, .shade'));
+  assert.equal(await page.$$eval('.piece img', e => e.filter(i => i.style.opacity).length), 0); assert.deepEqual(errors, []); await context.close();
+});
+test('A closet that never opens still shows an outfit, with reduced motion too', async () => {
+  for (const reducedMotion of ['reduce', 'no-preference']) {
+    const { page, context } = await open(app, phone, { reducedMotion }); await page.addInitScript(() => { indexedDB.open = () => ({}); }); await page.reload();
+    await page.waitForSelector('.hero img'); await page.waitForTimeout(2000); assert.equal(await page.$eval('.hero', e => getComputedStyle(e).opacity), '1', reducedMotion); await context.close();
+  }
+});
+test('With large text, the filters, the sort menu and the tab labels stay apart', async () => {
+  for (const width of [320, 360, 390]) {
+    const { page, context } = await open(app, { ...POSES['small iPhone'], w: width }); await page.addStyleTag({ content: 'html { font-size: 150% }' });
+    await page.click('[data-tab-to=closet]'); await page.click('[data-list=colors]'); await page.locator('dialog [data-narrow]').first().click(); await page.click('dialog .main'); await page.waitForTimeout(150);
+    const b = await page.$$eval('.narrow .pill, .pick', e => e.map(x => { const r = x.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+    for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) assert.ok(b[i][2] <= b[j][0] + 1 || b[j][2] <= b[i][0] + 1 || b[i][3] <= b[j][1] + 1 || b[j][3] <= b[i][1] + 1, `${width}: ${i} and ${j} overlap`);
+    const wide = await page.$$eval('#tabs button', e => e.flatMap(x => { const g = document.createRange(); g.selectNodeContents(x); const t = g.getBoundingClientRect().width, w = x.getBoundingClientRect().width; return t > w + 1 ? [`${x.textContent} ${t | 0} in ${w | 0}`] : []; })); assert.deepEqual(wide, [], `${width}`);
+    await context.close();
+  }
+});
+test('The current tab stays marked with reduced transparency', async () => {
+  const { page, context, cdp } = await open(app, phone); await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+  assert.equal(await page.$eval('.tabs', e => getComputedStyle(e).isolation), 'isolate'); await context.close();
+});
+test('Settings fills in when the closet opens behind a sheet', async () => {
+  const { page, context } = await open(app, phone); await page.addInitScript(() => { const real = indexedDB.open.bind(indexedDB); indexedDB.open = (...a) => { const mine = {}; setTimeout(() => { const r = real(...a); for (const k of ['onsuccess', 'onerror', 'onblocked', 'onupgradeneeded']) r[k] = e => { mine.result = r.result; mine.transaction = r.transaction; mine[k]?.(e); }; }, 1500); return mine; }; });
+  await page.reload(); await page.click('[data-tab-to=settings]'); assert.match(await page.textContent('.settings'), /Opening your closet/); await page.click('.settings [data-do=sign-in]'); await page.waitForTimeout(2200); await page.click('dialog [data-do=close]');
+  await page.waitForSelector('[data-do=export]', { timeout: 3000 }); await context.close();
+});
 test('With reduced motion nothing moves', async () => {
   const { page, context } = await open(app, phone), running = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length);
   for (const q of ['[data-do=shuffle]', '[data-do=wear]', '[data-value=casual]', '[data-tab-to=closet]', '[data-value=top]', '.piece']) { await page.click(q); assert.equal(await running(), 0, q); }

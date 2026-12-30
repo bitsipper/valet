@@ -275,10 +275,10 @@ function drawCloset() {
 }
 
 /* Sheets */
-let onClose = null, leaving = null;
-// `grow` is the picture that was tapped. It travels into the sheet's own picture.
+let onClose = null, leaving = null, home = null, flight = null;
+// `grow` is the picture that was tapped. It travels into the sheet's own picture, and back when the sheet is dismissed.
 function openSheet(title, body, { left = '<button type="button" class="text" data-do="close">Close</button>', right = '<span></span>', closed, grow } = {}) {
-  leaving?.();
+  leaving?.(); flight?.(); home = grow?.closest('[data-item]')?.dataset.item || null;
   onClose = closed || null;
   sheet.innerHTML = `<div class="bar">${left}<h2 id="sheet-title" tabindex="-1">${esc(title)}</h2>${right}</div><div class="body">${body}</div>`;
   sheet.style.translate = '';
@@ -293,10 +293,17 @@ function travel(to, y = 0, v = 0) {
   const r = sheet.getBoundingClientRect(), whole = r.bottom - y >= innerHeight - 1, far = whole ? r.height + 16 : 48, start = to ? far : y, way = to ? -far : Math.max(24, far - y);
   return spring(sheet, p => ({ translate: `0 ${Math.max(0, start + way * p)}px`, opacity: whole ? 1 : Math.min(1, Math.max(0, to ? p * 1.5 : 1 - p)) }), { response: to ? 0.44 : 0.36, damping: 1, v: v / way });
 }
+const sunk = () => parseFloat(getComputedStyle(sheet).translate.split(' ')[1]) || 0; // how far below its place the sheet is right now
+// Closed by the user, not because something was chosen in it: a piece goes back to where it came from.
+function dismiss(y, v) {
+  const from = $('.mat img', sheet), to = home && [...view.querySelectorAll('[data-item]')].find(e => e.dataset.item === home)?.querySelector('img:last-of-type'), at = from && !still() && seen($('.fly') || from);
+  closeSheet(y, v);
+  if (at && to) { const r = to.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) fly(from, to, at); }
+}
 // The sheet is closed at once, so the page can be used right away. What still slides out is only its picture.
 function closeSheet(y = 0, v = 0) {
   if (!sheet.open) return;
-  const moving = new DOMMatrixReadOnly(`translate(${getComputedStyle(sheet).translate.replace('none', '0px').split(' ').concat('0px').slice(0, 2).join(',')})`).m42;
+  const moving = sunk(); flight?.();
   sheet.close();
   if (still()) return;
   const shade = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'shade' }));
@@ -306,19 +313,24 @@ function closeSheet(y = 0, v = 0) {
   leaving = () => { leaving = null; out.cancel(); dim.cancel(); shade.remove(); sheet.classList.remove('leaving'); sheet.inert = false; if (!sheet.open) sheet.innerHTML = ''; };
   out.finished.then(() => leaving?.(), () => {});
 }
-sheet.addEventListener('close', () => { document.body.append(toastEl); const f = onClose; onClose = null; f?.(); if (!leaving && !sheet.open) sheet.innerHTML = ''; });
-sheet.addEventListener('cancel', e => { if (e.target === sheet) { e.preventDefault(); closeSheet(); } });
+sheet.addEventListener('close', () => { document.body.append(toastEl); const f = onClose; onClose = null; f?.(); if (!leaving && !sheet.open) sheet.innerHTML = ''; if (S.tab === 'settings') render(); }); // the closet may have opened behind the sheet
+sheet.addEventListener('cancel', e => { if (e.target === sheet) { e.preventDefault(); dismiss(); } });
 sheet.addEventListener('click', e => { // on the page behind. Letting go of the bar also counts as a click on the sheet itself, so the place decides
   const r = sheet.getBoundingClientRect();
-  if (e.target === sheet && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) closeSheet();
+  if (e.target === sheet && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dismiss();
 });
-{ let y0 = null, y = 0, pace; // pull the bar down to dismiss
-  sheet.addEventListener('pointerdown', e => { if (e.target.closest('.bar') && !e.target.closest('button')) { y0 = e.clientY; y = 0; pace = tracker(); pace.add(e.clientY, e.timeStamp); sheet.getAnimations().forEach(a => a.finish()); sheet.setPointerCapture(e.pointerId); } });
-  sheet.addEventListener('pointermove', e => { if (y0 != null) { y = Math.max(0, e.clientY - y0); pace.add(e.clientY, e.timeStamp); sheet.style.translate = `0 ${y}px`; } });
+{ let y0 = null, y = 0, held = 0, pace; // pull the bar down to dismiss. A sheet that is still moving is caught where it is
+  const at = v => { y = Math.max(0, v); sheet.style.translate = `0 ${y}px`; };
+  sheet.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.bar') || e.target.closest('button')) return;
+    held = sunk(); y0 = e.clientY - held; pace = tracker(); pace.add(e.clientY, e.timeStamp);
+    at(held); sheet.getAnimations().forEach(a => a.cancel()); sheet.setPointerCapture(e.pointerId);
+  });
+  sheet.addEventListener('pointermove', e => { if (y0 != null) { pace.add(e.clientY, e.timeStamp); at(e.clientY - y0); } });
   const end = e => {
     if (y0 == null) return;
     const v = pace.speed(e.timeStamp), from = y; y0 = null;
-    if (e.type === 'pointerup' && from + v * 0.12 > 110) return closeSheet(from, v);
+    if (e.type === 'pointerup' && from - held + v * 0.12 > 110) return dismiss(from, v);
     sheet.style.translate = '';
     if (from && !still()) spring(sheet, p => ({ translate: `0 ${Math.max(0, from * (1 - p))}px` }), { response: 0.36, damping: 1, v: v / -from });
   };
@@ -329,14 +341,14 @@ function seen(el, like = el) {
   const r = el.getBoundingClientRect(), ratio = like.naturalWidth / like.naturalHeight || r.width / r.height, w = Math.min(r.width, r.height * ratio), h = w / ratio;
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, w, h };
 }
-function fly(from, to) {
+function fly(from, to, at) { // `at` is where it starts, when the sheet around it has already begun to move
   if (!to || !from.isConnected || !HTMLElement.prototype.showPopover) return;
-  const a = seen(from), b = seen(to, from), img = Object.assign(new Image(), { src: from.src, alt: '', className: 'fly', popover: 'manual' });
+  const a = at || seen(from), b = seen(to, from), img = Object.assign(new Image(), { src: from.src, alt: '', className: 'fly', popover: 'manual' });
   if (!a.w || !b.w) return;
   Object.assign(img.style, { left: `${b.x - b.w / 2}px`, top: `${b.y - b.h / 2}px`, width: `${b.w}px`, height: `${b.h}px` });
   document.body.append(img); img.showPopover(); to.style.opacity = from.style.opacity = 0;
-  const end = () => { to.style.opacity = from.style.opacity = ''; img.remove(); sheet.removeEventListener('close', end); };
-  sheet.addEventListener('close', end);
+  const end = () => { to.style.opacity = from.style.opacity = ''; img.remove(); if (flight === end) flight = null; };
+  flight = end;
   spring(img, p => ({ transform: `translate(${(a.x - b.x) * (1 - p)}px, ${(a.y - b.y) * (1 - p)}px) scale(${a.w / b.w + (1 - a.w / b.w) * p})` }), { response: 0.44, damping: 0.86 }).finished.then(end, end);
 }
 
@@ -749,7 +761,7 @@ async function importAll(file) {
 
 /* Events */
 const DO = {
-  close: () => closeSheet(), weather: weatherSheet, locate: () => locate(), ask: () => askSheet(), 'ask-go': askGo, shuffle, wear,
+  close: () => dismiss(), weather: weatherSheet, locate: () => locate(), ask: () => askSheet(), 'ask-go': askGo, shuffle, wear,
   unpin() { S.around = null; refill(); render(); },
   add: addSheet, photos() { usePhoto = null; $('#files').click(); }, manual() { D = blank(); formSheet(); }, save: saveItem, skip: nextPhoto,
   find(b) { const piece = b.dataset.id ? blank(byId(b.dataset.id)) : $('#f-name') ? D : null; findSheet(piece ? [piece.brand, piece.name].filter(Boolean).join(' ') : '', piece, !!piece && !b.dataset.id); }, 'find-go': findGo, 'find-back'() { D = F.piece; F = null; formSheet(); },
@@ -878,6 +890,7 @@ function onChange(name, map) {
   if (S.loaded) later();
 }
 fit(); ambient(); refill(); drawDock(); go('today');
+setTimeout(() => { document.body.dataset.ready = ''; }, 1500); // a closet that is slow to open: show the outfit there is
 window.valetStarted = true; // index.html steps in when this line is never reached
 const ready = (async () => {
   store = await openStore(onChange, { onBlocked: () => toast('Close other Valet tabs so it can finish updating.') });
@@ -887,7 +900,7 @@ const ready = (async () => {
   const w = S.wears.get(today()), on = w && w.ids.map(byId).filter(Boolean);
   if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) S.outfit = on;
   S.loaded = true; if (!sheet.open) render();
-  document.body.dataset.ready = ''; if (S.tab === 'today') arrive();
+  document.body.dataset.ready = ''; if (S.tab === 'today' && !sheet.open) arrive();
 })();
 ready.catch(e => { console.error(e); S.loaded = true; document.body.dataset.ready = ''; });
 ready.then(() => {
