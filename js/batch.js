@@ -10,7 +10,8 @@
 import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio } from './cutout.js';
 import { connected, turnedOff, tagPhoto, studioShot } from './brain.js';
 import { account } from './account.js';
-import { apart } from './color.js';
+import { apart, colorName } from './color.js';
+import { KINDS } from './art.js';
 
 
 export const NEW = 'New Piece';
@@ -27,6 +28,7 @@ const list = (v, known) => { const l = Array.isArray(v) ? known.filter(x => v.in
 // Pieces also come from backup files and other phones, so these fields are never trusted to be what they should be.
 export const sane = i => ({ ...i, todo: list(i?.todo, STEPS), check: list(i?.check, REASONS), mine: Array.isArray(i?.mine) ? i.mine.filter(x => typeof x === 'string') : undefined });
 const sorted = i => !!i.mine?.includes('category');
+export const named = i => i.name !== NEW ? i.name : `${colorName(i.color)} ${KINDS[i.category]?.[i.kind] || 'Piece'}`.replace(/\b[a-z]/g, c => c.toUpperCase()); // once its type is known, a piece without a name is called by its color and type
 export const waiting = i => !sorted(i) && (!!i.todo?.includes('details') || !!i.check?.includes('type')); // its type isn't known, so no outfit can use it
 export const toCheck = i => !!i.check?.length && !i.todo?.length;
 export const colorOff = (shot, photo, read, pattern) => { const known = [photo, read].filter(Boolean); return known.length > 0 && Math.min(...known.map(c => apart(shot, c))) > (pattern ? FAR * 2 : FAR); }; // `read` is the photo's color corrected for warm light
@@ -34,7 +36,7 @@ export const fingerprint = async data => [...new Uint8Array(await crypto.subtle.
 
 // What was being worked on when the app last crashed. After two crashes a photo is set aside, or it could stop Valet at every start.
 // Closing the app is not a crash: iPhones say so first, and then nothing counts as under way.
-const DOING = 'valet-doing', ME = 'valet-phone';
+const DOING = 'valet-doing', ME = 'valet-phone', FAILS = 'valet-fails';
 const keep = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 const now = new Set(); let away = false;
 const count = (key, by) => { let d; try { d = JSON.parse(keep.get(DOING)) || {}; } catch { d = {}; } const n = Math.max(0, (Number(d[key]) || 0) + by); if (n) d[key] = n; else delete d[key]; keep.set(DOING, JSON.stringify(d)); return n; };
@@ -55,17 +57,22 @@ const plus = (l, x) => [...new Set([...(l || []), x])];
 const tidy = i => { for (const k of ['todo', 'check', 'mine']) if (!i[k]?.length) delete i[k]; if (!i.todo) { delete i.by; delete i.since; } return i; };
 const trouble = (code, text = code) => Object.assign(new Error(text), { code });
 const must = blob => { if (!blob) throw trouble('memory', 'the picture came out empty'); return blob; }; // a phone short of memory gives nothing instead of an error
-const kind = e => /quota/i.test(e?.name) ? 'full' : e instanceof DOMException && e.name !== 'EncodingError' ? 'storage' : e?.code;
+const kind = e => e?.code === 'code' || e?.code === 401 ? 'account' : typeof e?.code === 'string' ? e.code : undefined; // a DOMException has a numeric code, which says nothing here
+// Everything that touches the phone's storage, so that its trouble can't be mistaken for a photo's.
+const disk = store => Object.fromEntries(['edit', 'stash', 'stashed', 'stashBytes', 'unstash', 'photoBlob', 'dropPhoto'].map(k => [k, (...a) => Promise.resolve().then(() => store[k](...a)).catch(e => { throw e?.code && typeof e.code === 'string' ? e : trouble(/quota/i.test(e?.name) ? 'full' : 'storage', `${k}: ${e?.name} ${e?.message}`); })]));
 
-export function openBatch(store, { onStatus, onDone }) {
-  const me = phone(), busy = new Set(), fails = new Map(), later = new Map();
-  let bad = [], saving = null, most = 0, hold = null, holds = 0, wins = [0, 0], timer, active = 0, live = false, lock = null, awake = null, queue = [], ready = new Set(), adding = Promise.resolve(), noProfiles = false;
+// `synced` says whether this phone has heard from the account since it was opened. Work that lay around for a day may have been finished elsewhere.
+export function openBatch(real, { onStatus, onDone, synced = () => true }) {
+  const store = { all: real.all, ...disk(real) }, me = phone(), busy = new Set(), later = new Map(), failing = [new Set(), new Set()];
+  let fails; try { fails = JSON.parse(keep.get(FAILS)) || {}; } catch { fails = {}; } // kept, so that opening Valet again and again doesn't pay for the same failure again and again
+  const forget = key => { later.delete(key); failing.forEach(f => f.delete(key)); if (key in fails) { delete fails[key]; keep.set(FAILS, JSON.stringify(fails)); } };
+  let bad = [], saving = null, most = 0, hold = null, holds = 0, timer, active = 0, live = false, lock = null, awake = null, queue = [], ready = new Set(), adding = Promise.resolve(), noProfiles = false;
   let streak = 0; // unclear failures in a row, over all photos
   const all = () => store.all('items').filter(([, i]) => i && typeof i === 'object').map(([id, i]) => [id, sane(i)]);
   const stale = i => Date.now() - (i.since || Date.parse(i.added) || 0) > 2 * DAY; // the other phone is lost, or was restored from
-  const mine = i => !!i.todo && i.by === me;
+  const mine = i => !!i.todo && i.by === me && (Date.now() - (i.since || 0) < DAY || synced());
   const left = () => queue.length + all().filter(([, i]) => mine(i)).length;
-  const status = () => ({ saving, left: left(), most, message: hold?.message || '', bad, check: all().filter(([, i]) => toCheck(i)).length + bad.length });
+  const status = () => ({ opening: queue.map(s => s.id), saving, left: left(), most, message: hold?.message || '', bad, check: all().filter(([, i]) => toCheck(i)).length + bad.length });
   const say = () => { most = Math.max(most, left()); onStatus(status()); };
   const wants = () => connected() || !!account()?.expired && !turnedOff(); // a session that ran out comes back, so wait for it
 
@@ -85,6 +92,7 @@ export function openBatch(store, { onStatus, onDone }) {
         if (!bytes?.byteLength) { out.unreadable++; const s = { id: `${base.toString(36)}-${n}-bad`, at: base + n, label: label(file), bad: true, lost: true }; bad.push(s); await store.stash(s); }
         else {
           const from = await fingerprint(bytes);
+          const again = bad.find(b => b.from === from); if (again) { await store.unstash(again.id); bad = bad.filter(b => b !== again); have.delete(from); }
           if (have.has(from)) out.twice++;
           else { const s = { id: `${base.toString(36)}-${n}-${from.slice(0, 6)}`, at: base + n, label: label(file), from, type: file.type }, put = () => store.stash(s, bytes); await put().catch(async e => { if (kind(e) === 'full') throw e; await rest(500); return put(); }); have.add(from); queue.push(s); out.added++; }
         }
@@ -115,7 +123,7 @@ export function openBatch(store, { onStatus, onDone }) {
     const done = await save(id, original, was => { old = was.photo; return { ...fn(was), photo }; }, { [photo]: must(blob) });
     if (done?.photo === photo && old) await store.dropPhoto(old);
   };
-  const picture = async i => { const blob = await store.photoBlob(i.original); if (!blob) throw trouble('absent', 'the photo isn’t on this phone'); return blob; };
+  const picture = async i => { if (!i.original) throw trouble('empty', 'no photo at all'); const blob = await store.photoBlob(i.original); if (!blob) throw trouble('absent', 'the photo isn’t on this phone'); return blob; };
 
   const STEP = {
     async details(id, i) {
@@ -140,7 +148,7 @@ export function openBatch(store, { onStatus, onDone }) {
     },
   };
   const WHY = { details: 'type', cut: 'cut', shot: 'shot' };
-  const give = (id, i, step) => save(id, i.original, was => ({ ...was, todo: without(was.todo, step), check: step === 'details' && sorted(was) ? was.check : plus(was.check, WHY[step]) }));
+  const give = (id, i, step) => save(id, i.original, was => ({ ...was, todo: without(was.todo, step), ...(step === 'details' && sorted(was) ? { name: named(was) } : { check: plus(was.check, WHY[step]) }) }));
 
   // Pieces get their details and cutout first, so the closet is usable early. A studio shot needs both: it is told what the piece is, and is compared with the photo.
   function next(net) {
@@ -159,9 +167,10 @@ export function openBatch(store, { onStatus, onDone }) {
     const code = kind(e); if (PHOTO.includes(code)) return true;
     if (WAIT[code]) { pause(code); return false; }
     // Unclear: a stumbling server, a login page of a Wi-Fi, a missing photo, no memory. Try this one later, and see how the others do.
-    const f = fails.get(key) || { n: 0, wins: -1 }, others = wins[+net] > f.wins; fails.set(key, { n: f.n + 1, fair: (f.fair || 0) + (others ? 1 : 0), wins: wins[+net] }); later.set(key, Date.now() + Math.min(2000 * 4 ** f.n, 18e5));
-    const { n, fair } = fails.get(key); if (n >= 12 || fair >= 3) return true; // it failed every time while others went through, or for hours
-    if (!['absent', 'memory'].includes(code) && ++streak >= LANES) pause('busy');
+    // When several photos fail with nothing getting through in between, it is the server, and no photo is counted down for it.
+    const own = ['absent', 'memory'].includes(code), f = failing[+net]; f.add(key); const n = (fails[key] || 0) + (own || f.size === 1 ? 1 : 0); fails[key] = n; keep.set(FAILS, JSON.stringify(fails));
+    later.set(key, Date.now() + Math.min(2000 * 3 ** Math.max(0, n - 1), 18e5)); if (n >= 5) return true;
+    if (!own && ++streak >= LANES) pause('busy');
     return false;
   }
   async function one(net) {
@@ -170,10 +179,10 @@ export function openBatch(store, { onStatus, onDone }) {
     try {
       if (step === 'stash') await admit(i);
       else { if (step === 'cut' && started(key) > 2) throw trouble('empty', 'the app crashed on it twice'); await STEP[step](id, i); }
-      fails.delete(key); later.delete(key); wins[+net]++; if (net) streak = holds = 0;
+      forget(key); failing[+net].clear(); if (net) streak = holds = 0;
     } catch (e) {
       console.warn(step, e?.code || e);
-      try { if (blame(e, key, net)) await (step === 'stash' ? aside(i, e) : give(id, i, step)); } catch (again) { console.error(again); pause(kind(again) === 'full' ? 'full' : 'storage'); }
+      try { if (blame(e, key, net)) { await (step === 'stash' ? aside(i, e) : give(id, i, step)); forget(key); } } catch (again) { console.error(again); pause(kind(again) === 'full' ? 'full' : 'storage'); }
     }
     if (!net) ended(key);
     busy.delete(key); active--; if (step !== 'stash' && !all().some(([k, x]) => k === id && x.todo)) ready.add(id); say();
@@ -183,8 +192,8 @@ export function openBatch(store, { onStatus, onDone }) {
   async function settle() {
     for (const [id, i] of all()) {
       if (!i.todo) continue;
-      if (i.by === me ? Date.now() - (i.since || 0) > DAY : stale(i)) await store.edit('items', id, was => was && sane(was).todo && was.by === i.by ? { ...was, by: me, since: Date.now() } : null);
-      if (!wants() && (i.by === me || stale(i)) && i.todo.some(s => s !== 'cut')) await save(id, i.original, was => ({ ...was, todo: without(was.todo, 'details', 'shot'), check: was.todo?.includes('details') && !sorted(was) ? plus(was.check, 'type') : was.check }));
+      if (synced() && (i.by === me ? Date.now() - (i.since || 0) > DAY : stale(i))) await store.edit('items', id, was => was && sane(was).todo && was.by === i.by ? { ...was, by: me, since: Date.now() } : null);
+      if (!wants() && (mine(i) || synced() && stale(i)) && i.todo.some(s => s !== 'cut')) await save(id, i.original, was => ({ ...was, todo: without(was.todo, 'details', 'shot'), check: was.todo?.includes('details') && !sorted(was) ? plus(was.check, 'type') : was.check }));
     }
   }
 
@@ -193,7 +202,7 @@ export function openBatch(store, { onStatus, onDone }) {
     const lane = async net => { for (;;) { if (await one(net)) continue; if (!active && !saving) return; await rest(120); } }; // another lane, or photos still coming in, may make work for this one
     await Promise.all([lane(false), ...Array.from({ length: LANES }, () => lane(true))]);
   }
-  const any = () => left() || all().some(([, i]) => i.todo && stale(i));
+  const any = () => left() || synced() && all().some(([, i]) => i.todo && stale(i));
   async function run() {
     if (live || hold?.all) return;
     if (!any()) { most = 0; say(); return profiles(); }
@@ -235,7 +244,7 @@ export function openBatch(store, { onStatus, onDone }) {
   }
   addEventListener('online', wake);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (live) stayAwake(true); wake(); } });
-  const fresh = id => { for (const s of ['stash', ...STEPS]) { const k = `${s}/${id}`; fails.delete(k); later.delete(k); if (!busy.has(k)) ended(k); } };
+  const fresh = id => { for (const s of ['stash', ...STEPS]) { const k = `${s}/${id}`; forget(k); if (!busy.has(k)) ended(k); } };
 
   return {
     status, add, wake,

@@ -6,7 +6,7 @@ import { filterCloset, brandOptions, colorOptions } from './filter.js';
 import { outfits, reason, packTrip, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
 import { openStore } from './store.js';
 import { startSync } from './sync.js';
-import { openBatch, waiting, toCheck, sane, fingerprint, phone, NEW } from './batch.js';
+import { openBatch, waiting, toCheck, sane, named, fingerprint, phone, NEW } from './batch.js';
 import { account, signIn, createAccount, signOut, onAccount } from './account.js';
 import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, styleMe, studioShot } from './brain.js';
 import { still, knock, play, spring, tracker, shiftX } from './motion.js';
@@ -443,7 +443,7 @@ function startPhotos(files) {
 async function addMany(files) {
   closeSheet(); if (S.tab !== 'closet') go('closet'); else scrollTo(0, 0);
   await ready; const { added, twice, unreadable, full, missed } = await batch.add(files), n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  if (full) return toast(`This phone is out of space. ${n(missed, 'photo wasn’t', 'photos weren’t')} added.`);
+  if (missed) return toast(`${full ? 'This phone is out of space' : 'The phone’s storage stopped answering'}. ${n(missed, 'photo wasn’t', 'photos weren’t')} added${full ? '' : ', so choose them again'}.`);
   if (twice || unreadable) toast([added ? `${n(added, 'photo', 'photos')} saved` : '', twice ? `${n(twice, 'was', 'were')} already here` : '', unreadable ? `${n(unreadable, 'couldn’t', 'couldn’t')} be opened` : ''].filter(Boolean).join(', ') + '.');
 }
 // What the closet says while photos are being added, and after, when some need a look.
@@ -463,7 +463,8 @@ const REASON = { color: 'The studio shot’s color may be off.', shot: 'The stud
 function checkCard(id) {
   const i = S.own.get(id), b = S.batch.bad.find(x => x.id === id), button = (what, text, main) => `<button type="button" class="btn ${main ? 'main' : ''}" data-do="${what}" data-id="${esc(id)}">${text}</button>`;
   if (b) return `<div><h2>${esc(b.label)}</h2><p class="small">This photo couldn’t be opened, so it isn’t in your closet yet. ${b.lost ? 'Choose it again, or take a screenshot of it.' : 'Try again, or remove it here and use a screenshot of it.'}</p></div><div class="tools">${b.lost ? button('check-drop', 'OK', true) : button('check-open', 'Try Again', true) + button('check-drop', 'Remove')}</div>`;
-  if (!i) return '';
+  if (S.batch.opening?.includes(id)) return '<div><h2>Opening it again…</h2><p class="small" role="status">You can go on with the others.</p></div>';
+  if (!i) return S.own.has(`i-${id}`) && !checks?.answered.has(id) ? `<div><h2>${esc(S.own.get(`i-${id}`).name)}</h2><p class="small" role="status">It’s in your closet now.</p></div>` : '';
   const top = `<div class="two"><figure><div class="mat"><img alt="" data-photo="${esc(i.original || '')}" src="${esc(urls.get(i.original) || NONE)}"></div><figcaption class="small quiet">Your photo</figcaption></figure><figure><div class="mat" style="${mat([i])}">${pic(i)}</div><figcaption class="small quiet">In your closet</figcaption></figure></div>`, says = t => `<div><h2>${esc(i.name)}</h2><p class="small" role="status">${t}</p></div>`;
   if (i.todo) return top + says('Working on it. You can go on with the others.');
   if (!toCheck(i)) return checks?.answered.has(id) ? '' : top + says('Done.');
@@ -685,7 +686,7 @@ async function saveItem() {
   const d = D, btn = $('[data-do=save]', sheet), now = S.own.get(d.id); if (d.saving) return;
   if (d.id && !now && !SAMPLES.some(s => s.id === d.id)) return toast('This piece was removed somewhere else, so it can’t be saved.');
   if (d.tagging && !d.sure && !d.touched.has('category')) return toast('Still reading the details. Wait a moment, or pick the category yourself.');
-  if (d.unsure && !d.source && !d.touched.has('category') && now && toCheck(now) && waiting(now)) return toast('Pick a category first.');
+  if (d.unsure && !d.source && !d.touched.has('category') && now && !now.todo?.includes('details') && waiting(now)) return toast('Pick a category first.');
   const use = d.mode === 'studio' || d.mode === 'original' && d.shot ? d.shot : d.cut || d.files?.[d.n]?.images && d.source;
   if (d.source && d.mode === 'studio' && !d.shot) return toast('The studio shot is still on its way. Wait a moment, or pick Cutout to save now.');
   if (d.source && !use) return toast('The cutout is empty. Drag the slider toward Keep More first.');
@@ -699,7 +700,9 @@ async function saveItem() {
     if (was && d.id && !d.source) for (const k of KNOWN) if (!d.touched.has(k) && was[k] != null) o[k] = was[k];
     for (const k of ['photo', 'original', 'laundry', 'sample', ...(d.source ? [] : ['from', 'profile', 'todo', 'by', 'since', 'tone', 'read'])]) if (o[k] == null && (was || d)[k] != null) o[k] = (was || d)[k];
     if (d.source) { if (d.profile) o.profile = d.profile; if (!o.from && d.from) o.from = d.from; }
+    if (was?.check?.includes('type') && !d.source && !own.includes('category')) o.check = ['type'];
     if (o.todo) o.mine = own;
+    if (!o.todo?.includes('details') && !o.check) o.name = named(o);
     return o;
   };
   const ok = await write(async () => {
@@ -862,9 +865,9 @@ const DO = {
   'no-shoes'() { closeSheet(); setShoes('off'); toast('Outfits leave shoes out now', 'Undo', () => setShoes('on')); },
   delete: b => removeItem(b.dataset.id),
   check: () => checkSheet(),
-  'check-ok': b => answer(b, () => batch.accept(b.dataset.id), true), 'check-again': b => answer(b, () => batch.again(b.dataset.id)), 'check-cutout': b => answer(b, () => batch.cutout(b.dataset.id)), 'check-open': b => answer(b, () => batch.reopen(b.dataset.id), true), 'check-drop': b => answer(b, () => batch.dismiss(b.dataset.id), true),
+  'check-ok': b => answer(b, () => batch.accept(b.dataset.id), true), 'check-again': b => { checks?.answered.delete(b.dataset.id); return answer(b, () => batch.again(b.dataset.id)); }, 'check-cutout': b => { checks?.answered.delete(b.dataset.id); return answer(b, () => batch.cutout(b.dataset.id)); }, 'check-open': b => answer(b, () => batch.reopen(b.dataset.id)), 'check-drop': b => answer(b, () => batch.dismiss(b.dataset.id), true),
   'check-edit': b => editPiece(b.dataset.id, true),
-  'check-type'(b) { const c = b.dataset.value; return answer(b, () => store.edit('items', b.dataset.id, now => { if (!now) return null; const kind = Object.keys(KINDS[c])[0], check = (sane(now).check || []).filter(x => x !== 'type'), { check: _, ...i } = now; return { ...i, category: c, kind, mine: [...new Set([...(sane(now).mine || []), 'category'])], name: now.name === NEW ? `${colorName(now.color)} ${KINDS[c][kind]}`.replace(/\b[a-z]/g, x => x.toUpperCase()) : now.name, ...(check.length && { check }) }; }), true); },
+  'check-type'(b) { const c = b.dataset.value; return answer(b, () => store.edit('items', b.dataset.id, now => { if (!now) return null; const kind = Object.keys(KINDS[c])[0], check = (sane(now).check || []).filter(x => x !== 'type'), { check: _, ...i } = now; return { ...i, category: c, kind, mine: [...new Set([...(sane(now).mine || []), 'category'])], name: named({ ...now, category: c, kind }), ...(check.length && { check }) }; }), true); },
   narrow: b => narrowSheet(b.dataset.list),
   'narrow-none'(b) { S[b.dataset.list] = []; closeSheet(); drawCloset(); },
   'clear-filters'() { S.brands = []; S.colors = []; drawCloset(); },
@@ -989,14 +992,14 @@ const ready = (async () => {
 })();
 ready.catch(e => { console.error(e); S.loaded = true; document.body.dataset.ready = ''; });
 ready.then(() => {
-  batch = openBatch(store, { onStatus: onBatch, onDone({ done, check }) {
+  batch = openBatch(store, { onStatus: onBatch, synced: () => !account() || S.heard, onDone({ done, check }) {
     if (!S.picks) refill(true); if (!S.outfit) refill(); if (S.tab === 'today' && !sheet.open) captions(); // Style Me's picks stay
     const tell = () => { if (checks) return; if (toastEl.classList.contains('on') && $('button', toastEl)) return setTimeout(tell, 1000); toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet()); }; tell(); // never in place of an Undo
   } });
   batch.start().catch(console.error);
   if (S.settings.geo) locate(true);
   if (store.kind === 'device') sync = startSync(store, { onStatus(s) {
-    S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
+    S.sync = s; if (s.state === 'saved' && !S.heard) { S.heard = true; batch?.wake(); } const line = $('#sync-line'); if (line) line.textContent = syncLine();
     if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
     if (s.state === 'saved' || s.state === 'off') { clearTimeout(trouble); trouble = 0; if (S.unsaved) { S.unsaved = false; render(); } }
     else if (s.state === 'error' && !trouble) trouble = setTimeout(() => { S.unsaved = true; if (S.tab === 'closet') render(); }, 15000); // short hiccups sort themselves out

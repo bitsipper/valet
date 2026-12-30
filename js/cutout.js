@@ -30,7 +30,7 @@ export async function readPhoto(file, turns = 0) {
     img.src = url;
     await img.decode();
     const k = Math.min(1, 1100 / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
     const c = turns % 2 ? canvas(h, w) : canvas(w, h), x = ctxOf(c);
     x.translate(c.width / 2, c.height / 2); x.rotate(turns * Math.PI / 2); x.drawImage(img, -w / 2, -h / 2, w, h);
     return c;
