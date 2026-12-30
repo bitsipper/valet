@@ -42,16 +42,17 @@ Already fails:
 | Items 33, 35 and 36: motion that follows the finger, Settings as a tab, every control a pill | e31e980, 934ab66, 09052e1 | `npm test`: 223 of 223. `tests/motion.test.mjs` is new, and its checks for pills, the tab, flicks and pulling a sheet fail on 71e3b73. The reviewer failed e31e980 on 5 points and passed 934ab66. Chromium only, never seen on an iPhone |
 | Items 5, 6 and 8: any number of photos at once, kept whole through closing and outages. Items 7 and 26 are built, see below | 4a0aaff to 8fc3f74 | `tests/batch.test.mjs`, 52 tests with a stand-in for Gemini. The reviewer failed three versions and passed 8fc3f74. Chromium only, no real batch yet |
 | Items 37 to 42: the suitcase, with F2 | 3024893 to cede06e | `tests/suitcase.test.mjs` (22) and `tests/trips.test.mjs` (37), and every pose in `tests/layout.test.mjs`. The reviewer found 17, then 11, then 5 problems. All six pass on cede06e, and nothing it found blocks a release. `npm test` files on f59681c: 347 of 347. Weather only from a stand-in |
+| Items 44, 45 and 47: home city, first name, and what clothes are called | d197b77, b106b4b, db9b7fa | `tests/names.test.mjs` (15) and `tests/personal.test.mjs` (26) are new, with every pose. The reviewer failed the first two and passed db9b7fa. `npm test` on db9b7fa: 387 of 388. The one failure, the quick flick in `tests/motion.test.mjs`, also fails here on 7501d00, before this work. **Not live, waiting for clearance** |
 
 ## For the next session
 
-- Start with items 44, 45 and 47, then 46, 27 and 28. SPEC.md has the order, changed by the user on 2026-12-30. No code is written for them.
-- Waiting for clearance: nothing that runs. `agent/work` is ahead of `main` by notes only (SPEC, DECISIONS, PROGRESS). Bring them to `main` with the next release.
+- **Waiting for clearance: items 44, 45 and 47 on `agent/work`.** App files only. No database change and no deploy of the function. Pictures were shown to the user on 2026-12-30. Merge only after their yes.
+- After that, items 46, 27 and 28. No code is written for them.
+- Ask the user whether any of their pieces reads badly. The names were never tried on their real closet, only on made-up ones.
+- The quick flick test fails on this build machine every time, also on older commits. It passed on 2026-12-30 elsewhere. Look into it before trusting it either way.
 - Adding many photos, the suitcase and function version 8 went live on 2026-12-30. The user is trying them and hasn't reported yet. Ask what went wrong, how many photos were added at once, how long it took, and whether anything stutters.
 - Seen in the live database on 2026-12-30, 07:40 Central: 13 pieces, all with a profile, none unfinished and none on the check list. 1 trip and 2 wears have arrived. So items 15 and 26 work with the real account and the real Gemini. Whether the 5 new pieces came as one batch is not known.
-- For item 47: names leave the brand out although it is stored, and some pieces share one name. One brand is stored with and without its accent. `named()` in `js/batch.js`, `SHAPE` in the function ("no brand") and `facts()` in `js/app.js` decide names.
-- For item 44: home is now a guess from the phone's location, kept in `localStorage` as `valet-home` (`homeBase()` in `js/app.js`). The guess may be wrong. Don't trust it, ask for the city.
-- For item 27: the function has no schedule, doesn't read photos from the bucket and doesn't ask for weather yet. Forecast code to share: `js/weather.js`. Whether the function can reach Open-Meteo is untested.
+- For item 27: the home city is in the settings record `home`, as `{ value: { name, region, lat, lon, zone } }`, and the first name in `name`. Items without a home need a question or no pick. The function has no schedule, doesn't read photos from the bucket and doesn't ask for weather yet. Forecast code to share: `js/weather.js`. Whether the function can reach Open-Meteo is untested.
 - Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
@@ -60,7 +61,7 @@ Already fails:
 
 ## In progress
 
-- Items 24 and 25: built and live, no real store tried yet. Items 27 to 32 and 44 to 47: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
+- Items 24 and 25: built and live, no real store tried yet. Items 44, 45 and 47: built, not live. Items 27 to 32 and 46: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 and F2 are fixed with tests. F3 is open.
 - Item 7: built. Its color rule is looser than SPEC says, see Blocked.
@@ -75,7 +76,8 @@ Already fails:
 
 Small leftovers from the reviews:
 - A trip's city, dates and length can't be changed after it is made, except by staying longer. Not in SPEC, worth proposing.
-- At 594x368, "Rain likely" is cut off on a trip. At 150% text, closed sideways, the plan labels touch.
+- A saved name with a pattern and two color words, like "Navy Blue Striped Shirt", stays as it is when the color is corrected. The form shows it, so it can be retyped.
+- At 150% text, closed sideways, the plan labels touch.
 - A photo that the account can never deliver to a second phone keeps its piece waiting, and it is never listed.
 - With no account, a photo whose piece was removed or replaced while the app was closing stays on the phone unused.
 - At 594x368, the Shoes choice in the Weather sheet needs scrolling.
@@ -85,7 +87,7 @@ Small leftovers from the reviews:
 
 ## Next
 
-Items 44, 45 and 47, then 46, 27 and 28. They can be built and tested with stand-ins. The schedule, the stored pick and the function need the user's yes to go live.
+Release 44, 45 and 47 once cleared, then 46, 27 and 28. They can be built and tested with stand-ins. The schedule, the stored pick and the function need the user's yes to go live.
 
 ## Blocked
 
@@ -100,7 +102,7 @@ Items 44, 45 and 47, then 46, 27 and 28. They can be built and tested with stand
 - Studio shots beyond one piece. The gray sweatshirt came back transparent, whole, front view, no hanger, with its contrast panels kept. The other 6 test photos have not been run.
 - Anything in Safari or on an iPhone: the worker, the model, file picking, storage limits, and saving a backup file from a Home Screen app. WebKit could not be installed in the build environment.
 - Backup size and memory with 100 or more photographed pieces.
-- Weather by location, city search, the forecast per day and past years, all from Open-Meteo. It can't be reached from the build environment.
+- Weather by location, city search (now also for the home city), the forecast per day and past years, all from Open-Meteo. It can't be reached from the build environment.
 - Real stores. Many large ones refuse servers, so some links will answer that the store says no. How often is unknown.
 - Whether Supabase's hosted runtime allows the address check (`Deno.resolveDns`). Google's public DNS is the backup, and a link is refused if both fail.
 - The phone database upgrade on Safari.
