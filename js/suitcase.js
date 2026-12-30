@@ -41,11 +41,12 @@ export function pool(items, trips, wears, day) {
   const t = u[1], have = new Set(inside(t)), worn = t.again === day ? new Set() : wornOn(t, wears, day);
   return items.filter(i => have.has(i.id) && !(i.category === 'top' && worn.has(i.id)));
 }
-// What can go on a trip that starts on a day: not what is still away then, and not what won't be washed by then.
+// What can go on a trip that starts on a day. A top or bottom has to come home and be washed first. A coat and shoes only have to come home.
 const WASH = 2;
 export function packable(items, trips, start, today, self) {
-  const gone = new Set([...trips].flatMap(([id, t]) => id === self || t.home || t.off || daysBetween(lastDay(t), start) > WASH ? [] : inside(t))), time = daysBetween(today, start) >= WASH;
-  return items.filter(i => !gone.has(i.id) && (!i.laundry || time)).map(i => i.laundry ? { ...i, laundry: false } : i);
+  const time = daysBetween(today, start) >= WASH, gone = new Map(); // piece: days between the end of its last trip and this one
+  for (const [id, t] of trips) if (id !== self && !t.home && !t.off) for (const i of inside(t)) gone.set(i, Math.min(gone.get(i) ?? Infinity, daysBetween(lastDay(t), start)));
+  return items.filter(i => !(gone.get(i.id) <= (['top', 'bottom'].includes(i.category) ? WASH : 0)) && (!i.laundry || time)).map(i => i.laundry ? { ...i, laundry: false } : i);
 }
 
 // Pieces in a trip's bag that won't be there for it: still in another suitcase, in the wash, or removed from the closet.

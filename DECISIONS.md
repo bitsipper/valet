@@ -12,7 +12,7 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
 - A closed bag is never repacked by a changed forecast. An untouched open one is. One that was edited or half ticked only shows a note.
 - Trips saved before this have one temperature and counts of work days and evenings. They are read as days, and work without a city.
 - The most pairs of shoes was a setting per trip. It is now two for everyone, because the user travels with a carry-on. The test that read that setting now looks into the bag.
-- What is in the wash can be planned from two days ahead. What is away can be planned from three days after that trip ends. A guess, to be corrected after real trips.
+- What is in the wash can be planned from two days ahead. Tops and bottoms that are away can be planned from three days after that trip ends, coats and shoes from the day after. A guess, to be corrected after real trips.
 - Unpacking sends worn tops and bottoms to the wash. Coats and shoes go back to the closet. The Closet shows how much is in the wash, with "All Clean", because otherwise every trip would leave pieces to be turned back one by one.
 - Weather is Open-Meteo, as before: city search, the forecast for today and 15 days, and beyond that the same week in the last three years. It could not be reached from the build environment, so only a stand-in was used.
 - The first review (3024893 failed) found 17 problems, all now with a test. The main ones:

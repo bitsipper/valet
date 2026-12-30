@@ -154,7 +154,7 @@ function whereabouts() {
   if (t?.in) { S.temp = bag.tempOn(t, today()); S.plan = t.plans[daysBetween(t.start, today())]?.plan || S.plan; }
   else { S.temp = Math.round(num(S.settings.temp, S.temp)); if (PLANS[S.settings.plan]) S.plan = S.settings.plan; }
   refill(); const w = S.wears.get(today()), on = w?.ids?.map(byId).filter(Boolean), ok = !t?.in || on?.every(i => bag.inside(t).includes(i.id));
-  if (ok && ['top', 'bottom'].every(c => on?.some(i => i.category === c))) S.outfit = on;
+  if (ok && ['top', 'bottom'].every(c => on?.some(i => i.category === c))) { S.outfit = on; if (PLANS[w.plan]) S.plan = w.plan; } // so that a correction goes to the right part of the day
 }
 const upTo = day => day === today() ? 'today' : daysBetween(today(), day) === 1 ? 'tomorrow' : fromKey(day).toLocaleDateString('en-US', { weekday: 'long' });
 const wet = (t, day) => (t.weather.days[day]?.rain || 0) >= 50;
@@ -808,8 +808,9 @@ const span = t => t.days === 1 ? longDate(t.start) : `${longDate(t.start)} to ${
 const packing = (id, t) => bag.packable(owned(), S.trips, t.start, today(), id); // what could go on this trip
 // Packs from what no other planned trip is counting on, or from everything when too little of that is right for this kind of trip.
 function planBag(id, t, seed) { 
-  const all = packing(id, t), taken = bag.spoken(S.trips, id, t), dress = t.type === 'business' ? 3.5 : 1.8, left = (c, n) => all.filter(i => i.category === c && !taken.has(i.id) && Math.abs(i.formality - dress) <= 1.2).length >= n, spare = { top: left('top', Math.min(t.days, 3)), bottom: left('bottom', 2) }; // a coat and shoes can go on both trips
-  return bag.plan(all.filter(i => !spare[i.category] || !taken.has(i.id)), t, seed) || bag.plan(all, t, seed);
+  const all = packing(id, t), taken = bag.spoken(S.trips, id, t), dress = t.type === 'business' ? 3.5 : 1.8, left = (c, n) => all.filter(i => i.category === c && !taken.has(i.id) && Math.abs(i.formality - dress) <= 1.2).length >= n, spare = { top: left('top', Math.min(t.days, 3)), bottom: left('bottom', 1) }; // a coat and shoes can go on both trips
+  const made = bag.plan(all.filter(i => !spare[i.category] || !taken.has(i.id)), t, seed), right = made?.looks.every(l => pieces(l.ids).every(i => Math.abs(i.formality - (l.plan === 'casual' ? 1.8 : 3.5)) <= 1.8));
+  return right ? made : bag.plan(all, t, seed) || made;
 }
 // Changes a trip from how it is right now, because its weather may have arrived meanwhile.
 function setTrip(id, fn) { const t = S.trips.get(id); if (!t) return null; const now = bag.saneTrip(fn(t)); S.trips.set(id, now); write(() => store.set('trips', id, now)); return now; }
