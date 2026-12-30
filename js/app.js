@@ -806,9 +806,9 @@ function nextPhoto() { D = blank({ files: D.files, n: D.n + 1, light: !D.files[D
 const pieces = ids => (ids || []).map(byId).filter(Boolean);
 const span = t => t.days === 1 ? longDate(t.start) : `${longDate(t.start)} to ${longDate(bag.lastDay(t))}`;
 const packing = (id, t) => bag.packable(owned(), S.trips, t.start, today(), id); // what could go on this trip
-// Packs from what no other planned trip is counting on, or from everything when that isn't enough.
+// Packs from what no other planned trip is counting on, or from everything when too little of that is right for this kind of trip.
 function planBag(id, t, seed) { 
-  const all = packing(id, t), taken = bag.spoken(S.trips, id, t), left = (c, n) => all.filter(i => i.category === c && !taken.has(i.id)).length >= n, spare = { top: left('top', Math.min(t.days, 3)), bottom: left('bottom', 2) }; // a coat and shoes can go on both trips
+  const all = packing(id, t), taken = bag.spoken(S.trips, id, t), dress = t.type === 'business' ? 3.5 : 1.8, left = (c, n) => all.filter(i => i.category === c && !taken.has(i.id) && Math.abs(i.formality - dress) <= 1.2).length >= n, spare = { top: left('top', Math.min(t.days, 3)), bottom: left('bottom', 2) }; // a coat and shoes can go on both trips
   return bag.plan(all.filter(i => !spare[i.category] || !taken.has(i.id)), t, seed) || bag.plan(all, t, seed);
 }
 // Changes a trip from how it is right now, because its weather may have arrived meanwhile.
@@ -1188,7 +1188,7 @@ function ambient() {
 setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
 // Valet can stay open for days. When it is looked at on another day than the one drawn, it starts that day.
 let shown = today(); const skiesAhead = () => { for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id); };
-function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open || pressing) return; shown = today(); S.picks = 0; S.where = null; refill(); render(); skiesAhead(); if (S.settings.geo) locate(true); }
+function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); S.picks = 0; S.where = null; refill(); render(); skiesAhead(); if (S.settings.geo) locate(true); }
 setInterval(newDay, 6e4); document.addEventListener('visibilitychange', newDay);
 
 /* Start */
