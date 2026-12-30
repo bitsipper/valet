@@ -39,11 +39,13 @@ Already fails:
 | Fixes from the review of round 1 (8 bugs, 3 of which could lose photos) | d62af74 and the commit after it | `npm test`: 196 of 196. Ten of the new checks fail on d68582a. The reviewer confirmed all 8 in a second look |
 | Blank screen after the round 1 release, and a real app icon | 268006d | `tests/update.test.mjs`, `npm test`: 201 of 201. The phone's path replayed with the real backup, 8 of 8 pieces back |
 | Square around Done and other first buttons when a sheet opens (seen on the user's phone) | ddcc83b | New test in `tests/screens.test.mjs` fails on d624b9d. `npm test`: 202 of 202. The ring itself was never drawn by Chromium, so the phone is the real check |
+| Items 33, 35 and 36: motion that follows the finger, Settings as a tab, every control a pill | e31e980, 934ab66, 09052e1 | `npm test`: 223 of 223. `tests/motion.test.mjs` is new, and its checks for pills, the tab, flicks and pulling a sheet fail on 71e3b73. The reviewer failed e31e980 on 5 points and passed 934ab66. Chromium only, never seen on an iPhone |
 
 ## For the next session
 
-- Nothing is waiting for clearance as of the release of ddcc83b, which the user cleared on 2026-12-29. Ask them whether the square around Done is gone.
-- Follow "Order of work" in SPEC.md, rewritten on 2026-12-29 with the user. First is the small visual release, items 33 to 36.
+- **Waiting for the user's clearance:** the visual release, e31e980 to 09052e1, on `agent/work` only. No database or function change, and nothing about how the phone stores things.
+- ddcc83b, the square around Done, is live since 2026-12-29. Ask whether it is gone on the phone.
+- After clearance, follow "Order of work" in SPEC.md: items 5 to 11 with 26. The 50 photo upload comes next.
 - Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
@@ -52,7 +54,7 @@ Already fails:
 
 ## In progress
 
-- Items 24 and 25: built and live, no real store tried yet. Items 26 to 43: not started.
+- Items 24 and 25: built and live, no real store tried yet. Items 26 to 32 and 37 to 43: not started. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 is fixed with a test. F2 and F3 are open.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
@@ -65,19 +67,18 @@ Already fails:
 Small leftovers from the reviews:
 - With no account, a photo whose piece was removed or replaced while the app was closing stays on the phone unused.
 - At 594x368, the Shoes choice in the Weather sheet needs scrolling.
-- A new reason opens part way down if the last one was scrolled (`captions()` in `js/app.js`, set `scrollTop` to 0).
 - At 594x368, nothing shows that the reason scrolls. A fade at the bottom edge would help.
-- In Settings, messages can cover Save a Backup for 3 seconds.
+- Open sideways, a sheet caught while it is still appearing turns solid at once.
 - Closed sideways, the "Logged for today" message covers part of Shuffle for 6 seconds.
 
 ## Next
 
-Items 33 to 36, then 5 to 11 with 26. Items 1, 2, 5 to 10, 12 to 15, 18 to 21, 26 to 28, 30 to 32 and 37 to 42 can be built and tested with stand-ins while the blocked items wait.
+Items 5 to 11 with 26. Items 1, 2, 5 to 10, 12 to 15, 18 to 21, 26 to 28, 30 to 32 and 37 to 42 can be built and tested with stand-ins while the blocked items wait.
 
 ## Blocked
 
 - Items 11, 22, 23, 29, 34 and 43 need the user on their phone.
-- Item 4 needs their 7 test photos again. Item 25 needs 10 style numbers or links. Item 33 needs the iOS version on their iPhone, and can be built without it. All are listed in SPEC.md under "Needed from the user".
+- Item 4 needs their 7 test photos again. Item 25 needs 10 style numbers or links. All are listed in SPEC.md under "Needed from the user".
 
 ## Unverified
 
