@@ -147,7 +147,7 @@ const flat = (list, cls = '') => `<span class="flat ${cls} ${shape(list)}">${lis
 const more = () => S.queue.map((q, i) => [q, i]).filter(([q]) => !q.pieces.every(p => S.outfit.some(o => o.id === p.id))).slice(0, 3).map(([q, i]) => `<button type="button" class="look" data-look="${i}" style="${mat(q.pieces)}" aria-label="${esc(q.pieces.map(p => p.name).join(', '))}">${flat(q.pieces)}</button>`).join('');
 // Today dresses from home or from a suitcase. When that changes (leaving, coming back, packing), it starts over with the right weather and plan.
 function whereabouts() {
-  const u = trip(), t = u?.[1], key = `${today()} ${t?.in ? u[0] + (t.again || '') + bag.inside(t).length : 'home ' + bag.onTheRoad(S.trips).size}`;
+  const u = trip(), t = u?.[1], key = `${today()} ${t?.in ? u[0] + (t.again || '') + bag.inside(t).sort() : 'home ' + [...bag.onTheRoad(S.trips)].sort()}`;
   if (S.where === key) return; S.where = key; S.around = null;
   if (t?.in) { S.temp = bag.tempOn(t, today()); S.plan = t.plans[daysBetween(t.start, today())]?.plan || S.plan; }
   else { S.temp = Math.round(num(S.settings.temp, S.temp)); if (PLANS[S.settings.plan]) S.plan = S.settings.plan; }
@@ -1154,6 +1154,10 @@ function ambient() {
   set('--warm', `${Math.round(day ? Math.max(0, Math.abs(t - 0.45) * 2 - 0.25) * 100 : 80)}%`); set('--panes', day ? 1 : 0);
 }
 setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
+// Valet can stay open for days. When it is looked at on another day than the one drawn, it starts that day.
+let shown = today(); const skiesAhead = () => { for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id); };
+function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open || pressing) return; shown = today(); S.picks = 0; S.where = null; refill(); render(); skiesAhead(); if (S.settings.geo) locate(true); }
+setInterval(newDay, 6e4); document.addEventListener('visibilitychange', newDay);
 
 /* Start */
 const learn = list => Promise.all(list.flatMap(i => face(i) && !urls.has(face(i)) ? [store.photoUrl(face(i)).then(u => { if (u) urls.set(face(i), u); return !!u; }, () => false)] : []));
@@ -1207,7 +1211,7 @@ ready.then(() => {
     const tell = () => { if (checks) return; if (toastEl.classList.contains('on') && $('button', toastEl)) return setTimeout(tell, 1000); toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet()); }; tell(); // never in place of an Undo
   } });
   batch.start().catch(console.error);
-  for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id);
+  skiesAhead();
   if (S.settings.geo) locate(true);
   if (store.kind === 'device') sync = startSync(store, { onStatus(s) {
     S.sync = s; if (s.state === 'saved' && !S.heard) { S.heard = true; batch?.wake(); } const line = $('#sync-line'); if (line) line.textContent = syncLine();
