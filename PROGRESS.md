@@ -42,11 +42,14 @@ Already fails:
 | Items 33, 35 and 36: motion that follows the finger, Settings as a tab, every control a pill | e31e980, 934ab66, 09052e1 | `npm test`: 223 of 223. `tests/motion.test.mjs` is new, and its checks for pills, the tab, flicks and pulling a sheet fail on 71e3b73. The reviewer failed e31e980 on 5 points and passed 934ab66. Chromium only, never seen on an iPhone |
 | Items 5, 6 and 8: any number of photos at once, kept whole through closing and outages. Items 7 and 26 are built, see below | 4a0aaff to 8fc3f74 | `tests/batch.test.mjs`, 52 tests with a stand-in for Gemini. The reviewer failed three versions and passed 8fc3f74. Chromium only, no real batch yet |
 | Items 37 to 42: the suitcase, with F2 | 3024893 to cede06e | `tests/suitcase.test.mjs` (22) and `tests/trips.test.mjs` (37), and every pose in `tests/layout.test.mjs`. The reviewer found 17, then 11, then 5 problems. All six pass on cede06e, and nothing it found blocks a release. `npm test` files on f59681c: 347 of 347. Weather only from a stand-in |
-| Items 44, 45 and 47: home city, first name, and what clothes are called | d197b77, b106b4b, db9b7fa | `tests/names.test.mjs` (15) and `tests/personal.test.mjs` (26) are new, with every pose. The reviewer failed the first two and passed db9b7fa. `npm test` on db9b7fa: 387 of 388. The one failure, the quick flick in `tests/motion.test.mjs`, also fails here on 7501d00, before this work. **Not live, waiting for clearance** |
+| Items 44 and 47: home city and what clothes are called. Item 45 as it first was | d197b77, b106b4b, db9b7fa | `tests/names.test.mjs` (15) and `tests/personal.test.mjs` (26) are new, with every pose. The reviewer failed the first two and passed db9b7fa. `npm test` on db9b7fa: 387 of 388. The one failure, the quick flick in `tests/motion.test.mjs`, also fails here on 7501d00, before this work. **Not live, waiting for clearance** |
+| Item 45 as changed by the user on 2026-12-30: a greeting on Today, with the date and the day's forecast | c4aa17e, f86a030, 3b3dad5 and the commit after it | `tests/personal.test.mjs` (now 35), every pose. The reviewer failed the first two and passed 3b3dad5, and its last two small findings are fixed in the commit after it. `npm test`: see the line below the table. **Not live, waiting for clearance** |
+
+Last full run: 396 of 397 on ec2c5ed. The one failure is the quick flick, see below.
 
 ## For the next session
 
-- **Waiting for clearance: items 44, 45 and 47 on `agent/work`.** App files only. No database change and no deploy of the function. Pictures were shown to the user on 2026-12-30. Merge only after their yes.
+- **Waiting for clearance: items 44, 45 and 47 on `agent/work`.** App files only. No database change and no deploy of the function. Pictures were shown to the user on 2026-12-30. Merge only after their yes. They saw the greeting too, and chose the version where the number leads.
 - After that, items 46, 27 and 28. No code is written for them.
 - Ask the user whether any of their pieces reads badly. The names were never tried on their real closet, only on made-up ones.
 - The quick flick test fails on this build machine every time, also on older commits. It passed on 2026-12-30 elsewhere. Look into it before trusting it either way.
