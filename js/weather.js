@@ -44,11 +44,13 @@ async function usual(city, from, to) {
 // Every day of a stay: { '2027-01-05': { temp, rain } }, with `usual: true` where no forecast reaches yet. Days gone by are left out.
 export async function cityWeather(city, start, days, today = dayKey(new Date())) {
   const all = Array.from({ length: days }, (_, n) => addDays(start, n)), last = addDays(today, REACH), near = all.filter(d => d >= today && d <= last), far = all.filter(d => d > last);
+  const forecast = days => ask('api', 'forecast', { ...PLACE(city), start_date: days[0], end_date: days.at(-1), hourly: 'apparent_temperature,precipitation_probability' }).then(r => byDay(r.hourly));
   const [soon, typical] = await Promise.all([
-    near.length ? ask('api', 'forecast', { ...PLACE(city), start_date: near[0], end_date: near.at(-1), hourly: 'apparent_temperature,precipitation_probability' }).then(r => byDay(r.hourly)) : {},
+    near.length ? forecast(near).catch(e => { // east of here the last day can be one too far for the service
+      if (near.length < 2 || near.at(-1) !== last) throw e; return forecast(near.slice(0, -1)); }) : {},
     far.length ? usual(city, far[0], far.at(-1)) : null,
   ]);
-  const out = {}; for (const d of near) if (soon[d]) out[d] = soon[d]; for (const d of far) out[d] = { temp: typical, rain: 0, usual: true };
+  const out = {}; for (const d of near) { const w = soon[d] || out[addDays(d, -1)]; if (w) out[d] = w; } for (const d of far) out[d] = { temp: typical, rain: 0, usual: true };
   if (!Object.keys(out).length) throw new Error('no weather');
   return out;
 }

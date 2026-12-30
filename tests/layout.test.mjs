@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, open, POSES } from './helpers.mjs';
+import { start, open, POSES, mild } from './helpers.mjs';
 
 let app;
 before(async () => { app = await start(); });
@@ -94,6 +94,7 @@ test('No piece of clothing sits on the fold when open sideways', async () => {
     await page.click('[data-tab-to=settings]'); await clear('.settings button, .settings .list', 'Settings');
     await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle'); await page.click('[data-do=pack]'); await page.waitForSelector('.bag');
     await clear('.offer button, .bag button, .days figure, .list button, .page > .btn', 'a trip'); await page.click('[data-do=back]'); await clear('.trip', 'Trips');
+    await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle'); await page.fill('#t-start', await page.evaluate(() => new Date().toLocaleDateString('en-CA'))); await page.click('[data-do=pack]'); await page.waitForSelector('.bag'); await page.locator('.bag button').first().click(); await page.click('[data-tab-to=today]'); await page.waitForSelector('[data-do=ticked-in]'); await clear('.empty button', 'an open suitcase');
     await context.close();
   }
 });
@@ -107,4 +108,24 @@ test('Opening and closing the phone keeps the outfit and typed text', async () =
   await page.click('#add'); await page.click('[data-do=manual]'); await page.fill('#f-name', 'Half typed');
   await turn(closed); assert.equal(await page.inputValue('#f-name'), 'Half typed'); check(await boxes(page, 'dialog, .bar button'), closed, 'after closing');
   await context.close();
+});
+
+// The suitcase line makes the card on Today taller. With the longest city, rain and larger text, the temperature and the main button must stay in reach.
+for (const [name, pose] of Object.entries(POSES)) test(`Today on a trip with a long city, rain and large text: ${name}`, async () => {
+  const rainy = { ...mild(), on: () => ({ temp: 48, rain: 90 }) }, { page, context } = await open(app, pose, { sky: rainy, connected: true }), day = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
+  await page.evaluate(async day => { const { openStore } = await import('./js/store.js'), s = await openStore(() => {}), ids = ['s-camel', 's-oxford', 's-stripe', 's-chino', 's-loafer']; await s.set('trips', 'long', { place: 'San Francisco', city: { name: 'San Francisco', region: 'California', lat: 37.8, lon: -122.4 }, start: day, days: 2, type: 'business', looks: [{ date: day, plan: 'work', ids: ['s-camel', 's-oxford', 's-chino', 's-loafer'] }], ids, packed: Object.fromEntries(ids.map(i => [i, true])), in: 'x', weather: { at: Date.now(), days: { [day]: { temp: 48, rain: 90 } } } }); }, day);
+  await page.reload(); await page.waitForSelector('.case'); await page.waitForTimeout(200);
+  for (const size of ['100%', '150%']) {
+    await page.evaluate(s => { document.documentElement.style.fontSize = s; }, size); await page.waitForTimeout(100); await page.evaluate(() => scrollTo(0, 0)); const where = `${name}, ${size}`;
+    const [card] = await boxes(page, '.card'), [deg] = await boxes(page, '.deg'); assert.ok(!hits(card, deg), `${where}: the card covers the temperature`);
+    await onScreen(page, pose, 'wear', where, '#view'); await onScreen(page, pose, 'open-trip', where, '#view');
+    await page.click('.deg'); const spills = await page.$$eval('dialog .btn', e => e.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent)); assert.deepEqual(spills, [], where); await page.click('dialog [data-do=close]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
+  }
+  await context.close();
+});
+test('Without a forecast, the slider is in sight before the next tap packs', async () => {
+  for (const [name, pose] of Object.entries(POSES)) {
+    const { page, context } = await open(app, pose, { sky: { ...mild(), down: true } }); await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Denver'); await page.click('[data-do=pack]'); await page.waitForSelector('#t-hand:not([hidden])'); await page.waitForTimeout(150);
+    const [r] = await boxes(page, '#t-temp'), [b] = await boxes(page, 'dialog [data-do=pack]'), [d] = await boxes(page, 'dialog .body'); assert.ok(!hits(r, b) && r.y >= d.y && r.b <= Math.min(d.b, pose.h), `${name}: the slider is out of sight`); await context.close();
+  }
 });

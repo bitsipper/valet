@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, open, mild, POSES } from './helpers.mjs';
+import { makeCloud } from './cloud.mjs';
 
 let app; const phone = POSES['closed, app'], NOW = '2027-01-04T18:00:00';
 before(async () => { app = await start(); }); after(() => app.stop());
@@ -80,7 +81,7 @@ test('One tap unpacks: what was worn goes to the wash, the rest home, and it can
 });
 test('The last city comes back with one tap, and the next trip leaves out what is still away', async () => {
   const { page, context } = await open(app, phone, { now: NOW }); await plan(page); const inside = await bag(page); await page.click('[data-do=all-in]'); await at(page, '2027-01-06');
-  await tab(page, 'trips'); await page.click('[data-do=new-trip]'); await page.click('[data-repeat=Denver]'); assert.equal(await page.inputValue('#t-place'), 'Denver, Colorado'); await page.fill('#t-start', '2027-01-08'); await page.click('[data-do=pack]'); await page.waitForSelector('.bag'); for (const id of await bag(page)) assert.ok(!inside.includes(id), `${id} is still away`); await context.close();
+  await tab(page, 'trips'); await page.click('[data-do=new-trip]'); await page.click('[data-repeat]'); assert.equal(await page.inputValue('#t-place'), 'Denver, Colorado'); await page.fill('#t-start', '2027-01-08'); await page.click('[data-do=pack]'); await page.waitForSelector('.bag'); for (const id of await bag(page)) assert.ok(!inside.includes(id), `${id} is still away`); await context.close();
 });
 test('A forecast that changes repacks an untouched bag, and only warns about one being packed', async () => {
   const sky = mild(), { page, context } = await open(app, phone, { now: NOW, sky }); await plan(page, { leave: '2027-01-08' }); sky.on = () => ({ temp: 25, rain: 0 }); await at(page, '2027-01-05'); await tab(page, 'trips'); await page.click('.trip'); await page.waitForFunction(() => /25°/.test(document.querySelector('.days').textContent)); assert.equal(await page.locator('text=changed since this was planned').count(), 0);
@@ -98,4 +99,57 @@ test('A trip from before suitcases opens and can be packed', async () => {
 test('Left open overnight, Valet starts the new day by itself', async () => {
   const { page, context, errors } = await open(app, phone, { now: NOW }); await plan(page); const inside = await bag(page); await page.click('[data-do=all-in]'); await tab(page, 'today'); await page.context().clock.setFixedTime(new Date('2027-01-05T08:00:00'));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForSelector('.case:has-text("Denver suitcase")'); for (const id of await all(page)) assert.ok(inside.includes(id)); assert.deepEqual(errors, []); await context.close();
+});
+
+/* Found by the first review */
+test('A corrected typo gets the city and its forecast', async () => {
+  const sky = { ...mild(), on: () => ({ temp: 21, rain: 0 }) }, { page, context } = await open(app, phone, { now: NOW, sky }); await tab(page, 'trips'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Dnever'); await page.click('[data-do=pack]'); await page.waitForSelector('#t-hand:not([hidden])');
+  await page.fill('#t-place', 'Denver'); assert.equal(await page.isVisible('#t-hand'), false); await page.click('[data-do=pack]'); await page.waitForSelector('.bag'); const t = await trip(page); assert.equal(t.city?.region, 'Colorado'); assert.match(await page.textContent('.days'), /21°/); await context.close();
+});
+test('Nothing in the sheet can change while the weather is looked up', async () => {
+  const { page, context } = await open(app, phone, { now: NOW }); let go; const wait = new Promise(r => { go = r; }); await tab(page, 'trips'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Denver'); await page.waitForSelector('[data-city]'); await page.click('[data-city]'); await context.route(/api\.open-meteo\.com\/v1\/forecast/, async r => { await wait; await r.fallback(); });
+  await page.click('[data-do=pack]'); await page.waitForTimeout(100); assert.equal(await page.$eval('dialog .body', e => e.inert), true); await page.click('[data-do=close]'); go(); await page.waitForTimeout(400); assert.equal((await read(page, 'trips')).length, 0, 'Cancel still works'); await context.close();
+});
+test('Back to back trips: a piece is never in two suitcases, and the next bag says what won’t be there', async () => {
+  const { page, context, errors } = await open(app, phone, { now: NOW }); await plan(page); const first = await bag(page); await page.click('[data-do=all-in]'); await page.evaluate(async ids => { const { openStore } = await import('./js/store.js'); let trips; const s = await openStore((n, m) => { if (n === 'trips') trips = m; }), [, a] = [...trips][0]; await s.set('trips', 't-next', { ...a, in: null, packed: {}, place: 'Seattle', city: null, weather: { at: 0, days: {} }, start: '2027-01-08', looks: a.looks.map((l, n) => ({ ...l, date: `2027-01-${String(8 + n).padStart(2, '0')}` })) }); }, first);
+  await at(page, '2027-01-07'); await page.click('.hero .top'); await shut(page).catch(() => {}); await tab(page, 'today'); await page.click('[data-do=wear]'); await page.waitForTimeout(200); await tab(page, 'trips'); await page.click('.trip:has-text("Seattle")'); assert.ok(await page.isVisible('text=Look in your Denver suitcase')); await page.click('[data-do=all-in]'); await page.waitForSelector('#toast:has-text("Some of these are in your Denver suitcase")');
+  assert.ok(!(await read(page, 'trips')).find(([id]) => id === 't-next')[1].in); await page.click('#toast button'); await page.waitForTimeout(300); const all = Object.fromEntries(await read(page, 'trips')); assert.ok(all['t-next'].in); assert.equal(Object.values(all).filter(t => t.in && !t.home).length, 1); assert.deepEqual((await read(page, 'items')).filter(([, i]) => i.laundry), [], 'what goes on to the next city isn’t in the wash'); assert.deepEqual(errors, []); await context.close();
+});
+test('An evening outfit adds to the day, and both tops are done for this trip', async () => {
+  const { page, context } = await open(app, phone, { now: NOW }); await plan(page, { type: 'leisure' }); await page.click('[data-do=all-in]'); await at(page, '2027-01-05'); const day = await page.getAttribute('.hero .top', 'data-item'); await page.click('[data-do=wear]'); await page.waitForTimeout(100); await page.click('[data-seg=plan][data-value=evening]'); let night;
+  for (let i = 0; i < 10 && (night = await page.getAttribute('.hero .top', 'data-item')) === day; i++) await page.click('[data-do=shuffle]'); assert.notEqual(night, day); await page.click('[data-do=wear]'); await page.waitForTimeout(200); await at(page, '2027-01-06'); const seen = await all(page); assert.ok(!seen.has(day) && !seen.has(night)); await context.close();
+});
+test('Staying longer dresses the new day for its own weather once the forecast is there', async () => {
+  const sky = { ...mild(), on: d => ({ temp: d === '2027-01-08' ? 85 : 40, rain: 0 }) }, { page, context } = await open(app, phone, { now: NOW, sky }); await plan(page); await page.click('[data-do=all-in]'); await at(page, '2027-01-07'); await tab(page, 'trips'); await page.click('.trip'); await page.click('[data-do=stay]'); await page.waitForFunction(() => /85°/.test(document.querySelector('.days').textContent)); const t = await trip(page);
+  assert.ok(!t.looks.at(-1).ids.some(i => ['s-camel', 's-blazer', 's-check', 's-chore'].includes(i)), t.looks.at(-1).ids.join()); assert.ok(t.ids.length >= 5); await context.close();
+});
+test('What is worn when the suitcase is closed on the day itself comes along', async () => {
+  const { page, context } = await open(app, phone, { now: NOW }); await plan(page, { leave: '2027-01-04' }); const planned = await bag(page); await page.click('[data-do=back]'); await page.evaluate(async ids => { const { openStore } = await import('./js/store.js'), { SAMPLES } = await import('./js/samples.js'), s = await openStore(() => {}), pick = c => SAMPLES.find(i => i.category === c && !ids.includes(i.id)).id; await s.set('wears', '2027-01-04', { ids: [pick('top'), pick('bottom')] }); }, planned);
+  await at(page, '2027-01-04'); await page.click('[data-do=all-in]'); const on = await hero(page), t = await trip(page); assert.ok(on.every(i => t.ids.includes(i) && t.packed[i])); assert.ok(on.some(i => !planned.includes(i))); await context.close();
+});
+test('On a trip, home isn’t learned, and what is set for the trip ends with it', async () => {
+  const { page, context } = await open(app, phone, { now: NOW, permissions: ['geolocation'], geolocation: { latitude: 39.74, longitude: -104.98 } }); await plan(page, { leave: '2027-01-04' }); await page.click('[data-do=all-in]'); await page.evaluate(async () => { const { openStore } = await import('./js/store.js'); let was; const s = await openStore((n, m) => { if (n === 'settings') was = m.get('main'); }); await s.set('settings', 'main', { ...was, geo: true, temp: 38 }); });
+  await at(page, '2027-01-04', '12'); await page.waitForTimeout(300); assert.equal(await page.evaluate(() => localStorage.getItem('valet-home')), null); await page.click('.deg'); await page.click('[data-seg=layer][data-value=off]'); await shut(page);
+  await tab(page, 'trips'); await page.click('.trip'); await page.click('[data-do=unpack]'); await tab(page, 'today'); await page.click('.deg'); assert.equal(await page.getAttribute('[data-seg=layer][data-value=auto]', 'aria-pressed'), 'true'); await context.close();
+});
+test('Undo puts back exactly what was ticked, and leaves in the wash what was there', async () => {
+  const { page, context } = await open(app, phone, { now: NOW }); await plan(page); const [one] = await bag(page); await page.click(`.bag [data-pack="${one}"]`); await page.click('[data-do=all-in]'); await page.click('#toast button'); await page.waitForTimeout(150); const t = await trip(page); assert.ok(!t.in); assert.deepEqual(Object.entries(t.packed).filter(([, v]) => v).map(([k]) => k), [one]); await context.close();
+});
+test('A piece removed from the closet doesn’t keep the suitcase open', async () => {
+  const { page, context } = await open(app, phone, { now: NOW }); await plan(page); const [gone] = await bag(page); await tab(page, 'closet'); await page.click(`.piece[data-item="${gone}"]`); await page.click('dialog [data-do=delete]'); await page.waitForTimeout(300); await tab(page, 'trips'); await page.click('.trip'); for (const id of await bag(page)) await page.click(`.bag [data-pack="${id}"]`); assert.ok((await trip(page)).in); await context.close();
+});
+test('A forecast that lands leaves the chosen plan alone', async () => {
+  const { page, context } = await open(app, phone, { now: NOW }); await plan(page, { leave: '2027-01-04' }); await page.click('[data-do=all-in]'); let go; const wait = new Promise(r => { go = r; }); await context.route(/api\.open-meteo\.com\/v1\/forecast/, async r => { await wait; await r.fallback(); }); await at(page, '2027-01-04', '23'); await page.click('[data-seg=plan][data-value=casual]'); await page.click('[data-do=shuffle]'); const on = await hero(page); go(); await page.waitForTimeout(700);
+  assert.equal(await page.getAttribute('[data-seg=plan][data-value=casual]', 'aria-pressed'), 'true'); assert.deepEqual(await hero(page), on); await context.close();
+});
+test('Two cities with one name can both be repeated, and days that have passed can’t be packed', async () => {
+  const { page, context } = await open(app, phone, { now: NOW }); await page.evaluate(async () => { const { openStore } = await import('./js/store.js'), s = await openStore(() => {}); for (const [id, region, lat, start] of [['a', 'Oregon', 45.5, '2026-11-01'], ['b', 'Maine', 43.7, '2026-12-01']]) await s.set('trips', id, { place: 'Portland', city: { name: 'Portland', region, lat, lon: -100 }, start, days: 2, type: 'business', looks: [], ids: [], home: '2026-12-05T00:00:00Z' }); });
+  await at(page, '2027-01-04'); await tab(page, 'trips'); await page.click('[data-do=new-trip]'); assert.deepEqual(await page.$$eval('[data-repeat]', e => e.map(x => x.textContent)), ['Repeat Portland, Maine', 'Portland, Oregon']); await page.click('[data-repeat="1"]'); assert.equal(await page.inputValue('#t-place'), 'Portland, Oregon');
+  await page.evaluate(() => { const e = document.querySelector('#t-start'); e.value = '2026-12-20'; e.dispatchEvent(new Event('change', { bubbles: true })); }); await page.click('[data-do=pack]'); await page.waitForSelector('#toast:has-text("Those days have passed")'); await context.close();
+});
+test('A second phone doesn’t open a suitcase that the first one closed', async () => {
+  const cloud = makeCloud(); cloud.addOwner('sam@example.com', 'long enough 1'); const member = async () => { const o = await open(app, phone, { now: NOW }); await cloud.attach(o.context); const { page } = o; await tab(page, 'settings'); await page.click('.settings [data-do=sign-in]'); await page.fill('#s-email', 'sam@example.com'); await page.fill('#s-pass', 'long enough 1'); await page.click('[data-do=sign-go]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); return o; };
+  const a = await member(); await plan(a.page); await a.page.waitForTimeout(3000); const b = await member(); await b.page.waitForTimeout(2500); await tab(b.page, 'trips'); await b.page.waitForSelector('.trip'); await b.context.setOffline(true);
+  await a.page.click('[data-do=all-in]'); await a.page.waitForTimeout(3500); const saved = () => { const r = [...cloud.live('trips').values()][0]; return (r.data || r); }; assert.ok(saved().in); await b.context.setOffline(false); await b.context.route(/rest\/v1\/records/, async r => { await new Promise(ok => setTimeout(ok, 1500)); await r.fallback(); });
+  await at(b.page, '2027-01-05'); await b.page.waitForTimeout(6000); assert.ok(saved().in, 'still closed'); assert.ok(await b.page.isVisible('.case:has-text("Denver suitcase")')); await a.context.close(); await b.context.close();
 });

@@ -86,9 +86,10 @@ export const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padSta
 export const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
 
 // Fewest pieces that still dress every plan: a new piece costs, a packed one is free. Each day has its own plan and weather when
-// `plans` and `temps` are given. Otherwise the first `work` days are for work, the first `evenings` have an evening, all at `temp`.
+// `plans` and `temps` are given, `have` is already in the bag, and `used` are pieces that other days wear. Otherwise the first `work` days are for work, the first `evenings` have an evening, all at `temp`.
 export function packTrip(items, trip, seed = 0) {
-  const start = fromKey(trip.start), looks = [], packed = new Map(), uses = {};
+  const start = fromKey(trip.start), looks = [], packed = new Map((trip.have || []).map(i => [i.id, i])), uses = {};
+  for (const id of trip.used || []) uses[id] = (uses[id] || 0) + 1;
   for (let i = 0; i < trip.days; i++) {
     const d = new Date(start); d.setDate(d.getDate() + i);
     const p = trip.plans?.[i] || { plan: i < trip.work ? 'work' : 'casual', evening: i < trip.evenings }, temp = trip.temps?.[i] ?? trip.temp;

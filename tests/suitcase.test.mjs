@@ -90,3 +90,25 @@ test('A trip from before suitcases still opens, and a broken one doesn’t break
 test('A forecast that moves a lot marks those days', () => {
   const t = bag.plan(items, base({ weather: days('2027-01-05', [60, 60, 60]) })), next = { ...t, weather: days('2027-01-05', [62, 40, 70]) }; assert.deepEqual(bag.shifted(next, t.weather), ['2027-01-06', '2027-01-07']);
 });
+
+/* Found by the first review */
+test('A forecast that ends a day early still covers the trip', async () => {
+  const real = globalThis.fetch; globalThis.fetch = async url => { const q = new URL(url).searchParams; return q.get('end_date') === '2027-01-13' ? { ok: false, status: 400 } : { ok: true, json: async () => hours(q.get('start_date'), q.get('end_date'), () => 50) }; };
+  try { const w = await cityWeather({ lat: 1, lon: 1 }, '2027-01-11', 3, '2026-12-29'); assert.deepEqual(Object.keys(w), ['2027-01-11', '2027-01-12', '2027-01-13']); assert.equal(w['2027-01-13'].temp, 50); } finally { globalThis.fetch = real; }
+});
+test('Changing day after day never needs a third pair of shoes, and what the other days bring is used first', () => {
+  const plans = ['work', 'casual'];
+  for (let seed = 0; seed < 40; seed++) { let t = bag.plan(items, base({ days: 4, temp: [25, 50, 65, 85][seed % 4] }), seed % 5); for (let k = 0; k < 6; k++) { const n = (seed * 7 + k * 3) % 4; t = bag.replan(items, t, n, { plan: plans[(seed + k) % 2], evening: (seed + k) % 3 === 0 }); const shoes = t.ids.filter(i => cat(i) === 'shoes').length; assert.ok(shoes <= 2, `${seed} ${k}: ${shoes}`); } for (let n = 0; n < t.looks.length; n++) for (const id of t.looks[n].ids) for (const o of bag.others(items, t, n, id)) assert.ok(bag.swapIn(items, t, n, id, o.id).ids.filter(i => cat(i) === 'shoes').length <= 2); }
+  let t = bag.plan(items, base()); const pair = x => x.looks[0].ids.find(i => cat(i) === 'shoes'), second = bag.others(items, t, 0, pair(t))[0]; assert.ok(second); t = bag.swapIn(items, t, 0, pair(t), second.id); assert.equal(t.ids.filter(i => cat(i) === 'shoes').length, 2);
+  assert.deepEqual(bag.others(items, t, 1, t.looks[1].ids.find(i => cat(i) === 'shoes')).map(i => i.id), [second.id], 'with two pairs in the bag, a third is not offered');
+});
+test('A closed bag keeps everything in it when its days change', () => {
+  const t = packed(bag.plan(items, base({ weather: days('2027-01-05', [30, 30, 30]) }))); const s = bag.replan(items.filter(i => t.ids.includes(i.id)), { ...t, weather: days('2027-01-05', [85, 85, 85]) }, 0); assert.deepEqual([...s.ids].sort(), [...t.ids].sort()); assert.ok(!s.looks[0].ids.some(i => cat(i) === 'layer'));
+});
+test('The day before decides how warm an added day is, until its forecast is there', () => { const t = packed(bag.plan(items, base({ temp: 20, weather: days('2027-01-05', [45, 85, 85]) }))), s = bag.stay(items, t); assert.equal(bag.tempOn(s, '2027-01-08'), 85); assert.ok(!s.looks.at(-1).ids.some(i => cat(i) === 'layer')); });
+test('Changing for the evening doesn’t make the shirt of the day clean again', () => { const t = packed(bag.plan(items, base())), [a, b] = tops(t), w = new Map([['2027-01-05', { ids: [b], also: [a] }]]); assert.ok(!bag.pool(items, new Map([['a', t]]), w, '2027-01-06').some(i => [a, b].includes(i.id))); assert.deepEqual(bag.unpack(items, t, w).wash.map(i => i.id).sort(), [a, b].sort()); });
+test('Pieces that won’t be there for the next trip are known, and planned trips leave each other’s pieces alone', () => {
+  const a = bag.plan(items, base()), b = { ...a, start: '2027-01-08', looks: [] }; let trips = new Map([['a', packed(a)], ['b', b]]); assert.deepEqual(bag.lacking(items, trips, 'b', '2027-01-05'), a.ids); assert.equal(bag.elsewhere(trips, 'b', a.ids)[0], 'a'); assert.deepEqual(bag.lacking(items.filter(i => i.id !== a.ids[0]), new Map([['b', b]]), 'b', '2027-01-05'), [a.ids[0]]);
+  trips = new Map([['a', a], ['b', b]]); assert.deepEqual([...bag.spoken(trips, 'b', b)], a.ids); assert.equal(bag.spoken(trips, 'b', { ...b, start: '2027-01-11' }).size, 0); assert.equal(bag.elsewhere(trips, 'b', a.ids), null);
+});
+test('Odd values in a saved trip are cleaned', () => { for (const moved of ['x', 3, [1, '<b>', '2027-01-05']]) { const t = bag.saneTrip({ ...base(), moved, seed: 'x', looks: [{ date: '2030-01-01', plan: 'work', ids: [] }] }); assert.ok(Array.isArray(t.moved)); assert.ok(t.moved.every(d => d === '2027-01-05')); assert.equal(t.seed, 0); assert.equal(t.looks.length, 0); } });

@@ -15,6 +15,14 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
 - What is in the wash can be planned from two days ahead. What is away can be planned from three days after that trip ends. A guess, to be corrected after real trips.
 - Unpacking sends worn tops and bottoms to the wash. Coats and shoes go back to the closet. The Closet shows how much is in the wash, with "All Clean", because otherwise every trip would leave pieces to be turned back one by one.
 - Weather is Open-Meteo, as before: city search, the forecast for today and 15 days, and beyond that the same week in the last three years. It could not be reached from the build environment, so only a stand-in was used.
+- The first review (3024893 failed) found 17 problems, all now with a test. The main ones:
+  - Two trips close together planned on the same clothes, and a piece could be in two closed bags. Planned trips now leave each other's pieces alone when there are enough. A bag names what won't be there, and closing it first offers to unpack the other one.
+  - Logging an evening outfit replaced the day's, so a worn shirt counted as clean. A wear now keeps the earlier pieces of that day in `also`, at home too.
+  - A second phone that hadn't read the account yet saved its old copy of a trip together with new weather, and so reopened a closed bag. Weather is saved only once the account was read.
+  - Changing single days could add a third pair of shoes. A changed day now knows what the bag and the other days hold.
+- What is worn when the bag is closed on the day itself comes along.
+- When the forecast for a closed bag moves, the bag stays and its days are dressed anew from it.
+- Layer and shoes set on a trip end with the trip.
 - Home is kept to the half degree, on the phone only, to tell home from away. SPEC says no position is stored, and that holds for the account and backups.
 
 ## 2026-12-29: Adding many photos
@@ -28,6 +36,7 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
 - What the first review taught (4a0aaff failed): "something went wrong" was treated as "this photo is bad", so a storage hiccup, two reloads or a busy server cost a photo or marked it as failed. Now trouble pauses the work, and a photo goes to the user only when it can't be opened, when the server says no to that photo, or when it fails 3 times while others get through. Its file is kept even then.
 - The studio shot was first compared with the brightened cutout, which alone shifted pale colors by up to 0.09. It is compared with the unbrightened one, which differs by 0.003 or less when the color is right (12 drawn garments).
 - The second review (a56aed7 failed) found the last ways a photo could block the others or vanish: storage trouble is now recognized where storage is called, not by the kind of error. When several photos fail and nothing gets through, it is the server and nobody's count goes up. One that fails alone goes to the user after 5 tries, and the count survives closing. A phone that was away for more than a day listens to the account before it goes on.
+- The third review (2fe84c5) found that a phone woken after days without reloading, a refused upload and a short outage were still handled wrong. Reading the account within 6 hours is what counts as up to date, not a finished sync. A server failure marks a photo only after 5 tries and a full day, because the same answer can come from an outage. The test that expected 5 tries alone now moves the clock by a day, and also covers two stubborn photos.
 - The test "A server that stumbles is tried again" became six tests: five kinds of server trouble that must never count as a failed photo, and one photo that always fails.
 - Saving Edit replaces only what was touched, because the form may be older than what Gemini found meanwhile.
 - Accepted: a request that is cut off by closing the app is sent and paid for again, up to 3 at a time. Two phones can each ask for the same profile, at a fifth of a cent.
