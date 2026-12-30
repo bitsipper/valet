@@ -63,9 +63,9 @@ export async function dayAhead(place, today = dayKey(new Date())) {
 }
 // A day in a few words. Rain counts most, then real cold and heat, then a jump from yesterday.
 export function dayWords({ temp, rain = 0, before = null }) {
-  if (rain >= 50) return temp < 50 ? 'A cold, wet day' : 'Rain likely today';
+  if (rain >= 50) return temp < 20 ? 'Snow likely today' : temp < 50 ? 'A cold, wet day' : 'Rain likely today';
   if (temp < 20) return 'Bitterly cold today'; if (temp >= 95) return 'A very hot day';
-  if (before != null && Math.abs(temp - before) >= 15) return temp < before ? 'Much colder today' : 'Much warmer today';
+  if (before != null && before - temp >= 15 && temp < 62) return 'Much colder today'; if (before != null && temp - before >= 15 && temp >= 50) return 'Much warmer today'; // 20° is not warm, whatever came before
   return temp < 33 ? 'A freezing day' : temp < 50 ? 'A chilly day' : temp < 62 ? 'A cool day' : temp < 75 ? 'A mild day' : temp < 86 ? 'A warm day' : 'A hot day';
 }
 // Kilometers between two places, to tell home from away.

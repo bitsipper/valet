@@ -21,6 +21,8 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
 - So Today now gets a forecast on its own when a home city is set. Before, it had one only with the phone's location. "Use My Location" gives the average from 8 AM to 8 PM too, instead of this minute's temperature, as trips do. An outfit is worn all day.
 - The forecast stays on the phone. Saving it would rewrite the shared settings at every opening, which is how an old home came back in the first version.
 - A temperature set by hand holds until midnight. Before, the phone's location replaced it at the next opening.
+- The first review (c4aa17e failed) found the name twice on screens after a trip, an old trip forecast taken for today's, a slow answer for the old home winning over the new one, no forecast after unpacking early, and large letters pushing the clothes off the small iPhone. All are tested now. With very large letters the greeting is left out, because the clothes come first.
+- On the smallest iPhone and in Safari on a closed iPhone Duo, the longest greeting has no room for the name, and then it stands without it. The test in every pose allows that, only there.
 - Found on the way: when settings or weather changed and the new outfit had a layer more or less, the page failed to redraw. It could already happen with settings from another phone.
 
 ## 2026-12-30: Which model picks the outfit
