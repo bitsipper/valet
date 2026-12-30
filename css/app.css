@@ -193,7 +193,7 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 @media (max-width: 359px) { .pill { padding: 0 12px; } .pill .i { display: none; } }
 .piece { text-align: center; display: block; width: 100%; }
 .piece img { width: 100%; aspect-ratio: 0.9; object-fit: contain; filter: drop-shadow(0 8px 10px rgb(0 0 0 / 0.14)); display: block; }
-.piece span { display: block; overflow-wrap: anywhere; margin-top: 8px; font-size: var(--small); line-height: 1.35; font-weight: 600; }
+.piece span { display: block; overflow-wrap: anywhere; text-wrap: balance; margin-top: 8px; font-size: var(--small); line-height: 1.35; font-weight: 600; }
 [data-name] { max-height: 2lh; overflow: hidden; } /* fitNames in js/app.js takes out the middle of a name that needs more */
 .piece small { display: block; font-size: var(--small); color: var(--ink-2); }
 .piece.wash img { opacity: 0.4; }

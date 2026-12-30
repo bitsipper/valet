@@ -8,7 +8,7 @@ import { colorName, toLch } from './color.js';
 import { brandKey, spelling } from './filter.js';
 
 const set = text => new Set(text.split(' '));
-const TYPES = set('tee tees knit knitwear crew mockneck rollneck halfzip quarterzip rugby popover camisole cami trunks culottes mac poncho cape chukka chukkas chelseas derby brogue monks pumps heels flats tshirt tshirts shirt shirts polo polos sweater sweaters crewneck cardigan pullover jumper hoodie hoodies sweatshirt sweatshirts henley turtleneck tank top blouse tunic vest gilet jacket jackets blazer blazers coat coats overcoat topcoat raincoat peacoat trench parka anorak bomber puffer windbreaker overshirt shacket fleece trousers pants chino chinos khakis jeans shorts joggers sweatpants slacks leggings corduroys cargos sneaker sneakers trainers loafer loafers boot boots shoes oxfords derbies brogues sandals slides clogs mules moccasins espadrilles');
+const TYPES = set('tee tees knit knitwear mockneck rollneck halfzip quarterzip rugby popover camisole cami trunks culottes mac poncho cape chukka chukkas chelseas derby brogue monks pumps heels flats tshirt tshirts shirt shirts polo polos sweater sweaters crewneck cardigan pullover jumper hoodie hoodies sweatshirt sweatshirts henley turtleneck tank top blouse tunic vest gilet jacket jackets blazer blazers coat coats overcoat topcoat raincoat peacoat trench parka anorak bomber puffer windbreaker overshirt shacket fleece trousers pants chino chinos khakis jeans shorts joggers sweatpants slacks leggings corduroys cargos sneaker sneakers trainers loafer loafers boot boots shoes oxfords derbies brogues sandals slides clogs mules moccasins espadrilles');
 const COLORS = set('black white offwhite ivory cream ecru bone beige tan sand stone putty khaki camel brown chocolate espresso tobacco cognac rust copper bronze gold mustard yellow orange terracotta clay peach coral salmon pink rose blush red burgundy maroon wine oxblood crimson berry plum purple lavender lilac violet mauve navy blue indigo cobalt midnight teal turquoise aqua mint green olive sage forest emerald moss gray grey charcoal slate silver graphite anthracite heather oatmeal taupe mushroom natural multicolor greige aubergine eggplant fuchsia magenta sapphire ruby caramel mocha coffee champagne nude flax wheat ochre apricot brick smoke steel gunmetal pearl onyx sky pistachio lime jade pine spruce azure petrol');
 const SHADES = set('light lighter dark darker medium mid pale deep bright dusty faded washed wash stonewash stonewashed rinse raw bleached acid');
 const PATTERNS = set('striped stripe pinstriped pinstripe checked check plaid tartan gingham herringbone houndstooth floral camo printed patterned graphic');
@@ -23,7 +23,7 @@ const plain = word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const title = text => text.replace(/(^|[\s-])\p{Ll}/gu, c => c.toUpperCase());
 const is = (word, known) => known.has(plain(word)) || /[-/]/.test(word) && word.split(/[-/]/).some(w => known.has(plain(w))); // "Dark-Wash" and "Black/White" are two words
 const has = (words, known) => words.some(w => is(w, known));
-const CLOTHS = set('oxford flannel denim corduroy leather chambray'); // these are the type when they come last, as in "Pale Pink Oxford"
+const CLOTHS = set('crew oxford flannel denim corduroy leather chambray'); // these are the type when they come last, as in "Pale Pink Oxford"
 export const typeAt = words => { const at = words.findLastIndex(w => is(w, TYPES)); return at < 0 && words.length > 1 && CLOTHS.has(plain(words.at(-1))) ? words.length - 1 : at; }; // where the type stands in a name, or -1
 
 // Where a brand stands inside a name, as [from, to], however either was spelled. "Levis" and "Levi" are both Levi's.
@@ -103,12 +103,13 @@ export function nameAll(items, isNew = () => false) {
   return out;
 }
 
-// The saved name after the user corrected the color or the type but not the name, so that it doesn't contradict them.
+// The saved name after the user corrected the color or the type but not the name, so that it doesn't contradict them. `color` is the color it had.
 export function corrected(i, { color, kind }) {
   let words = split(i.name);
   const now = split(title(colorName(i.color))), hue = w => is(w, COLORS) || SHADES.has(plain(w)), first = words.findIndex(hue), last = words.findLastIndex(hue);
-  // A name with two colors, as in "Blue and White", is left alone, and so is one that already says the new color.
-  if (color && !now.every(w => words.some(o => plain(o) === plain(w))) && !words.some(w => w.includes('/')) && (first < 0 || words.slice(first, last + 1).every(hue))) words = first < 0 ? [...now, ...words] : [...words.slice(0, first), ...now, ...words.slice(last + 1)];
+  // A name with two colors, as in "Blue and White", is left alone, and so is one whose color still has the same word.
+  const two = has(words, PATTERNS) && words.filter(w => is(w, COLORS)).length > 1;
+  if (color && !two && colorName(color) !== colorName(i.color) && !words.some(w => w.includes('/')) && (first < 0 || words.slice(first, last + 1).every(hue))) words = first < 0 ? [...now, ...words] : [...words.slice(0, first), ...now, ...words.slice(last + 1)];
   if (kind) words = [...words.filter(w => !is(w, TYPES)), title(KINDS[i.category]?.[i.kind] || 'Piece')];
   return words.join(' ');
 }

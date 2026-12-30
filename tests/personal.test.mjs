@@ -19,7 +19,7 @@ async function fill(page, settings = {}, closet = CLOSET) {
   await page.evaluate(async ([closet, settings]) => {
     const { openStore } = await import('./js/store.js'), s = await openStore(() => {});
     for (const [n, [id, name, brand, category, kind, color, more]] of closet.entries()) await s.set('items', id, { name, brand, category, kind, color, pattern: '', warmth: 2, formality: 2, added: `2026-12-0${n + 1}`, ...more });
-    const { name, home, homeAsked, ...main } = settings; await s.set('settings', 'main', { samples: false, temp: 38, ...main }); await s.set('settings', 'me', { name, home, homeAsked });
+    const { name, home, homeAsked, ...main } = settings; await s.set('settings', 'main', { samples: false, temp: 38, ...main }); for (const [k, value] of Object.entries({ name, home, homeAsked })) await s.set('settings', k, { value });
   }, [closet, settings]);
   await page.reload(); await page.waitForSelector('.hero img, .empty'); await page.waitForTimeout(300);
 }
@@ -33,18 +33,18 @@ const saysAway = page => page.waitForSelector('#toast.on:has-text("away from hom
 /* Home city */
 test('Home is chosen in Settings with the city search, and kept as a city', async () => {
   const { page, context, errors } = await open(app, phone, { now: NOW }); await tab(page, 'settings'); assert.match(await page.textContent('[data-do=home-city]'), /Add/);
-  await page.click('[data-do=home-city]'); await setHome(page, 'Den'); assert.match(await page.textContent('[data-do=home-city]'), /Denver/); assert.deepEqual((await read(page)).settings.me.home, DENVER);
+  await page.click('[data-do=home-city]'); await setHome(page, 'Den'); assert.match(await page.textContent('[data-do=home-city]'), /Denver/); assert.deepEqual((await read(page)).settings.home.value, DENVER);
   await page.reload(); await page.waitForSelector('.hero img'); await tab(page, 'settings'); assert.match(await page.textContent('[data-do=home-city]'), /Denver/); assert.deepEqual(errors, []); await context.close();
 });
 test('Set at home, then opened far away with no trip, Valet asks about a suitcase, once a day', async () => {
   const { page, context, errors } = await open(app, phone, { now: NOW, permissions: ['geolocation'], geolocation: here }); await fill(page, { home: DENVER, geo: true }); assert.equal(await saysAway(page), false, 'at home there is nothing to ask');
   await context.setGeolocation(away); await page.reload(); assert.equal(await saysAway(page), true); await page.click('#toast button'); await page.click('[data-do=trip-here]'); assert.equal(await page.inputValue('#t-start'), '2027-01-04'); await shut(page);
   await page.reload(); await page.waitForSelector('.hero img'); assert.equal(await saysAway(page), false, 'not twice on one day'); assert.doesNotMatch(JSON.stringify(await read(page)), /47\.6|122\.3/, 'where the phone was is not kept');
-  await context.clock.setFixedTime(new Date('2027-01-05T09:00:00')); await page.reload(); assert.equal(await saysAway(page), true); await page.click('#toast button'); await page.click('[data-do=home-here]'); await setHome(page, 'Seattle'); assert.equal((await read(page)).settings.me.home.name, 'Seattle'); assert.deepEqual(errors, []); await context.close();
+  await context.clock.setFixedTime(new Date('2027-01-05T09:00:00')); await page.reload(); assert.equal(await saysAway(page), true); await page.click('#toast button'); await page.click('[data-do=home-here]'); await setHome(page, 'Seattle'); assert.equal((await read(page)).settings.home.value.name, 'Seattle'); assert.deepEqual(errors, []); await context.close();
 });
 test('Opened for the first time while traveling, that place isn’t taken for home, and an old guess is dropped', async () => {
   const { page, context } = await open(app, phone, { now: NOW, permissions: ['geolocation'], geolocation: away }); await page.evaluate(() => localStorage.setItem('valet-home', '{"lat":47.5,"lon":-122.5}')); await fill(page, { geo: true });
-  assert.equal(await saysAway(page), false); assert.equal(await page.evaluate(() => localStorage.getItem('valet-home')), null); assert.equal((await read(page)).settings.me.home, undefined);
+  assert.equal(await saysAway(page), false); assert.equal(await page.evaluate(() => localStorage.getItem('valet-home')), null); assert.equal((await read(page)).settings.home.value, undefined);
   await context.setGeolocation(here); await context.clock.setFixedTime(new Date('2027-01-06T09:00:00')); await page.reload(); assert.equal(await saysAway(page), false, 'back at home it doesn’t think it is away'); await context.close();
 });
 test('It asks for the city once: not about sample clothes, not after an answer, not after a refusal', async () => {
@@ -59,7 +59,7 @@ test('A city that can’t be found, or looked up, says so', async () => {
 test('Home and name reach the account and another phone, which doesn’t ask again or erase them', async () => {
   const cloud = makeCloud({ code: 'OLD-CODE' }), EMAIL = 'sam@example.com', PASS = 'long enough 1';
   const join = async (page, isNew) => { await tab(page, 'settings'); await page.click('.settings [data-do=sign-in]'); if (isNew) await page.click('[data-sign=new]').catch(() => {}); await page.fill('#s-email', EMAIL); await page.fill('#s-pass', PASS); if (await page.locator('#s-code').count()) await page.fill('#s-code', 'OLD-CODE'); await page.click('[data-do=sign-go]'); await page.waitForFunction(() => /Everything is saved/.test(document.querySelector('#sync-line')?.textContent), null, { timeout: 15000 }); };
-  const phoneOf = async () => { const o = await open(app, phone, { now: NOW }); await cloud.attach(o.context); return o; }, home = () => cloud.live('settings').get('me'), main = () => cloud.live('settings').get('main');
+  const phoneOf = async () => { const o = await open(app, phone, { now: NOW }); await cloud.attach(o.context); return o; }, home = () => ({ name: cloud.live('settings').get('name')?.value, home: cloud.live('settings').get('home')?.value }), main = () => cloud.live('settings').get('main');
   const a = await phoneOf(), b = await phoneOf(); await fill(a.page); await join(a.page, true); await join(b.page); await b.context.setOffline(true); await b.page.reload().catch(() => {});
   await a.page.click('[data-do=home-city]'); await setHome(a.page); await a.page.click('[data-do=my-name]'); await a.page.fill('#m-name', 'Sam'); await a.page.click('[data-do=name-go]'); for (let i = 0; i < 80 && home()?.name !== 'Sam'; i++) await a.page.waitForTimeout(100); assert.equal(home().home.name, 'Denver');
   await b.context.setOffline(false); await b.page.goto(app.url); await b.page.waitForSelector('.hero img, .empty'); await b.page.click('.deg'); await b.page.click('[data-seg=shoes][data-value=off]'); await shut(b.page); // a setting changed here before this phone has heard the news
@@ -69,10 +69,20 @@ test('Home and name reach the account and another phone, which doesn’t ask aga
   await tab(b.page, 'today'); await b.page.click('.deg'); await b.page.click('[data-seg=shoes][data-value=on]'); await shut(b.page); await b.context.setOffline(false); await b.page.waitForFunction(() => true); for (let i = 0; i < 80 && main()?.shoes !== 'on'; i++) await b.page.waitForTimeout(100); await b.page.waitForTimeout(500);
   assert.equal(main().shoes, 'on'); assert.equal(home().home.name, 'Seattle', 'an old home never comes back'); await tab(b.page, 'settings'); assert.match(await b.page.textContent('.settings'), /Seattle/); await a.context.close(); await b.context.close();
 });
+test('Two open phones: an answer, a refusal or a name on one never undoes what the other set', async () => {
+  const cloud = makeCloud({ code: 'OLD-CODE' }), EMAIL = 'sam@example.com', PASS = 'long enough 1', of = k => cloud.live('settings').get(k)?.value, until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(what); };
+  const join = async () => { const { page, context } = await open(app, phone, { now: NOW }); await cloud.attach(context); await tab(page, 'settings'); await page.click('.settings [data-do=sign-in]'); await page.fill('#s-email', EMAIL); await page.fill('#s-pass', PASS); await page.click('[data-do=sign-go]'); await page.waitForFunction(() => /Everything is saved/.test(document.querySelector('#sync-line')?.textContent), null, { timeout: 15000 }); return page; };
+  cloud.addOwner(EMAIL, PASS); const a = await join(); await a.evaluate(async ([id, name, brand, category, kind, color]) => { const { openStore } = await import('./js/store.js'), s = await openStore(() => {}); await s.set('items', id, { name, brand, category, kind, color, pattern: '', warmth: 2, formality: 2, added: '2026-12-01' }); }, CLOSET[0]); await a.reload(); await until(() => cloud.live('items').size === 1, 'the piece reaches the account');
+  const b = await join(); await tab(b, 'today'); await b.waitForSelector('.case:has-text("Where is home?")');
+  await tab(a, 'settings'); await a.click('[data-do=home-city]'); await setHome(a); await a.click('[data-do=my-name]'); await a.fill('#m-name', 'Sam'); await a.click('[data-do=name-go]'); await until(() => of('home') && of('name') === 'Sam', 'home and name reach the account');
+  await b.click('.case [data-do=home-city]'); await shut(b); await until(() => of('homeAsked'), 'the refusal arrives'); await b.waitForTimeout(1500); assert.equal(of('home').name, 'Denver'); assert.equal(of('name'), 'Sam');
+  await a.click('[data-do=home-city]'); await setHome(a, 'Seattle'); await until(() => of('home').name === 'Seattle', 'the new home arrives'); await tab(b, 'settings'); await b.click('[data-do=my-name]'); await b.fill('#m-name', 'Alex'); await b.click('[data-do=name-go]'); await until(() => of('name') === 'Alex', 'the new name arrives'); await b.waitForTimeout(1500); assert.equal(of('home').name, 'Seattle');
+  for (const p of [a, b]) await p.context().close();
+});
 test('A backup from before there was a home or a name doesn’t take them away', async () => {
   const { page, context } = await open(app, phone, { now: NOW }); await fill(page, { home: DENVER, name: 'Sam' }); await tab(page, 'settings');
   await page.setInputFiles('#backup-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'valet', version: 1, items: [], wears: [], trips: [], settings: { temp: 70 }, photos: {} })) }); await page.waitForSelector('#toast:has-text("Backup restored")');
-  const { main, me } = (await read(page)).settings; assert.equal(me.name, 'Sam'); assert.equal(me.home.name, 'Denver'); assert.equal(main.temp, 70);
+  const { main, name, home } = (await read(page)).settings; assert.equal(name.value, 'Sam'); assert.equal(home.value.name, 'Denver'); assert.equal(main.temp, 70);
   const [file] = await Promise.all([page.waitForEvent('download'), page.click('[data-do=export]')]), path = await file.path(); await fill(page); await tab(page, 'settings'); assert.match(await page.textContent('[data-do=home-city]'), /Add/);
   await page.setInputFiles('#backup-file', { name: 'b.json', mimeType: 'application/json', buffer: await readFile(path) }); await page.waitForSelector('[data-do=home-city]:has-text("Denver")'); assert.match(await page.textContent('[data-do=my-name]'), /Sam/, 'and a new one brings them back'); await context.close();
 });
@@ -80,7 +90,7 @@ test('A backup from before there was a home or a name doesn’t take them away',
 /* First name */
 test('The first name is set, changed and cleared in Settings, and is only ever text', async () => {
   const { page, context, errors } = await open(app, phone, { now: NOW }), enter = async v => { await tab(page, 'settings'); await page.click('[data-do=my-name]'); await page.fill('#m-name', v); await page.press('#m-name', 'Enter'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML); await tab(page, 'today'); return page.textContent('.lead h1'); };
-  assert.equal(await page.textContent('.lead h1'), 'Monday'); assert.equal(await enter('  Sam '), 'Monday, Sam'); assert.equal((await read(page)).settings.me.name, 'Sam'); assert.equal(await enter('<b>x'), 'Monday, <b>x'); assert.equal(await enter(''), 'Monday'); assert.deepEqual(errors, []); await context.close();
+  assert.equal(await page.textContent('.lead h1'), 'Monday'); assert.equal(await enter('  Sam '), 'Monday, Sam'); assert.equal((await read(page)).settings.name.value, 'Sam'); assert.equal(await enter('<b>x'), 'Monday, <b>x'); assert.equal(await enter(''), 'Monday'); assert.deepEqual(errors, []); await context.close();
 });
 test('It appears at most once per screen, in lines that are there anyway, and they read well without it', async () => {
   const TRIP = { place: 'Denver', city: DENVER, start: '2027-01-04', days: 2, type: 'business', ids: ['a', 'c'], looks: [], packed: {} }, texts = {};

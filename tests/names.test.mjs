@@ -58,8 +58,9 @@ test('Odd records don’t stop it', () => {
   assert.equal(new Set(got).size, got.length); assert.ok(got.every(Boolean)); assert.equal(got[2], '無印良品 White リネンシャツ Shirt');
 });
 test('Correcting the color or the type corrects the name', () => {
-  assert.equal(corrected(piece('White Oxford Shirt', '', { ...shirt, color: '#253253' }), { color: true }), 'Navy Oxford Shirt'); assert.equal(corrected(piece('Dark Navy Jeans', '', { kind: 'trousers' }), { kind: true }), 'Dark Navy Trousers');
-  assert.equal(corrected(piece('Dark Navy Jeans', '', { color: '#25335a' }), { color: true }), 'Dark Navy Jeans', 'still navy'); for (const name of ['Blue and White Striped Shirt', 'Black/White Check Shirt']) assert.equal(corrected(piece(name, '', { ...shirt, color: '#6d2332' }), { color: true }), name);
+  assert.equal(corrected(piece('White Oxford Shirt', '', { ...shirt, color: '#253253' }), { color: '#f4f4f1' }), 'Navy Oxford Shirt'); assert.equal(corrected(piece('Dark Navy Jeans', '', { kind: 'trousers' }), { kind: true }), 'Dark Navy Trousers');
+  assert.equal(corrected(piece('Dark Navy Jeans', '', { color: '#25335a' }), { color: '#22304f' }), 'Dark Navy Jeans', 'still navy'); for (const name of ['Blue and White Striped Shirt', 'Black/White Check Shirt', 'Blue White Striped Shirt']) assert.equal(corrected(piece(name, '', { ...shirt, color: '#6d2332' }), { color: '#9bb8dc' }), name);
+  assert.equal(corrected(piece('Light Blue Shirt', '', { ...shirt, color: '#2050c0' }), { color: '#a9c8f0' }), 'Blue Shirt'); assert.equal(corrected(piece('Navy Crew Neck Sweater', '', { category: 'top', kind: 'hoodie' }), { kind: true }), 'Navy Crew Neck Hoodie');
 });
 test('A brand that is also a kind of clothing, and a name that begins with part of its brand', () => {
   assert.deepEqual(names(piece('Navy Polo Shirt', 'Polo', shirt)), ['Polo Navy Polo Shirt']); assert.deepEqual(names(piece('Ralph Lauren Mesh Polo', 'Polo Ralph Lauren', { typed: false, category: 'top', kind: 'polo', color: '#253253' })), ['Polo Ralph Lauren Navy Mesh Polo']);

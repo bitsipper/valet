@@ -67,9 +67,10 @@ const ctx = () => {
   return { temp: S.temp, plan: S.plan, today: today(), lastWorn: prior, around: S.around, layer: S.layer === 'auto' ? undefined : S.layer === 'on', shoes: S.shoes === 'off' ? false : undefined };
 };
 const mat = list => { const p = paperFor(list.map(i => i.color)); return `--mat:light-dark(oklch(${p.l} ${p.c.toFixed(3)} ${p.h.toFixed(0)}),oklch(.4 ${(p.c * .75).toFixed(3)} ${p.h.toFixed(0)}))`; };
-// Who the user is and where they live. A record of its own, because `main` is saved whenever the weather changes, and a phone that
-// hasn't read the account yet would put an old home back with it.
-const saveMe = patch => { S.me = { ...S.me, ...patch }; return write(() => store.set('settings', 'me', S.me)); };
+// Who the user is and where they live. Each is a record of its own, because a record is sent to the account whole. In one record, a phone
+// that hasn't read the account yet would put an old home back along with a new temperature, or a new name.
+const ME = ['name', 'home', 'homeAsked'];
+const saveMe = patch => { S.me = { ...S.me, ...patch }; return write(async () => { for (const k of ME) if (k in patch) await store.set('settings', k, { value: patch[k] }); }); };
 const saveSettings = patch => { S.settings = { ...S.settings, ...patch }; itemCache = null; return write(() => store.set('settings', 'main', S.settings)); };
 async function write(fn) {
   try { await ready; return await fn(); } catch (e) { console.error(e); toast('That didn’t save. Check your connection and try again.'); return false; }
@@ -731,7 +732,7 @@ function paintPreview() {
   put('#cut', D.cut); put('#original', D.source); put('#shot', D.shot); put('#ghost', D.cut || D.source); if (D.mode === 'touch') paintTouch();
 }
 // A name that isn't the user's follows the color and type they corrected.
-const agreeing = (piece, d) => d.named != null || !d.hand.size || piece.name === NEW || isTyped(piece) ? piece.name : corrected(piece, { color: d.hand.has('color'), kind: d.hand.has('kind') });
+const agreeing = (piece, d) => d.named != null || !d.hand.size || piece.name === NEW || isTyped(piece) ? piece.name : corrected(piece, { color: d.hand.has('color') && d.colorWas, kind: d.hand.has('kind') });
 // The name the form shows. Until the user types one, it is the name the piece will have, so it follows the brand.
 function draftName() {
   if (D.named != null || !D.name) return D.name;
@@ -1111,7 +1112,7 @@ async function importAll(file) {
     for (const [id, i] of d.items) await store.set('items', id, { ...i, ...photo(id, i, 'photo'), ...photo(id, i, 'original'), ...(i.todo && { by: phone(), since: Date.now() }) });
     for (const [id, w] of d.wears) await store.set('wears', id, w);
     for (const [id, t] of d.trips) await store.set('trips', id, t);
-    await store.set('settings', 'main', d.settings || {}); if (d.me) await store.set('settings', 'me', d.me); closeSheet(); toast(lost ? `Backup restored, but ${lost} ${lost === 1 ? 'photo was' : 'photos were'} not in the file.` : 'Backup restored'); batch?.wake();
+    await store.set('settings', 'main', d.settings || {}); for (const k of ME) if (d.me?.[k] != null) await store.set('settings', k, { value: d.me[k] }); closeSheet(); toast(lost ? `Backup restored, but ${lost} ${lost === 1 ? 'photo was' : 'photos were'} not in the file.` : 'Backup restored'); batch?.wake();
   } catch { toast('That file isn’t a Valet backup.'); }
 }
 
@@ -1216,7 +1217,7 @@ document.addEventListener('input', e => {
   if (t.id === 'h-city') lookForHome(t.value);
   if (t.id === 'edge') { D.edge = t.value / 100; clearTimeout(edgeTimer); edgeTimer = setTimeout(() => { if (D) { recut(); paintPreview(); } }, 60); }
   const f = /^f-(\w+)$/.exec(t.id)?.[1];
-  if (f && D) { D[f] = t.value; D.touched.add(f); if (f === 'name') D.named = !!t.value.trim(); if (f === 'color' || f === 'kind') D.hand.add(f); if (f !== 'name') $('#f-name').value = draftName(); if (['color', 'kind', 'pattern'].includes(f)) paintPreview(); }
+  if (f && D) { if (f === 'color') D.colorWas ||= D.color; D[f] = t.value; D.touched.add(f); if (f === 'name') D.named = !!t.value.trim(); if (f === 'color' || f === 'kind') D.hand.add(f); if (f !== 'name') $('#f-name').value = draftName(); if (['color', 'kind', 'pattern'].includes(f)) paintPreview(); }
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'd-temp') dayTemp(+e.target.value);
@@ -1278,7 +1279,7 @@ function useSettings() { // at the start, and when another phone changed them
 }
 function onChange(name, map) {
   if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, bag.saneTrip);
-  else { S.settings = map.get('main') || {}; S.me = map.get('me') || {}; if (S.loaded && !sheet.open) useSettings(); }
+  else { S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value])); if (S.loaded && !sheet.open) useSettings(); }
   itemCache = null;
   if (S.loaded) later();
 }
