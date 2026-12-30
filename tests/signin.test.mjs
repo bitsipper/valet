@@ -13,7 +13,7 @@ async function browser(cloud, code) {
   if (code) { await it.page.evaluate(c => localStorage.setItem('valet-code', c), code); await it.page.reload(); await it.page.waitForSelector('.hero img, .empty'); }
   return it;
 }
-const settings = async page => { await page.click('[data-tab-to=closet]'); await page.click('[data-do=settings]'); };
+const settings = page => page.click('[data-tab-to=settings]');
 const fill = async (page, email, pass) => { await page.fill('#s-email', email); await page.fill('#s-pass', pass); await page.click('[data-do=sign-go]'); };
 const closed = page => page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
 const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(what); };
@@ -32,15 +32,15 @@ test('A phone with Gemini on makes the account without typing a code, and a new 
   await fill(a.page, EMAIL, PASS); await closed(a.page);
   await until(() => cloud.live('items').size === 1 && cloud.photos.size === 1 && cloud.live('wears').size === 1, 'the closet did not reach the account');
   assert.equal(await a.page.evaluate(() => localStorage.getItem('valet-code')), null, 'the code is not needed any more'); assert.equal(await a.page.locator('.note:has-text("only on this phone")').count(), 0);
-  await a.page.click('[data-do=settings]'); await a.page.waitForFunction(() => /Everything is saved/.test(document.querySelector('#sync-line')?.textContent)); assert.match(await a.page.textContent('dialog'), new RegExp(EMAIL));
+  await settings(a.page); await a.page.waitForFunction(() => /Everything is saved/.test(document.querySelector('#sync-line')?.textContent)); assert.match(await a.page.textContent('.settings'), new RegExp(EMAIL));
 
-  const b = await browser(cloud); await settings(b.page); await b.page.click('dialog [data-do=sign-in]'); assert.equal(await b.page.textContent('#sheet-title'), 'Sign In');
-  await fill(b.page, EMAIL, PASS); await closed(b.page); await b.page.waitForSelector('.piece:has-text("Kept Shirt") img[src^="blob:"]', { timeout: 15000 });
+  const b = await browser(cloud); await settings(b.page); await b.page.click('.settings [data-do=sign-in]'); assert.equal(await b.page.textContent('#sheet-title'), 'Sign In');
+  await fill(b.page, EMAIL, PASS); await closed(b.page); await b.page.click('[data-tab-to=closet]'); await b.page.waitForSelector('.piece:has-text("Kept Shirt") img[src^="blob:"]', { timeout: 15000 });
   await b.page.click('[data-tab-to=today]'); await b.page.reload(); await b.page.waitForSelector('.hero img'); await b.page.waitForTimeout(500); assert.match(await b.page.textContent('[data-do=wear]'), /Wearing This/);
   assert.deepEqual([...a.errors, ...b.errors], []); await a.context.close(); await b.context.close();
 });
 test('Mistakes are explained and what was typed stays', async () => {
-  const cloud = makeCloud({ code: 'OLD-CODE' }); cloud.addOwner(EMAIL, PASS); const { page, context } = await browser(cloud); await settings(page); await page.click('dialog [data-do=sign-in]');
+  const cloud = makeCloud({ code: 'OLD-CODE' }); cloud.addOwner(EMAIL, PASS); const { page, context } = await browser(cloud); await settings(page); await page.click('.settings [data-do=sign-in]');
   const note = async () => { await page.waitForSelector('#sign-note:not([hidden])'); return page.textContent('#sign-note'); };
   await fill(page, 'sam', PASS); assert.match(await note(), /email/); await fill(page, EMAIL, 'not the one'); await page.waitForFunction(() => /match/.test(document.querySelector('#sign-note').textContent)); assert.equal(await page.inputValue('#s-email'), EMAIL);
   cloud.fail('offline'); await fill(page, EMAIL, PASS); await page.waitForFunction(() => /connection/.test(document.querySelector('#sign-note').textContent)); cloud.fix();
@@ -50,7 +50,7 @@ test('Mistakes are explained and what was typed stays', async () => {
 });
 test('The field with the mistake is in view on the shortest screens', async () => {
   for (const name of ['closed sideways, Safari', 'closed sideways, app', 'small iPhone']) {
-    const { page, context } = await open(app, POSES[name]); await settings(page); await page.click('dialog [data-do=sign-in]'); await page.click('[data-sign=new]'); await fill(page, EMAIL, PASS); await page.waitForSelector('#sign-note:not([hidden])');
+    const { page, context } = await open(app, POSES[name]); await settings(page); await page.click('.settings [data-do=sign-in]'); await page.click('[data-sign=new]'); await fill(page, EMAIL, PASS); await page.waitForSelector('#sign-note:not([hidden])');
     const [field, button] = await page.evaluate(() => ['#s-code', '[data-do=sign-go]'].map(q => document.querySelector(q).getBoundingClientRect().toJSON())); assert.ok(field.bottom <= button.top + 1 && field.top >= 0, `${name}: the access code field is hidden (${field.top | 0} to ${field.bottom | 0}, button at ${button.top | 0})`);
     await context.close();
   }
@@ -58,17 +58,17 @@ test('The field with the mistake is in view on the shortest screens', async () =
 test('Gemini answers a signed-in phone, can be turned off, and stops at sign-out', async () => {
   const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); cloud.actions.lookup = async () => ({ name: 'Found Jeans', brand: 'Example', category: 'bottom', kind: 'jeans', color: '#30456b', warmth: 3, formality: 2, url: '', images: [] });
   const { page, context, errors } = await browser(cloud); assert.equal(await page.locator('[data-do=ask]').count(), 0);
-  await settings(page); await page.click('dialog [data-do=sign-in]'); await fill(page, EMAIL, PASS); await closed(page); await page.click('[data-tab-to=today]'); assert.equal(await page.locator('[data-do=ask]').count(), 1);
+  await settings(page); await page.click('.settings [data-do=sign-in]'); await fill(page, EMAIL, PASS); await closed(page); await page.click('[data-tab-to=today]'); assert.equal(await page.locator('[data-do=ask]').count(), 1);
   cloud.expireTokens(); // the token ran out while the app was open
   await page.click('#add'); await page.click('[data-do=find]'); await page.fill('#find', 'Example 1'); await page.click('[data-do=find-go]'); await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Found Jeans'); await page.click('dialog [data-do=close]'); await closed(page);
-  await settings(page); await page.click('dialog [data-do=gemini]'); assert.equal(await page.getAttribute('dialog [data-do=gemini]', 'aria-checked'), 'false'); await page.click('dialog [data-do=close]'); await closed(page); await page.click('[data-tab-to=today]'); assert.equal(await page.locator('[data-do=ask]').count(), 0);
-  await settings(page); await page.click('dialog [data-do=gemini]'); await page.click('dialog [data-do=sign-out]'); await page.waitForSelector('dialog [data-do=sign-in]'); assert.equal(await page.locator('dialog [data-do=gemini]').count(), 0);
+  await settings(page); await page.click('.settings [data-do=gemini]'); assert.equal(await page.getAttribute('.settings [data-do=gemini]', 'aria-checked'), 'false'); await page.click('[data-tab-to=today]'); assert.equal(await page.locator('[data-do=ask]').count(), 0);
+  await settings(page); await page.click('.settings [data-do=gemini]'); await page.click('.settings [data-do=sign-out]'); await page.waitForSelector('.settings [data-do=sign-in]'); assert.equal(await page.locator('.settings [data-do=gemini]').count(), 0);
   assert.deepEqual(errors, []); await context.close();
 });
 test('A session that ended says so and keeps everything', async () => {
-  const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); const { page, context } = await browser(cloud); await settings(page); await page.click('dialog [data-do=sign-in]'); await fill(page, EMAIL, PASS); await closed(page);
+  const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); const { page, context } = await browser(cloud); await settings(page); await page.click('.settings [data-do=sign-in]'); await fill(page, EMAIL, PASS); await closed(page);
   await until(() => cloud.log.some(l => /records/.test(l)), 'no sync'); cloud.endSessions(); await addDrawn(page, 'Later Shirt');
-  await page.waitForSelector('.note:has-text("signed out")', { timeout: 15000 }); assert.equal(await page.locator('.piece:has-text("Later Shirt")').count(), 1);
+  await page.click('[data-tab-to=closet]'); await page.waitForSelector('.note:has-text("signed out")', { timeout: 15000 }); assert.equal(await page.locator('.piece:has-text("Later Shirt")').count(), 1);
   await page.click('.note [data-do=sign-in]'); assert.equal(await page.inputValue('#s-email'), EMAIL); await page.fill('#s-pass', PASS); await page.click('[data-do=sign-go]'); await closed(page); await until(() => [...cloud.live('items').values()].some(i => i.name === 'Later Shirt'), 'the change made meanwhile was not sent');
   await context.close();
 });
@@ -80,6 +80,6 @@ test('Only the owner’s sign-in opens the server function', async () => {
 });
 test('It never claims a closet is saved when it is not', async () => {
   const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); cloud.addStranger('stranger@example.com', PASS); const { page, context } = await browser(cloud); await addDrawn(page, 'My Shirt');
-  await settings(page); await page.click('dialog [data-do=sign-in]'); await fill(page, 'stranger@example.com', PASS); await closed(page); await page.waitForFunction(() => /owner’s account/.test(document.querySelector('#toast').textContent)); assert.equal(cloud.live('items').size, 0);
-  await page.waitForSelector('.note:has-text("owner’s account")', { timeout: 20000 }); await context.close();
+  await settings(page); await page.click('.settings [data-do=sign-in]'); await fill(page, 'stranger@example.com', PASS); await closed(page); await page.waitForFunction(() => /owner’s account/.test(document.querySelector('#toast').textContent)); assert.equal(cloud.live('items').size, 0);
+  await page.click('[data-tab-to=closet]'); await page.waitForSelector('.note:has-text("owner’s account")', { timeout: 20000 }); await context.close();
 });

@@ -21,7 +21,7 @@ test('Every script the app loads is kept for offline use', () => {
 test('A mix of old and new files repairs itself', async () => {
   const app = await start(), { context, page } = await visit(app); let bad = true;
   await page.route('**/js/brain.js', r => bad ? r.fulfill({ body: OLD_BRAIN, contentType: 'text/javascript' }) : r.fallback());
-  await page.goto(app.url); bad = false; await started(page); assert.equal(await page.locator('#tabs button').count(), 3); await context.close(); await app.stop();
+  await page.goto(app.url); bad = false; await started(page); assert.equal(await page.locator('#tabs button').count(), 4); await context.close(); await app.stop();
 });
 test('A start that keeps failing explains itself, keeps the closet, and Try Again works', async () => {
   const app = await start(), { context, page } = await visit(app); let bad = false;
@@ -46,6 +46,6 @@ test('An update is used only once all of it has arrived', async () => {
     put('js/sync.js', sync); put('js/brain.js', readFileSync(join(home, 'js/brain.js'), 'utf8')); put('js/app.js', get('js/app.js') + "\ndocument.body.dataset.version = 'second';");
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); }); for (let i = 0; (await names()).join() !== 'valet-second'; i++) { assert.ok(i < 150, 'the new version never took over'); await page.waitForTimeout(100); } await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
     await page.reload(); await started(page); assert.equal(await page.getAttribute('body', 'data-version'), 'second');
-    await context.setOffline(true); await app.stopServer(); await page.reload(); await started(page); assert.equal(await page.locator('#tabs button').count(), 3, 'opens with no connection');
+    await context.setOffline(true); await app.stopServer(); await page.reload(); await started(page); assert.equal(await page.locator('#tabs button').count(), 4, 'opens with no connection');
   } finally { await context.close(); await app.stop(); rmSync(dir, { recursive: true, force: true }); }
 });

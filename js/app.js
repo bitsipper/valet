@@ -8,6 +8,7 @@ import { openStore } from './store.js';
 import { startSync } from './sync.js';
 import { account, signIn, createAccount, signOut, onAccount } from './account.js';
 import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, styleMe, studioShot } from './brain.js';
+import { still, knock, play, spring, tracker, shiftX } from './motion.js';
 import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio, warmUp } from './cutout.js';
 
 const $ = (q, root = document) => root.querySelector(q);
@@ -78,16 +79,31 @@ const seg = (name, options, value, label) => `<div class="seg" role="group" aria
 const longDate = k => fromKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 /* Tabs */
+const TABS = [['today', 'shirt', 'Today'], ['closet', 'hanger', 'Closet'], ['trips', 'bag', 'Trips'], ['settings', 'gear', 'Settings']];
 function drawDock() {
-  $('#tabs').innerHTML = [['today', 'shirt', 'Today'], ['closet', 'hanger', 'Closet'], ['trips', 'bag', 'Trips']].map(([id, i, t]) => `<button type="button" data-tab-to="${id}" ${S.tab === id ? 'aria-current="page"' : ''}>${icon(i, 24)}${t}</button>`).join('');
-  $('#add').innerHTML = icon('plus', 24);
+  const tabs = $('#tabs'), was = $('[aria-current]', tabs), from = was?.getBoundingClientRect();
+  if (!tabs.children.length) {
+    tabs.innerHTML = TABS.map(([id, i, t]) => `<button type="button" data-tab-to="${id}">${icon(i, 24)}${t}</button>`).join('');
+    $('#add').innerHTML = icon('plus', 24);
+  }
+  $$('button', tabs).forEach(b => b.dataset.tabTo === S.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  slide(from, $('[aria-current]', tabs));
 }
+// The highlight behind a chosen tab or option travels there from the one before.
+function slide(from, to) {
+  if (!from || !to || still()) return;
+  const r = to.getBoundingClientRect(), d = [from.top - r.top, r.right - from.right, r.bottom - from.bottom, from.left - r.left];
+  if (d.some(x => Math.abs(x) > 1)) spring(to, p => ({ inset: d.map(x => `${x * (1 - p)}px`).join(' ') }), { response: 0.32, damping: 0.84, pseudo: '::before' });
+}
+const appear = el => el && !still() && el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.25, 0.05, 0.1, 1)' });
 function go(tab) {
-  if (S.tab === tab) { if (tab === 'trips') S.trip = null; }
+  const same = S.tab === tab;
+  if (same && tab === 'trips') S.trip = null;
   S.tab = tab; document.body.dataset.tab = tab; drawDock(); render(); scrollTo(0, 0);
+  if (!same) appear(view);
 }
 function render() {
-  if (S.tab === 'today') drawToday(); else if (S.tab === 'closet') drawCloset(); else drawTrips();
+  ({ today: drawToday, closet: drawCloset, trips: drawTrips, settings: drawSettings })[S.tab]();
   tint();
 }
 function tint() {
@@ -136,58 +152,79 @@ function drawToday() {
   <div class="more"><h2>Also good today</h2><div class="looks">${more()}</div></div></section>`;
 }
 const wearLabel = () => wornNow() ? icon('check', 18) + 'Wearing This' : 'Wear Today';
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function captions() {
   if (S.tab !== 'today' || !S.outfit || !$('.why')) return;
-  $('.why').innerHTML = why();
+  $('.why').innerHTML = why(); $('.why').scrollTop = 0;
   $('[data-do=wear]').innerHTML = wearLabel();
   $('.looks').innerHTML = more();
   tint();
 }
-// Puts a different piece in one place of the outfit. It slides in from the side you swiped toward.
-function swap(it, dir = 1, wait = 0, from = 0) {
-  const el = $(`.hero .${it.category}`), old = $('img:last-of-type', el);
+// Puts a different piece in one place of the outfit. It follows the finger: the old one leaves at the speed it was let go, and the new one comes along behind it.
+const drag = x => `translateX(${x}px) rotate(${x * 0.03}deg)`;
+function place(it) { // the new picture on top of the old one, which is returned
+  const el = $(`.hero .${it.category}`), old = $('img:last-of-type', el), next = Object.assign(new Image(), { src: src(it), alt: '', draggable: false });
   el.dataset.item = it.id; el.setAttribute('aria-label', clothLabel(it.category, it));
-  const next = Object.assign(new Image(), { src: src(it), alt: '', draggable: false });
-  if (!dir || still()) return el.replaceChildren(next);
-  el.append(next);
-  const ease = 'cubic-bezier(0.32, 0.72, 0, 1)';
-  old.animate([{ transform: `translateX(${from}px)`, opacity: 1 }, { transform: `translateX(${-dir * 90}%) rotate(${-dir * 6}deg)`, opacity: 0 }], { duration: 260, delay: wait, easing: ease, fill: 'both' }).finished.then(() => old.remove(), () => old.remove());
-  next.animate([{ transform: `translateX(${dir * 90}%) rotate(${dir * 6}deg)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: wait + 40, easing: ease, fill: 'backwards' });
+  if (still()) el.replaceChildren(next); else el.append(next);
+  return { el, old, next };
 }
+const drop = (img, move) => move.finished.then(() => img.remove(), () => img.remove());
+function swap(it, dir = 1, { x, v = 0 } = {}) {
+  const { el, old, next } = place(it);
+  if (!dir) return el.replaceChildren(next);
+  if (still()) return;
+  const w = el.clientWidth * 0.95, from = x ?? shiftX(old), out = -dir * w - from, how = { response: 0.42, damping: 0.88 };
+  drop(old, spring(old, p => ({ transform: drag(from + out * p), opacity: Math.max(0, 1 - p * 1.25) }), { ...how, v: v / out }));
+  spring(next, p => ({ transform: drag(dir * w * (1 - p)), opacity: Math.min(1, p * 1.6) }), { ...how, v: v / (-dir * w) });
+}
+// Lays a piece down: it comes in a little above its place, turned, and settles.
+const LAID = ['bottom', 'top', 'layer', 'shoes'];
+const land = (img, n) => spring(img, p => ({ transform: `translateY(${-28 * (1 - p)}px) rotate(${(n % 2 ? 4 : -4) * (1 - p)}deg) scale(${1 + 0.07 * (1 - p)})`, opacity: Math.min(1, p * 2) }), { response: 0.46, damping: 0.76, delay: n * 60 });
+function lay(it, n) {
+  const { old, next } = place(it);
+  if (still()) return;
+  const now = getComputedStyle(old), at = now.transform === 'none' ? '' : now.transform;
+  drop(old, old.animate([{ opacity: now.opacity, transform: `${at} scale(1)` }, { opacity: 0, transform: `${at} scale(0.96)` }], { duration: 140, delay: n * 60, easing: 'ease-out', fill: 'both' }));
+  land(next, n + 1);
+}
+const arrive = () => { if (!still()) LAID.forEach((cat, n) => { const img = $(`.hero .${cat} img`); if (img) land(img, n); }); };
 function show(pieces, dir = 1) {
   const cats = l => (l || []).map(i => i.category).join(), before = S.outfit, same = cats(before) === cats(pieces);
   S.outfit = pieces;
-  if (S.tab !== 'today' || !same || !$('.hero')) return render();
+  if (S.tab !== 'today' || !same || !$('.hero')) { render(); if (dir && S.tab === 'today') arrive(); return; }
   let n = 0;
-  for (const it of pieces) { const el = $(`.hero .${it.category}`); if (el.dataset.item !== it.id || $('img:last-of-type', el).getAttribute('src') !== src(it)) swap(it, dir, dir ? n++ * 50 : 0); }
+  for (const it of LAID.flatMap(c => pieces.filter(p => p.category === c))) { const el = $(`.hero .${it.category}`); if (el.dataset.item !== it.id || $('img:last-of-type', el).getAttribute('src') !== src(it)) dir ? lay(it, n++) : swap(it, 0); }
   captions();
 }
-function change(cat, dir, from) {
+function change(cat, dir, how) {
   const list = choices(cat), i = list.findIndex(x => x.id === slot(cat)?.id), it = list[(i + dir + list.length) % list.length];
   if (!it || list.length < 2) return false;
   S.outfit = S.outfit.map(p => p.category === cat ? it : p);
   if (S.around && byId(S.around)?.category === cat) { S.around = null; $('.around').hidden = true; }
-  swap(it, dir, 0, from); captions();
+  swap(it, dir, how); captions();
   return true;
 }
 { // swiping a piece
   let g = null, moved = false;
-  view.addEventListener('pointerdown', e => { const el = e.target.closest('[data-swipe]'); moved = false; if (el && e.isPrimary && !e.button) g = { el, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0 }; });
+  view.addEventListener('pointerdown', e => { const el = e.target.closest('[data-swipe]'); moved = false; if (el && e.isPrimary && !e.button) { g = { el, x: e.clientX, y: e.clientY, dx: 0, pace: tracker() }; g.pace.add(e.clientX, e.timeStamp); } });
   view.addEventListener('pointermove', e => {
     if (!g) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
-    if (!moved) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { g = null; return; } if (Math.abs(dx) < 8) return; moved = true; g.el.setPointerCapture(e.pointerId); }
-    g.dx = dx; const img = $('img:last-of-type', g.el); img.style.transform = `translateX(${dx}px) rotate(${dx * 0.03}deg)`;
+    if (!moved) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { g = null; return; }
+      if (Math.abs(dx) < 8) return;
+      moved = true; g.el.setPointerCapture(e.pointerId);
+      g.img = $('img:last-of-type', g.el); g.base = shiftX(g.img) - dx; g.img.getAnimations().forEach(a => a.cancel()); // picks up a piece that is still moving, where it is
+    }
+    g.dx = g.base + dx; g.pace.add(e.clientX, e.timeStamp); g.img.style.transform = drag(g.dx);
   });
   const end = e => {
     if (!g) return;
-    const { el, dx, t } = g, img = $('img:last-of-type', el); g = null;
+    const { el, img, dx, pace } = g, v = pace.speed(e.timeStamp); g = null;
     if (!moved) return;
     img.style.transform = '';
-    const far = Math.abs(dx) > 64 || Math.abs(dx) / Math.max(1, e.timeStamp - t) > 0.45;
-    if (e.type === 'pointerup' && far && change(el.dataset.swipe, dx < 0 ? 1 : -1, dx)) return;
-    if (!still()) img.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+    const to = dx + v * 0.12, far = Math.abs(to) > 64 && to * dx > 0; // where the finger was heading
+    if (e.type === 'pointerup' && far && change(el.dataset.swipe, dx < 0 ? 1 : -1, { x: dx, v })) return;
+    if (dx && !still()) spring(img, p => ({ transform: drag(dx * (1 - p)) }), { response: 0.36, damping: 0.72, v: v / -dx });
   };
   view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
   view.addEventListener('click', e => { if (moved) { moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
@@ -197,11 +234,18 @@ function shuffle() {
   if (S.queue.length < 2) return toast('That’s the only outfit your closet makes for this. Add a few pieces for more.');
   S.at = (S.at + 1) % S.queue.length; show(S.queue[S.at].pieces);
 }
+// Logging an outfit: the pieces take a small knock one after another, and the check lands on the button.
+function worn() {
+  if (still()) return;
+  const hit = knock();
+  LAID.forEach((cat, n) => { const img = $(`.hero .${cat} img:last-of-type`); if (img) play(img, hit, k => ({ transform: `scale(${1 - 0.045 * k})` }), { delay: n * 45 }); });
+  const check = $('[data-do=wear] .i'); if (check) spring(check, p => ({ transform: `scale(${p}) rotate(${-40 * (1 - p)}deg)` }), { response: 0.38, damping: 0.52 });
+}
 async function wear() {
   const day = today(), before = S.wears.get(day);
   if (wornNow()) { S.wears.delete(day); captions(); return write(() => store.remove('wears', day)); }
   const log = { ids: S.outfit.map(i => i.id), at: new Date().toISOString() };
-  S.wears.set(day, log); captions();
+  S.wears.set(day, log); captions(); worn();
   if (await write(() => store.set('wears', day, log)) === false) return;
   toast('Logged for today', 'Undo', () => { before ? S.wears.set(day, before) : S.wears.delete(day); captions(); write(() => before ? store.set('wears', day, before) : store.remove('wears', day)); });
 }
@@ -223,7 +267,7 @@ function drawCloset() {
   if (S.sort === 'least') list.sort((a, b) => (count[a.id] || 0) - (count[b.id] || 0) || (last[a.id] || '').localeCompare(last[b.id] || ''));
   if (S.sort === 'color') { const k = i => { const c = toLch(i.color); return c.c < 0.035 ? 1000 - c.l * 100 : c.h; }; list.sort((a, b) => k(a) - k(b)); }
   const own = all.some(i => !i.sample);
-  view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><span class="quiet">${narrowed ? `${list.length} of ${all.length}` : all.length || ''}</span>${narrowed ? '<button type="button" class="text small" data-do="clear-filters">Clear</button>' : ''}<button type="button" class="round" data-do="settings" aria-label="Settings">${icon('more')}</button></header>
+  view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><span class="quiet count">${narrowed ? `${list.length} of ${all.length}` : all.length || ''}</span>${narrowed ? '<button type="button" class="text small" data-do="clear-filters">Clear</button>' : ''}</header>
   ${!account() && own || account()?.expired ? `<div class="note"><p class="small">${account() ? 'You’re signed out, so new changes stay on this phone.' : 'Your closet is only on this phone. Sign in to keep it for good.'}</p><button type="button" class="text small" data-do="sign-in">Sign In</button></div>` : account() && S.unsaved ? `<div class="note"><p class="small">${esc(S.sync.message || 'Your latest changes aren’t in your account yet.')}</p><button type="button" class="text small" data-do="sync">Try Again</button></div>` : samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
   ${all.length ? `<div class="stick">${seg('filter', { all: 'All', ...{ top: 'Tops', layer: 'Layers', bottom: 'Bottoms', shoes: 'Shoes' } }, S.filter, 'Category')}</div>
   <div class="row"><span class="narrow">${pill('brands', 'Brand', brandOptions(all, picked()).filter(o => S.brands.includes(o.key)))}${pill('colors', 'Color', colorOptions(all, picked()).filter(o => S.colors.includes(o.id)))}</span><select class="pick" id="sort" aria-label="Sort">${Object.entries({ new: 'Recently Added', least: 'Least Worn', color: 'By Color' }).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -231,23 +275,69 @@ function drawCloset() {
 }
 
 /* Sheets */
-let onClose = null;
-function openSheet(title, body, { left = '<button type="button" class="text" data-do="close">Close</button>', right = '<span></span>', closed } = {}) {
+let onClose = null, leaving = null;
+// `grow` is the picture that was tapped. It travels into the sheet's own picture.
+function openSheet(title, body, { left = '<button type="button" class="text" data-do="close">Close</button>', right = '<span></span>', closed, grow } = {}) {
+  leaving?.();
   onClose = closed || null;
   sheet.innerHTML = `<div class="bar">${left}<h2 id="sheet-title" tabindex="-1">${esc(title)}</h2>${right}</div><div class="body">${body}</div>`;
-  if (!sheet.open) sheet.showModal();
-  $('#sheet-title').focus({ preventScroll: true }); // or Safari picks the first button and draws a ring around it
   sheet.style.translate = '';
+  const fresh = !sheet.open;
+  if (fresh) sheet.showModal();
+  $('#sheet-title').focus({ preventScroll: true }); // or Safari picks the first button and draws a ring around it
   $('.body', sheet).scrollTop = 0;
+  if (fresh && !still()) { if (grow) fly(grow, $('.mat img', sheet)); travel(1); }
 }
-const closeSheet = () => sheet.open && sheet.close();
-sheet.addEventListener('close', () => { document.body.append(toastEl); const f = onClose; onClose = null; f?.(); sheet.innerHTML = ''; });
-sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
-{ let y0 = null; // pull the bar down to dismiss
-  sheet.addEventListener('pointerdown', e => { if (e.target.closest('.bar') && !e.target.closest('button')) { y0 = e.clientY; sheet.setPointerCapture(e.pointerId); } });
-  sheet.addEventListener('pointermove', e => { if (y0 != null) sheet.style.translate = `0 ${Math.max(0, e.clientY - y0)}px`; });
-  const end = e => { if (y0 == null) return; const d = e.clientY - y0; y0 = null; d > 110 ? closeSheet() : sheet.style.translate = ''; };
+// Moves the sheet in (1) or out (0). One that stands on the bottom edge slides its whole height, a floating one only a little.
+function travel(to, y = 0, v = 0) {
+  const r = sheet.getBoundingClientRect(), whole = r.bottom - y >= innerHeight - 1, far = whole ? r.height + 16 : 48, start = to ? far : y, way = to ? -far : Math.max(24, far - y);
+  return spring(sheet, p => ({ translate: `0 ${Math.max(0, start + way * p)}px`, opacity: whole ? 1 : Math.min(1, Math.max(0, to ? p * 1.5 : 1 - p)) }), { response: to ? 0.44 : 0.36, damping: 1, v: v / way });
+}
+// The sheet is closed at once, so the page can be used right away. What still slides out is only its picture.
+function closeSheet(y = 0, v = 0) {
+  if (!sheet.open) return;
+  const moving = new DOMMatrixReadOnly(`translate(${getComputedStyle(sheet).translate.replace('none', '0px').split(' ').concat('0px').slice(0, 2).join(',')})`).m42;
+  sheet.close();
+  if (still()) return;
+  const shade = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'shade' }));
+  sheet.classList.add('leaving'); sheet.inert = true; sheet.style.translate = '';
+  sheet.getAnimations().forEach(a => a.cancel());
+  const out = travel(0, y || moving, v), dim = shade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'ease-out', fill: 'forwards' });
+  leaving = () => { leaving = null; out.cancel(); dim.cancel(); shade.remove(); sheet.classList.remove('leaving'); sheet.inert = false; if (!sheet.open) sheet.innerHTML = ''; };
+  out.finished.then(() => leaving?.(), () => {});
+}
+sheet.addEventListener('close', () => { document.body.append(toastEl); const f = onClose; onClose = null; f?.(); if (!leaving && !sheet.open) sheet.innerHTML = ''; });
+sheet.addEventListener('cancel', e => { if (e.target === sheet) { e.preventDefault(); closeSheet(); } });
+sheet.addEventListener('click', e => { // on the page behind. Letting go of the bar also counts as a click on the sheet itself, so the place decides
+  const r = sheet.getBoundingClientRect();
+  if (e.target === sheet && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) closeSheet();
+});
+{ let y0 = null, y = 0, pace; // pull the bar down to dismiss
+  sheet.addEventListener('pointerdown', e => { if (e.target.closest('.bar') && !e.target.closest('button')) { y0 = e.clientY; y = 0; pace = tracker(); pace.add(e.clientY, e.timeStamp); sheet.getAnimations().forEach(a => a.finish()); sheet.setPointerCapture(e.pointerId); } });
+  sheet.addEventListener('pointermove', e => { if (y0 != null) { y = Math.max(0, e.clientY - y0); pace.add(e.clientY, e.timeStamp); sheet.style.translate = `0 ${y}px`; } });
+  const end = e => {
+    if (y0 == null) return;
+    const v = pace.speed(e.timeStamp), from = y; y0 = null;
+    if (e.type === 'pointerup' && from + v * 0.12 > 110) return closeSheet(from, v);
+    sheet.style.translate = '';
+    if (from && !still()) spring(sheet, p => ({ translate: `0 ${Math.max(0, from * (1 - p))}px` }), { response: 0.36, damping: 1, v: v / -from });
+  };
   sheet.addEventListener('pointerup', end); sheet.addEventListener('pointercancel', end);
+}
+// Where a picture really is inside its box, which may be wider or taller than the picture.
+function seen(el, like = el) {
+  const r = el.getBoundingClientRect(), ratio = like.naturalWidth / like.naturalHeight || r.width / r.height, w = Math.min(r.width, r.height * ratio), h = w / ratio;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, w, h };
+}
+function fly(from, to) {
+  if (!to || !from.isConnected || !HTMLElement.prototype.showPopover) return;
+  const a = seen(from), b = seen(to, from), img = Object.assign(new Image(), { src: from.src, alt: '', className: 'fly', popover: 'manual' });
+  if (!a.w || !b.w) return;
+  Object.assign(img.style, { left: `${b.x - b.w / 2}px`, top: `${b.y - b.h / 2}px`, width: `${b.w}px`, height: `${b.h}px` });
+  document.body.append(img); img.showPopover(); to.style.opacity = from.style.opacity = 0;
+  const end = () => { to.style.opacity = from.style.opacity = ''; img.remove(); sheet.removeEventListener('close', end); };
+  sheet.addEventListener('close', end);
+  spring(img, p => ({ transform: `translate(${(a.x - b.x) * (1 - p)}px, ${(a.y - b.y) * (1 - p)}px) scale(${a.w / b.w + (1 - a.w / b.w) * p})` }), { response: 0.44, damping: 0.86 }).finished.then(end, end);
 }
 
 function weatherSheet() {
@@ -262,7 +352,7 @@ async function locate(quiet) {
     const pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { timeout: 10000, maximumAge: 9e5 }));
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.coords.latitude.toFixed(2)}&longitude=${pos.coords.longitude.toFixed(2)}&current=apparent_temperature&temperature_unit=fahrenheit`);
     S.temp = Math.round((await r.json()).current.apparent_temperature);
-    if ($('#temp')) { $('#temp').value = S.temp; $('#t-out').textContent = S.temp; } else if (quiet && !wornNow()) { refill(); render(); }
+    if (sheet.open && $('#temp')) { $('#temp').value = S.temp; $('#t-out').textContent = S.temp; } else if (quiet && !wornNow()) { refill(); render(); }
     saveSettings({ temp: S.temp, geo: true, tempDay: today() });
   } catch { if (!quiet) toast('Couldn’t get your weather. Set it with the slider instead.'); }
 }
@@ -290,7 +380,7 @@ async function askGo() {
   }
 }
 
-function itemSheet(id) {
+function itemSheet(id, grow) {
   const it = byId(id); if (!it) return;
   const { count, last } = wearStats(), n = count[id] || 0;
   openSheet(it.name, `<div class="mat" style="${mat([it])}">${pic(it)}</div>
@@ -299,7 +389,7 @@ function itemSheet(id) {
   ${S.tab === 'today' && choices(it.category).length > 1 ? `<button type="button" class="btn wide" data-do="swap" data-cat="${it.category}">Swap for Another</button>` : ''}
   ${S.tab === 'today' && it.category === 'shoes' ? '<button type="button" class="btn wide" data-do="no-shoes">Leave Shoes Out</button>' : ''}
   <div class="list"><button type="button" role="switch" aria-checked="${!!it.laundry}" data-do="laundry" data-id="${esc(id)}"><span>In the Wash</span><i class="switch"></i></button><button type="button" data-do="edit" data-id="${esc(id)}"><span>Edit Details</span>${icon('right', 16)}</button>${!it.photo && !it.sample && connected() ? `<button type="button" data-do="find" data-id="${esc(id)}"><span>Find a Store Photo</span>${icon('right', 16)}</button>` : ''}${it.original && connected() ? `<button type="button" data-do="restudio" data-id="${esc(id)}"><span>New Studio Shot</span>${icon('right', 16)}</button>` : ''}</div>
-  <button type="button" class="btn red wide" data-do="delete" data-id="${esc(id)}">Remove From Closet</button>`);
+  <button type="button" class="btn red wide" data-do="delete" data-id="${esc(id)}">Remove From Closet</button>`, { grow });
 }
 async function removeItem(id) {
   const it = byId(id), old = S.own.get(id);
@@ -585,9 +675,8 @@ async function pack() {
   T.place = $('#t-place').value.trim() || 'Trip'; T.start = $('#t-start').value || T.start;
   const plan = packTrip(items(), T); if (!plan) return toast('Not enough clean clothes for this trip.');
   const id = 't-' + Date.now().toString(36), t = { ...T, ...plan, seed: 0, packed: {} };
-  S.trips.set(id, t); S.trip = id; closeSheet(); go2trip(); write(() => store.set('trips', id, t));
+  S.trips.set(id, t); S.trip = id; closeSheet(); render(); scrollTo(0, 0); appear(view); write(() => store.set('trips', id, t));
 }
-const go2trip = () => { S.tab = 'trips'; document.body.dataset.tab = 'trips'; drawDock(); render(); scrollTo(0, 0); };
 function saveTrip(patch) { const t = { ...S.trips.get(S.trip), ...patch }; S.trips.set(S.trip, t); write(() => store.set('trips', S.trip, t)); return t; }
 
 /* Settings and backup */
@@ -598,13 +687,15 @@ const syncLine = () => {
   if (account()?.expired) return 'Signed out. New changes stay on this phone until you sign in.';
   return { saving: n ? `Saving ${changes}…` : 'Checking your account…', offline: n ? `Offline. ${changes} will be saved later.` : 'Offline. Everything so far is saved.', error: message || 'Couldn’t reach your account. Trying again soon.' }[state] || message || (at ? `Everything is saved, ${ago(at)}.` : 'Your closet is saved to this account.');
 };
-function settingsSheet() {
-  const a = account(), stored = store?.kind === 'device';
-  openSheet('Settings', `${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
+function drawSettings() {
+  const a = account(), stored = store?.kind === 'device', page = document.createElement('template');
+  page.innerHTML = `<section class="page"><header class="head"><h1>Settings</h1></header><div class="settings"><div class="group">
+  ${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
     : `<div class="offer"><h2>Keep your closet for good</h2><p class="quiet small">Right now it’s only on this phone. With an account, every piece, photo, outfit and trip is saved, and comes back on any phone you sign in to.</p><button type="button" class="btn main wide" data-do="sign-in">${savedCode() ? 'Create Account' : 'Sign In'}</button></div>`}
-  <div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}</div>
-  <p class="quiet small">${a || savedCode() ? 'Gemini finds store photos, makes studio shots and styles outfits. Your photos go to Google when it’s on. Each studio shot costs about 3 cents on your key.' : 'An account also turns on store photos, studio shots, automatic details and Style Me.'}</p>
-  ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
+  ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}
+  </div><div class="group"><div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}</div>
+  <p class="quiet small">${a || savedCode() ? 'Gemini finds store photos, makes studio shots and styles outfits. Your photos go to Google when it’s on. Each studio shot costs about 3 cents on your key.' : 'An account also turns on store photos, studio shots, automatic details and Style Me.'}</p></div></div></section>`;
+  if (view.innerHTML !== page.innerHTML) view.replaceChildren(page.content); // left alone when nothing changed, so a switch can finish moving
 }
 // mode: in, new (first account), reset (forgot password). The last two need the access code, which this phone may already have.
 function signSheet(mode = account() || !savedCode() ? 'in' : 'new', email = account()?.email || $('#s-email')?.value || '') {
@@ -658,7 +749,7 @@ async function importAll(file) {
 
 /* Events */
 const DO = {
-  close: closeSheet, weather: weatherSheet, locate: () => locate(), ask: () => askSheet(), 'ask-go': askGo, shuffle, wear,
+  close: () => closeSheet(), weather: weatherSheet, locate: () => locate(), ask: () => askSheet(), 'ask-go': askGo, shuffle, wear,
   unpin() { S.around = null; refill(); render(); },
   add: addSheet, photos() { usePhoto = null; $('#files').click(); }, manual() { D = blank(); formSheet(); }, save: saveItem, skip: nextPhoto,
   find(b) { const piece = b.dataset.id ? blank(byId(b.dataset.id)) : $('#f-name') ? D : null; findSheet(piece ? [piece.brand, piece.name].filter(Boolean).join(' ') : '', piece, !!piece && !b.dataset.id); }, 'find-go': findGo, 'find-back'() { D = F.piece; F = null; formSheet(); },
@@ -666,17 +757,17 @@ const DO = {
   reshoot, touch() { D.mode = 'touch'; formSheet(true); }, 'touch-done'() { D.mode = 'clean'; formSheet(true); },
   rotate() { D.turns = (D.turns + 1) % 4; loadPhoto(); }, light() { D.light = !D.light; recut(); formSheet(true); },
   erase() { D.tool = -1; formSheet(true); }, restore() { D.tool = 1; formSheet(true); }, 'undo-brush'() { D.brush = D.strokes.pop() || null; recut(); formSheet(true); },
-  settings: settingsSheet, export: exportAll, import: () => $('#backup-file').click(),
+  settings() { closeSheet(); go('settings'); }, export: exportAll, import: () => $('#backup-file').click(),
   async samples(b) { const on = !samplesOn(); b.setAttribute('aria-checked', on); await swapSamples(on); },
   'sign-in': () => signSheet(), sync() { sync?.now(); toast('Trying again…'); },
-  async 'sign-out'() { await signOut(); settingsSheet(); toast('Signed out. Your clothes are still on this phone.'); },
+  async 'sign-out'() { await signOut(); render(); toast('Signed out. Your clothes are still on this phone.'); },
   gemini(b) { setGemini(!connected()); b.setAttribute('aria-checked', connected()); render(); },
   async restudio(b) { // give a saved piece a new studio shot from its original photo
     const it = byId(b.dataset.id), blob = await store.photoBlob(it.original); if (!blob) return toast('The original photo isn’t on this phone.');
     D = blank({ ...it, files: [blob], n: 0, touched: new Set(['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color']) }); loadPhoto();
   },
   async 'clear-samples'() { await swapSamples(false); toast('Samples removed', 'Undo', () => swapSamples(true)); },
-  around(b) { S.around = b.dataset.id; const c = byId(S.around); if (c.category === 'layer' && S.layer === 'off') S.layer = 'auto'; refill(); closeSheet(); S.tab = 'today'; document.body.dataset.tab = 'today'; drawDock(); render(); scrollTo(0, 0); },
+  around(b) { S.around = b.dataset.id; const c = byId(S.around); if (c.category === 'layer' && S.layer === 'off') S.layer = 'auto'; refill(); closeSheet(); go('today'); arrive(); },
   async laundry(b) { const { id, ...it } = byId(b.dataset.id); it.laundry = !it.laundry; b.setAttribute('aria-checked', it.laundry); $('[data-do=around]', sheet).disabled = it.laundry; S.own.set(id, it); itemCache = null; if (!wornNow() && S.outfit?.some(o => o.id === id)) refill(); render(); write(() => store.set('items', id, it)); },
   edit(b) { D = blank({ ...byId(b.dataset.id) }); formSheet(); },
   swap(b) { closeSheet(); change(b.dataset.cat, 1); },
@@ -685,7 +776,7 @@ const DO = {
   narrow: b => narrowSheet(b.dataset.list),
   'narrow-none'(b) { S[b.dataset.list] = []; closeSheet(); drawCloset(); },
   'clear-filters'() { S.brands = []; S.colors = []; drawCloset(); },
-  'new-trip': tripSheet, pack, back() { S.trip = null; render(); scrollTo(0, 0); },
+  'new-trip': tripSheet, pack, back() { S.trip = null; render(); scrollTo(0, 0); appear(view); },
   repack() { const t = S.trips.get(S.trip), seed = (t.seed || 0) + 1, plan = packTrip(items(), t, seed); if (!plan) return toast('Not enough clean clothes for this trip.'); const same = plan.ids.join() === t.ids.join(); saveTrip({ ...plan, seed }); render(); if (same) toast('This is already the smallest bag that works.'); },
   'delete-trip'() { const id = S.trip, t = S.trips.get(id); S.trips.delete(id); S.trip = null; render(); write(() => store.remove('trips', id)); toast(`Deleted ${t.place}`, 'Undo', () => { S.trips.set(id, t); render(); write(() => store.set('trips', id, t)); }); },
 };
@@ -699,8 +790,8 @@ document.addEventListener('click', e => {
   if (d.sign) return signSheet(d.sign);
   if (b.id === 'add') return addSheet();
   if (d.tabTo) return go(d.tabTo);
-  if (d.item) return itemSheet(d.item);
-  if (d.trip) { S.trip = d.trip; render(); return scrollTo(0, 0); }
+  if (d.item) return itemSheet(d.item, $('img:last-of-type', b));
+  if (d.trip) { S.trip = d.trip; render(); scrollTo(0, 0); return appear(view); }
   if (d.look) { S.at = +d.look; return show(S.queue[S.at].pieces); }
   if ('narrow' in d) { const on = S[d.list], id = d.narrow; S[d.list] = on.includes(id) ? on.filter(x => x !== id) : [...on, id]; b.setAttribute('aria-pressed', S[d.list].includes(id)); $('[data-do=close]', sheet).textContent = `Show ${pieceCount(filterCloset(items(), picked()).length)}`; return drawCloset(); }
   if (d.shot) { const p = D.files[D.n]; p.pick = +d.shot; D.shot = null; D.shooting = false; D.mode = 'clean'; return loadPhoto(); }
@@ -709,17 +800,20 @@ document.addEventListener('click', e => {
   if (d.step) { const [lo, hi] = steps[d.step], max = d.step === 'work' || d.step === 'evenings' ? T.days : hi; T[d.step] = Math.max(lo, Math.min(max, T[d.step] + +d.by)); if (d.step === 'days') { T.work = Math.min(T.work, T.days); T.evenings = Math.min(T.evenings, T.days); } for (const k in steps) $('#s-' + k).textContent = T[k]; return; }
   if (d.pack) { const t = S.trips.get(S.trip), on = !t.packed?.[d.pack], n = saveTrip({ packed: { ...t.packed, [d.pack]: on } }); b.setAttribute('aria-pressed', on); const total = n.ids.length + 5, done = Object.values(n.packed).filter(Boolean).length; $('#left').textContent = total - done > 0 ? `${total - done} left to pack` : 'All packed'; return; }
   if (d.seg) {
+    const chosen = `[data-seg="${d.seg}"][aria-pressed=true]`, from = $(chosen, b.parentElement)?.getBoundingClientRect(), where = sheet.contains(b) ? sheet : view;
     $$(`[data-seg="${d.seg}"]`, b.parentElement).forEach(x => x.setAttribute('aria-pressed', x === b));
     const v = d.value;
     if (d.seg === 'plan') { S.plan = v; refill(); show(S.outfit); saveSettings({ plan: v }); }
-    if (d.seg === 'filter') { S.filter = v; drawCloset(); }
+    if (d.seg === 'filter') { S.filter = v; drawCloset(); appear($('.grid')); }
     if (d.seg === 'layer') S.layer = v;
     if (d.seg === 'shoes') S.shoes = v;
     if (d.seg === 'mode') { D.mode = v; formSheet(true); }
     if (d.seg === 'category') { D.category = v; D.kind = Object.keys(KINDS[v])[0]; D.touched.add('category').add('kind'); formSheet(true); }
     if (d.seg === 'warmth' || d.seg === 'formality') { D[d.seg] = +v; D.touched.add(d.seg); }
+    slide(from, $(chosen, where)); // some of these redraw the control
   }
 });
+document.addEventListener('touchstart', () => {}, { passive: true }); // iPhones only show a button as pressed when something listens for touches
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'find' && !$('[data-do=find-go]').disabled) { e.preventDefault(); findGo(); } });
 document.addEventListener('error', e => { if (e.target.closest?.('.shots button')) e.target.closest('button').hidden = true; else if (e.target.closest?.('.tile')) e.target.remove(); }, true); // a store picture that won't show
@@ -793,8 +887,9 @@ const ready = (async () => {
   const w = S.wears.get(today()), on = w && w.ids.map(byId).filter(Boolean);
   if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) S.outfit = on;
   S.loaded = true; if (!sheet.open) render();
+  document.body.dataset.ready = ''; if (S.tab === 'today') arrive();
 })();
-ready.catch(e => { console.error(e); S.loaded = true; });
+ready.catch(e => { console.error(e); S.loaded = true; document.body.dataset.ready = ''; });
 ready.then(() => {
   if (S.settings.geo) locate(true);
   if (store.kind === 'device') sync = startSync(store, { onStatus(s) {

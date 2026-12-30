@@ -45,7 +45,7 @@ const cutout = page => page.waitForSelector('#cut', { timeout: 60000 });
 test('Opening a sheet puts no focus ring on its buttons, and the ring for a keyboard is round', async () => {
   const { page, context, errors } = await open(app, phone);
   const at = () => page.evaluate(() => document.activeElement.id || document.activeElement.textContent.trim());
-  const sheets = [['today', '.deg'], ['today', '#add'], ['closet', '[data-do=settings]'], ['closet', '.piece'], ['closet', '[data-list=colors]'], ['trips', '[data-do=new-trip]']];
+  const sheets = [['today', '.deg'], ['today', '#add'], ['closet', '.piece'], ['closet', '[data-list=colors]'], ['trips', '[data-do=new-trip]']];
   for (const [tab, button] of sheets) {
     await page.click(`[data-tab-to=${tab}]`); await page.click(button);
     assert.equal(await at(), 'sheet-title', `${button}: the title has the focus, not a button`);
@@ -201,7 +201,7 @@ test('A listing piece gets its category from its name, and says when details cou
 });
 test('Restoring a backup that lacks a photo keeps the one on the phone, and a crafted one runs nothing', async () => {
   const { page, context, errors } = await open(app, phone); await addPhoto(page, jeans, 'My Jeans'); const [it] = await saved(page), { id, bytes, ...item } = it, bad = '"><img src=x onerror="window.ran=1">';
-  const load = async data => { await page.click('[data-tab-to=closet]'); await page.click('[data-do=settings]'); await page.setInputFiles('#backup-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'valet', version: 1, wears: [], trips: [], photos: {}, settings: {}, ...data })) }); await sheetGone(page); };
+  const load = async data => { await page.click('[data-tab-to=settings]'); await page.evaluate(() => { document.querySelector('#toast').textContent = ''; }); await page.setInputFiles('#backup-file', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'valet', version: 1, wears: [], trips: [], photos: {}, settings: {}, ...data })) }); await page.waitForFunction(() => /^Backup restored/.test(document.querySelector('#toast').textContent)); await page.waitForTimeout(100); };
   await load({ items: [[id, item]] }); assert.equal((await saved(page))[0].bytes, bytes); 
   await load({ items: [['evil', { name: bad, brand: bad, category: 'top', kind: bad, color: bad, pattern: bad, warmth: bad, formality: bad, added: 7 }], ['evil2', { name: 'Two', category: bad, kind: 'tee', color: '#fff' }]], trips: [['t', { place: bad, start: '2026-12-30', days: bad, temp: bad, looks: [{ date: '2026-12-30', plan: 'work', ids: ['evil'] }], ids: ['evil'] }]], settings: { temp: bad, layer: bad, plan: bad } });
   await page.reload(); await page.waitForSelector('.hero img, .empty'); await page.click('.deg'); await shut(page); await page.click('[data-tab-to=closet]'); await page.locator('.piece').first().click(); await page.click('dialog [data-do=edit]'); await shut(page); for (const n of await page.locator('.piece').all()) { await n.click(); await shut(page); }
@@ -258,7 +258,7 @@ for (const [name, pose] of Object.entries(POSES)) test(`New sheets fit: ${name}`
   await page.click('[data-list=brands]'); await fits('Brand', 'dialog .main'); await shut(page, 'dialog .main'); await page.click('.head [data-do=clear-filters]');
   await find(page, 'Example 511'); await page.waitForSelector('#find-note:not([hidden])'); await fits('Find in a Store', '[data-do=find-go]'); await seen('#find-note', 'Find in a Store');
   await page.fill('#find', 'https://shop.example/all'); await page.click('[data-do=find-go]'); await page.waitForSelector('.picks'); await fits('listing', '[data-do=add-picks]'); await page.click('[data-pick-product="0"]'); await fits('listing, one ticked', '[data-do=add-picks]'); await shut(page);
-  await page.click('[data-do=settings]'); await fits('Settings'); await page.click('dialog [data-do=sign-in]'); await fits('New Account', '[data-do=sign-go]'); await page.click('[data-sign=in]'); await fits('Sign In', '[data-do=sign-go]');
+  await page.click('[data-tab-to=settings]'); await fits('Settings'); await page.click('.settings [data-do=sign-in]'); await fits('New Account', '[data-do=sign-go]'); await page.click('[data-sign=in]'); await fits('Sign In', '[data-do=sign-go]');
   await page.click('[data-do=sign-go]'); await page.waitForSelector('#sign-note:not([hidden])'); await seen('#sign-note', 'Sign In'); await page.click('[data-sign=reset]'); await fits('New Password', '[data-do=sign-go]');
   assert.deepEqual(errors, []); await context.close();
 });

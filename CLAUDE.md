@@ -23,6 +23,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `js/store.js` | IndexedDB: `items`, `wears`, `trips`, `settings`, `photos`, plus `outbox` (changes not in the cloud yet) and `meta` |
 | `js/account.js` | The owner's sign-in, through Supabase Auth with plain fetch |
 | `js/sync.js` | Keeps the phone and the cloud copy the same. The phone always works alone |
+| `js/motion.js` | Springs, and the finger's speed. Pure functions plus `spring()` and `play()`, which animate an element |
 | `js/art.js`, `js/samples.js` | Drawn garments and the sample closet |
 | `model/` | ONNX Runtime Web and the U2-Net model. Vendored, don't edit |
 | `sw.js` | Offline support. Lists every file in the app shell, and keeps each version whole |
@@ -44,11 +45,14 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - A picture from a store is used as it is. Nothing is redrawn unless the user asks.
 - The interface is black and white. Color comes from the clothes and `paperFor()`. No brand color.
 - Title case for buttons, sentence case elsewhere, plain words, no em dashes. Touch targets are at least 44px.
+- Every control is a pill. Rounded rectangles hold content. `tests/motion.test.mjs` checks it.
+- Movement goes through `spring()` in `js/motion.js`, with the finger's speed when there is one. In CSS use only `--move` and `--pop`. No `linear()` easing: Safari before 27.3 drops frames with it. `still()` means reduced motion, so change things at once.
+- `closeSheet()` closes the sheet at once and lets its picture slide out as `.leaving`. Check `sheet.open`, not whether an element of the sheet exists.
 - Spacing sits on an 8px grid. Type has four sizes (`--big`, `--title`, `--text`, `--small`), plus 11px for tab labels.
 - Pad with `--top`, `--right`, `--under` and `--left`, never a single side value for both sides. iPhone Duo keeps its clock and camera in an 84px strip on the right. `fit()` in `js/app.js` sets `data-side`, `data-strip` and `data-book` from the space available.
 - An outfit is drawn with `flat()`. The large one on Today is `.hero`, where pieces are swiped.
 - Light and dark follow the system through `light-dark()`. Reduced motion, transparency and contrast are handled in `css/app.css`.
-- A new app file must also be added to `SHELL` in `sw.js`.
+- A new app file must also be added to `SHELL` in `sw.js`, and to the list in `index.html` that repairs a failed start.
 - After changing any file in `SHELL`, run `npm run stamp` before committing. It writes the version that tells phones there is an update. `npm test` fails when it is missing.
 
 ## Commands

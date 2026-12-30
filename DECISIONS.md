@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-29: How the visual release moves, and what changed in the tests
+- Springs are worked out in JavaScript and played as plain keyframes. That gives them the finger's speed and avoids `linear()`, which is slow in Safari before 27.3, so the user's iOS version no longer matters for the design. Not measured on an iPhone.
+- Closing a sheet happens at once for the app, and only its picture slides out. Waiting for the animation would have blocked taps and changed what `sheet.open` means in 20 places.
+- Pulling a sheet's bar and letting go also counts as a click on the sheet, which closed it. That bug was there before. A click now closes a sheet only when it lands outside it.
+- Until the closet is open, Today hides the outfit instead of flashing sample clothes. After 1.5 seconds it shows whatever there is.
+- Closed sideways, the tab labels were already hidden. The Add button went from 48 to 44px and the gaps got tighter, so four tabs fit below the clock.
+- Tests that opened Settings as a sheet now open the tab. The checks themselves are the same. The backup test waits for "Backup restored", because there is no sheet to wait for. The two counts of tabs went from 3 to 4.
+
 ## 2026-12-29: Review of items 26 to 34 with the user
 - Trips become the suitcase, ahead of the daily agent, because the user travels for work regularly. Dates switch it on and location only confirms, because a web app can read the location only while it is open.
 - The agent stays one call a day. Estimated at 50 pieces with January 2027 prices: about $1.15 a month on gemini-3.8-flash, $0.35 on 3.5-flash-lite, about $6 for a chain of steps, which is not expected to dress anyone better. Estimates, not measured.

@@ -68,7 +68,7 @@ for (const [name, pose] of Object.entries(POSES)) {
     const { page, context, errors } = await open(app, pose);
     const wide = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     await page.click('[data-tab-to=closet]'); check(await boxes(page, '.page .head > *, .note, .seg button, .piece'), pose, `${name}, Closet`); assert.equal(await wide(), 0);
-    await page.click('[data-do=settings]'); check(await boxes(page, 'dialog, dialog button, dialog input'), pose, `${name}, Settings`); await page.click('dialog [data-do=close]');
+    await page.click('[data-tab-to=settings]'); check(await boxes(page, '.settings > *, .settings button'), pose, `${name}, Settings`); assert.equal(await wide(), 0); await page.click('[data-tab-to=closet]');
     await page.click('#add'); check(await boxes(page, 'dialog, dialog button'), pose, `${name}, Add Clothes`); await page.click('dialog [data-do=close]');
     await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle');
     check(await boxes(page, 'dialog, dialog button, dialog input'), pose, `${name}, New Trip`); await onScreen(page, pose, 'pack', `${name}, New Trip`);
@@ -86,6 +86,7 @@ test('No piece of clothing sits on the fold when open sideways', async () => {
     await page.click('[data-tab-to=closet]');
     const clear = async (sel, where) => { for (const b of await boxes(page, sel)) assert.ok(b.r <= fold + 1 || b.x >= fold - 1, `${name}: "${b.name}" crosses the fold in ${where} (${b.x | 0} to ${b.r | 0})`); };
     await clear('.piece, .page button', 'Closet');
+    await page.click('[data-tab-to=settings]'); await clear('.settings button, .settings .list', 'Settings');
     await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.fill('#t-place', 'Seattle'); await page.click('[data-do=pack]'); await page.waitForSelector('.bag');
     await clear('.bag button, .days figure', 'a trip'); await page.click('[data-do=back]'); await clear('.trip', 'Trips');
     await context.close();
