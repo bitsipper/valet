@@ -1,6 +1,6 @@
 # Progress
 
-Updated 2026-12-29. Branch `agent/work`, created from `main` at 72016fd.
+Updated 2026-12-30. Branch `agent/work`, created from `main` at 72016fd.
 
 ## Baseline (at 72016fd)
 
@@ -41,7 +41,7 @@ Already fails:
 | Square around Done and other first buttons when a sheet opens (seen on the user's phone) | ddcc83b | New test in `tests/screens.test.mjs` fails on d624b9d. `npm test`: 202 of 202. The ring itself was never drawn by Chromium, so the phone is the real check |
 | Items 33, 35 and 36: motion that follows the finger, Settings as a tab, every control a pill | e31e980, 934ab66, 09052e1 | `npm test`: 223 of 223. `tests/motion.test.mjs` is new, and its checks for pills, the tab, flicks and pulling a sheet fail on 71e3b73. The reviewer failed e31e980 on 5 points and passed 934ab66. Chromium only, never seen on an iPhone |
 | Items 5, 6 and 8: any number of photos at once, kept whole through closing and outages. Items 7 and 26 are built, see below | 4a0aaff to 8fc3f74 | `tests/batch.test.mjs`, 52 tests with a stand-in for Gemini. The reviewer failed three versions and passed 8fc3f74. Chromium only, no real batch yet |
-| Items 37 to 42: the suitcase, with F2 | 3024893 to cede06e | `tests/suitcase.test.mjs` (22) and `tests/trips.test.mjs` (37), and every pose in `tests/layout.test.mjs`. The reviewer found 17, then 11, then 5 problems. All six pass on cede06e, and nothing it found blocks a release. Weather only from a stand-in |
+| Items 37 to 42: the suitcase, with F2 | 3024893 to cede06e | `tests/suitcase.test.mjs` (22) and `tests/trips.test.mjs` (37), and every pose in `tests/layout.test.mjs`. The reviewer found 17, then 11, then 5 problems. All six pass on cede06e, and nothing it found blocks a release. `npm test` files on f59681c: 347 of 347. Weather only from a stand-in |
 
 ## For the next session
 
