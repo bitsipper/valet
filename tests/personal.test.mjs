@@ -151,6 +151,14 @@ test('Use My Location, closed or overruled before the answer comes', async () =>
   wait(); await page.click('.deg'); await page.click('[data-do=locate]'); await page.fill('#temp', '80'); free(); await page.waitForTimeout(500); assert.equal(await page.inputValue('#temp'), '80', 'the slider wins'); await shut(page); assert.match(await page.innerText('.deg'), /80/);
   wait(); await page.click('.deg'); await page.click('[data-do=locate]'); await shut(page); free(); await hi(page, 'A chilly day, Sam'); assert.match(await page.innerText('.deg'), /38/); assert.ok(await page.locator('.hero .layer').count(), 'the outfit follows'); await context.close();
 });
+test('A slow question at the opening neither beats Use My Location nor blocks the next day', async () => {
+  const sky = mild(), seattle = { name: 'Seattle', region: 'Washington', lat: 47.61, lon: -122.33 }; let hold = null; const { page, context } = await open(app, phone, { now: NOW, sky, permissions: ['geolocation'], geolocation: here });
+  await context.route(/api\.open-meteo/, async r => { const w = { temp: new URL(r.request().url()).searchParams.get('latitude') === '47.61' ? 75 : 38, rain: 0 }, h = hold; hold = null; if (h) { await h; } sky.on = () => w; await r.fallback().catch(() => {}); });
+  await fill(page, { name: 'Sam', home: seattle, geo: true }); await hi(page, 'A chilly day, Sam'); await page.evaluate(() => localStorage.removeItem('valet-sky')); let free; hold = new Promise(r => { free = r; }); await page.reload(); await page.waitForSelector('.hero img'); await page.waitForTimeout(400);
+  await page.click('.deg'); await page.click('[data-do=locate]'); await page.waitForTimeout(300); free(); await page.waitForTimeout(500); await shut(page); await hi(page, 'A chilly day, Sam'); assert.match(await page.innerText('.deg'), /38/); assert.equal(await page.locator('#toast.on:has-text("Couldn’t")').count(), 0);
+  await page.evaluate(() => localStorage.removeItem('valet-sky')); hold = new Promise(() => {}); await page.reload(); await page.waitForSelector('.hero img'); await page.waitForTimeout(300); assert.equal(await hello(page), 'Good morning, Sam');
+  await context.clock.setFixedTime(new Date('2027-01-05T08:00:00')); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await hi(page, 'A chilly day, Sam'); assert.equal(await page.textContent('.lead h1'), 'Tue, Jan 5'); await context.close();
+});
 test('With very large letters the greeting makes way for the clothes', async () => {
   for (const pose of ['small iPhone', 'closed, Safari', 'closed, app', 'closed sideways, app']) {
     const sky = mild(); sky.on = d => ({ temp: d === '2027-01-04' ? 58 : 38, rain: 0 }); const { page, context } = await open(app, POSES[pose], { now: NOW, sky }); await fill(page, { name: 'Sam', home: DENVER }); await page.waitForFunction(() => /^Much warmer today/.test(document.querySelector('.hello')?.innerText));

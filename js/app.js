@@ -487,20 +487,21 @@ async function locate(quiet) {
     const home = homeCity();
     if (home && !trip() && apartKm(home, here) > FAR && askedAway() !== today()) { askedAway(today()); toast('You seem to be away from home', 'Tell Valet', awaySheet); }
     if (trip()?.[1].in) return true; // a trip has its own forecast
-    await skyAt(here);
+    if (!await skyAt(here)) return 'late';
     if (!quiet && slides !== S.slides) saveSettings({ geo: true }); // the slider was moved while waiting
     else if (!quiet) { saveSettings({ geo: true, hand: null }); if (!sheet.open || !$('#temp')) settle(); else { S.slid = false; S.temp = tempNow(); $('#temp').value = S.temp; $('#t-out').textContent = S.temp; } }
     return true;
   } catch { if (!quiet) toast('Couldn’t get your weather. Set it with the slider instead.'); return false; }
 }
-let asks = 0;
-async function skyAt(place) { const day = today(), n = ++asks, w = await dayAhead(place, day); if (n !== asks) throw new Error('asked again since'); sky = { day, ...w }; try { localStorage.setItem('valet-sky', JSON.stringify(sky)); } catch { /* private mode */ } }
+let asks = 0; // only the newest question counts. An answer to an older one is dropped, and that is no failure
+async function skyAt(place) { const day = today(), n = ++asks, w = await dayAhead(place, day); if (n !== asks) return false; sky = { day, ...w }; try { localStorage.setItem('valet-sky', JSON.stringify(sky)); } catch { /* private mode */ } return true; }
 // Today's forecast, when Valet opens and when a new day begins: where the phone is if the user allowed that, else the home city.
 let looking = null;
 async function weatherToday(again) {
   if (looking && !again) return; const mine = looking = {};
   try {
-    if (!(S.settings.geo && await locate(true))) { const home = homeCity(); if (!home || trip()?.[1].in) return; await skyAt(home); }
+    const found = S.settings.geo && await locate(true); if (found === 'late') return;
+    if (!found) { const home = homeCity(); if (!home || trip()?.[1].in || !await skyAt(home)) return; }
     settle();
   } catch { /* no connection: what is known stays */ } finally { if (looking === mine) looking = null; }
 }
@@ -1291,8 +1292,8 @@ function ambient() {
 setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
 // Valet can stay open for days. When it is looked at on another day than the one drawn, it starts that day.
 let shown = today(); const skiesAhead = () => { for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id); };
-function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); back = returned(); S.picks = 0; S.where = null; refill(); render(); skiesAhead(); weatherToday(); }
-setInterval(newDay, 6e4); document.addEventListener('visibilitychange', newDay);
+function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); back = returned(); S.picks = 0; S.where = null; weatherToday(true); refill(); render(); skiesAhead(); }
+setInterval(newDay, 6e4); document.addEventListener('visibilitychange', () => { newDay(); if (!document.hidden && S.loaded && !skyNow()) weatherToday(); }); // a phone that was locked in the middle of asking asks again
 
 /* Start */
 const learn = list => Promise.all(list.flatMap(i => face(i) && !urls.has(face(i)) ? [store.photoUrl(face(i)).then(u => { if (u) urls.set(face(i), u); return !!u; }, () => false)] : []));
@@ -1322,7 +1323,7 @@ function useSettings() { // at the start, and when another phone changed them
 }
 function onChange(name, map) {
   if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, bag.saneTrip);
-  else { S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value])); if (S.loaded && !sheet.open) useSettings(); }
+  else { const was = homeCity(); S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value])); const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = null; weatherToday(true); } if (S.loaded && !sheet.open) useSettings(); }
   itemCache = null;
   if (S.loaded) later();
 }
