@@ -494,7 +494,7 @@ async function locate(quiet) {
   } catch { if (!quiet) toast('Couldn’t get your weather. Set it with the slider instead.'); return false; }
 }
 let asks = 0; // only the newest question counts. An answer to an older one is dropped, and that is no failure
-async function skyAt(place) { const day = today(), n = ++asks, w = await dayAhead(place, day); if (n !== asks) return false; sky = { day, ...w }; try { localStorage.setItem('valet-sky', JSON.stringify(sky)); } catch { /* private mode */ } return true; }
+async function skyAt(place) { const day = today(), n = ++asks, w = await dayAhead(place, day).catch(e => { if (n === asks) throw e; }); if (n !== asks) return false; sky = { day, ...w }; try { localStorage.setItem('valet-sky', JSON.stringify(sky)); } catch { /* private mode */ } return true; }
 // Today's forecast, when Valet opens and when a new day begins: where the phone is if the user allowed that, else the home city.
 let looking = null;
 async function weatherToday(again) {
@@ -1293,7 +1293,7 @@ setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient
 // Valet can stay open for days. When it is looked at on another day than the one drawn, it starts that day.
 let shown = today(); const skiesAhead = () => { for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id); };
 function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); back = returned(); S.picks = 0; S.where = null; weatherToday(true); refill(); render(); skiesAhead(); }
-setInterval(newDay, 6e4); document.addEventListener('visibilitychange', () => { newDay(); if (!document.hidden && S.loaded && !skyNow()) weatherToday(); }); // a phone that was locked in the middle of asking asks again
+setInterval(newDay, 6e4); document.addEventListener('visibilitychange', () => { newDay(); if (!document.hidden && S.loaded && !skyNow()) weatherToday(true); }); // a phone that was locked in the middle of asking asks again
 
 /* Start */
 const learn = list => Promise.all(list.flatMap(i => face(i) && !urls.has(face(i)) ? [store.photoUrl(face(i)).then(u => { if (u) urls.set(face(i), u); return !!u; }, () => false)] : []));
