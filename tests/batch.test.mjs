@@ -181,7 +181,8 @@ test('The check list doesn’t move while a piece is tried again', async () => {
   await page.locator('[data-do=check-again]').first().click(); await page.waitForSelector('.check:has-text("Working on it")'); await page.locator('.check').nth(5).scrollIntoViewIfNeeded(); const at = () => page.locator('.check').nth(5).evaluate(e => [e.getBoundingClientRect().y, e.querySelector('button').dataset.id]), was = await at(); go(); await page.waitForSelector('.check:has-text("Done.")'); await page.waitForTimeout(500); assert.deepEqual(await at(), was); await context.close();
 });
 test('A redraw never swallows a tap', async () => {
-  const { page, context } = await begin(); await page.click('[data-tab-to=closet]'); const b = await page.locator('.piece').first().boundingBox(); await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.down();
+  const { page, context } = await begin(); await page.click('[data-tab-to=closet]'); const b = await page.locator('.piece').first().boundingBox(); await page.mouse.move(b.x + 20, b.y + 20);
+  await page.evaluate(() => dispatchEvent(new PointerEvent('pointerup'))); await page.waitForTimeout(20); await page.mouse.down(); // right after another tap, whose end must not count for this one
   await page.evaluate(async () => { const { openStore } = await import('./js/store.js'); const s = await openStore(() => {}); await s.set('items', 'i-new', { name: 'From Elsewhere', category: 'top', kind: 'tee', color: '#aa2233', warmth: 1, formality: 1, added: '2027-01-01' }); }); await page.waitForTimeout(500); await page.mouse.up(); await page.waitForSelector('dialog[open]'); await page.click('dialog [data-do=close]'); await page.waitForSelector('.piece:has-text("From Elsewhere")'); await context.close();
 });
 test('Strange values from a backup do no harm', async () => {

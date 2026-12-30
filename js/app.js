@@ -1195,9 +1195,9 @@ setInterval(newDay, 6e4); document.addEventListener('visibilitychange', newDay);
 /* Start */
 const learn = list => Promise.all(list.flatMap(i => face(i) && !urls.has(face(i)) ? [store.photoUrl(face(i)).then(u => { if (u) urls.set(face(i), u); return !!u; }, () => false)] : []));
 // Redraws after changes that came from outside: another phone, a photo that landed, a step of a batch. Never while a finger is down, or its tap would be lost.
-let queued = 0, pressing = false;
-addEventListener('pointerdown', () => { pressing = true; }, true);
-for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => setTimeout(() => { pressing = false; }, 60), true);
+let queued = 0, pressing = false, lifted;
+addEventListener('pointerdown', () => { clearTimeout(lifted); pressing = true; }, true); // a quick second tap must not be let go by the first one's timer
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { clearTimeout(lifted); lifted = setTimeout(() => { pressing = false; }, 60); }, true);
 const later = () => { queued ||= setTimeout(redraw, S.batch.left ? 250 : 30); };
 function redraw() {
   if (pressing) { queued = setTimeout(redraw, 80); return; }
