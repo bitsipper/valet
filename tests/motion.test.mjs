@@ -92,6 +92,14 @@ test('A dismissed piece goes back to its place in the grid', async () => {
   assert.ok(end?.every(d => Math.abs(d) < 2), `${end}`); await page.waitForTimeout(80); assert.equal(await page.locator('.fly').count(), 1, 'still on its way'); await quiet(page); await page.waitForFunction(() => !document.querySelector('.fly, .leaving, .shade'));
   assert.equal(await page.$$eval('.piece img', e => e.filter(i => i.style.opacity).length), 0); assert.deepEqual(errors, []); await context.close();
 });
+test('A piece on its way back does not float over the next screen', async () => {
+  const { page, context, errors } = await open(app, phone, moving); await quiet(page);
+  for (const q of ['[data-tab-to=trips]', '[data-value=shoes]']) {
+    await page.click('[data-tab-to=closet]'); await quiet(page); await page.click('.piece'); await quiet(page);
+    assert.deepEqual(await page.evaluate(q => { document.querySelector('dialog [data-do=close]').click(); const n = document.querySelectorAll('.fly').length; document.querySelector(q).click(); return [n, document.querySelectorAll('.fly').length]; }, q), [1, 0], q); await quiet(page);
+  }
+  assert.deepEqual(errors, []); await context.close();
+});
 test('A closet that never opens still shows an outfit, with reduced motion too', async () => {
   for (const reducedMotion of ['reduce', 'no-preference']) {
     const { page, context } = await open(app, phone, { reducedMotion }); await page.addInitScript(() => { indexedDB.open = () => ({}); }); await page.reload();

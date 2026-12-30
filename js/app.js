@@ -103,6 +103,7 @@ function go(tab) {
   if (!same) appear(view);
 }
 function render() {
+  flight?.(); // a piece on its way back to a screen that is about to change
   ({ today: drawToday, closet: drawCloset, trips: drawTrips, settings: drawSettings })[S.tab]();
   tint();
 }
@@ -188,6 +189,7 @@ function lay(it, n) {
 }
 const arrive = () => { if (!still()) LAID.forEach((cat, n) => { const img = $(`.hero .${cat} img`); if (img) land(img, n); }); };
 function show(pieces, dir = 1) {
+  if (dir) flight?.();
   const cats = l => (l || []).map(i => i.category).join(), before = S.outfit, same = cats(before) === cats(pieces);
   S.outfit = pieces;
   if (S.tab !== 'today' || !same || !$('.hero')) { render(); if (dir && S.tab === 'today') arrive(); return; }
@@ -816,7 +818,7 @@ document.addEventListener('click', e => {
     $$(`[data-seg="${d.seg}"]`, b.parentElement).forEach(x => x.setAttribute('aria-pressed', x === b));
     const v = d.value;
     if (d.seg === 'plan') { S.plan = v; refill(); show(S.outfit); saveSettings({ plan: v }); }
-    if (d.seg === 'filter') { S.filter = v; drawCloset(); appear($('.grid')); }
+    if (d.seg === 'filter') { S.filter = v; flight?.(); drawCloset(); appear($('.grid')); }
     if (d.seg === 'layer') S.layer = v;
     if (d.seg === 'shoes') S.shoes = v;
     if (d.seg === 'mode') { D.mode = v; formSheet(true); }
