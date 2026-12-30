@@ -30,9 +30,9 @@ async function server(page, answers = {}) {
   });
   return { asked, state };
 }
-const closet = page => page.evaluate(() => new Promise(ok => { const q = indexedDB.open('valet'); q.onsuccess = () => { const t = q.result.transaction(['items', 'photos', 'meta']), all = n => new Promise(r => { const s = t.objectStore(n), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => r(k.result.map((id, i) => [id, v.result[i]])); }); Promise.all([all('items'), all('photos'), all('meta')]).then(([items, photos, meta]) => { q.result.close(); ok({ items: items.map(([id, i]) => ({ id, ...i })), photos: photos.map(p => p[0]), stash: meta.map(m => m[0]).filter(k => /^(stash|bytes)\//.test(k)) }); }); }; }));
+const closet = page => page.evaluate(() => new Promise(ok => { const q = indexedDB.open('valet'); q.onsuccess = () => { const t = q.result.transaction(['items', 'photos', 'meta']), all = n => new Promise(r => { const s = t.objectStore(n), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => r(k.result.map((id, i) => [id, v.result[i]])); }); Promise.all([all('items'), all('photos'), all('meta')]).then(([items, photos, meta]) => { q.result.close(); ok({ items: items.map(([id, i]) => ({ id, ...i })), photos: photos.map(p => p[0]), stash: meta.map(m => m[0]).filter(k => /^(stash|bytes)\//.test(k)), waiting: meta.filter(([k, v]) => k.startsWith('stash/') && !v.bad).length }); }); }; }));
 const until = async (page, test, ms = 60000) => { const end = Date.now() + ms; let c; do { c = await closet(page); if (test(c)) return c; await page.waitForTimeout(150); } while (Date.now() < end); assert.fail(`never happened: ${test}\n${JSON.stringify(c.items.map(({ name, todo, check }) => ({ name, todo, check }))).slice(0, 1500)}\n${c.stash}`); };
-const settled = c => !c.stash.some(k => k.startsWith('bytes/')) && c.items.length > 0 && c.items.every(i => !i.todo);
+const settled = c => !c.waiting && c.items.length > 0 && c.items.every(i => !i.todo);
 const begin = async (options = {}, answers) => { const o = await open(app, phone, { connected: true, ...options }); return { ...o, ...await server(o.page, answers) }; };
 const choose = (page, list) => page.setInputFiles('#files', list);
 const whole = c => { const used = c.items.flatMap(i => [i.photo, i.original]).filter(Boolean); assert.equal(new Set(used).size, used.length, 'no two pieces share a photo'); for (const p of used) assert.ok(c.photos.includes(p), 'every photo is there'); return used; };
@@ -43,7 +43,7 @@ test('49 good photos and a broken one give 49 pieces and one listed problem, wit
   assert.ok(c.items.every(i => i.photo && i.original && i.name === 'Blue Jeans' && i.category === 'bottom' && i.profile?.fabric === 'Denim' && !i.by)); assert.equal(asked.tag, 49); assert.equal(asked.studio, 49); await until(page, c => c.photos.length === 98); // cutouts that were replaced are gone
   assert.deepEqual(c.items.map(i => i.added).sort(), [...new Set(c.items.map(i => i.added))].sort(), 'each has its own place in the order');
   await page.waitForSelector('#toast:has-text("49 pieces are ready")'); await page.click('.note [data-do=check]'); assert.match(await page.textContent('#sheet'), /broken\.jpg.*couldn’t be opened/s);
-  await page.click('[data-do=check-drop]'); await page.waitForTimeout(300); assert.ok(!(await closet(page)).stash.length); assert.deepEqual(errors, []); await context.close();
+  await page.click('[data-do=check-open]'); await until(page, c => c.stash.some(k => k.startsWith('stash/'))); await page.waitForSelector('[data-do=check-drop]'); await page.click('[data-do=check-drop]'); await page.waitForTimeout(300); assert.ok(!(await closet(page)).stash.length); assert.deepEqual(errors, []); await context.close();
 });
 test('Closing the app over and over loses nothing, doubles nothing and pays once', async () => {
   const { page, context, asked } = await begin(); await choose(page, files(16)); await page.waitForFunction(() => /to go/.test(document.querySelector('#batch')?.textContent || ''));
@@ -70,9 +70,17 @@ test('A failed studio shot keeps the cutout, is listed, and works when tried aga
   await page.locator('[data-do=check-ok]').first().click(); await page.waitForSelector('#sheet-title:has-text("1 to Check")'); state.answers = {}; const cut = (await closet(page)).items.find(i => i.check).photo;
   await page.click('[data-do=check-again]'); c = await until(page, c => settled(c) && c.items.every(i => !i.check)); assert.ok(!c.items.some(i => i.photo === cut)); await until(page, c => c.photos.length === 4); await page.waitForFunction(() => !document.querySelector('.note [data-do=check]')); assert.deepEqual(errors, []); await context.close();
 });
-test('A server that stumbles is tried again before anyone is bothered', async () => {
-  const { page, context, asked } = await begin({}, { studio: (n, b) => n < 3 ? { status: 500, body: { code: 'server', message: 'x' } } : Buffer.from(b.image, 'base64') }); await choose(page, files(2)); const c = await until(page, settled);
-  assert.ok(c.items.every(i => !i.check?.includes('shot'))); assert.equal(asked.studio, 4); await context.close();
+for (const [name, answer] of Object.entries({ 'a 500': { status: 500, body: { code: 'server' } }, 'Google overloaded': { status: 502, body: { code: 'gemini' } }, 'a 503 from the host': { status: 503, body: {} }, 'a 429 without a code': { status: 429, body: {} }, 'a Wi-Fi login page': Buffer.from('<html>Sign in</html>') })) test(`Trouble with the server pauses the work and never counts as a failed photo: ${name}`, async () => {
+  const { page, context, asked, state } = await begin({}, { tag: answer, studio: answer }); await choose(page, files(5)); await page.waitForSelector('#batch:has-text("having trouble")', { timeout: 40000 }); await page.waitForTimeout(6000);
+  let c = await until(page, c => c.items.length === 5 && c.items.every(i => i.photo)); assert.ok(c.items.every(i => !i.check && i.todo.includes('details')), JSON.stringify(c.items.map(i => i.check))); assert.ok(asked.tag <= 12, `it does not hammer: ${asked.tag}`);
+  state.answers = {}; await page.evaluate(() => dispatchEvent(new Event('online'))); c = await until(page, settled, 90000); assert.ok(c.items.every(i => !i.check && i.name === 'Blue Jeans')); await context.close();
+});
+test('One photo the server always stumbles over goes to the user, the others are fine', async () => {
+  let bad; const { page, context } = await begin({}, { studio: (n, b) => { bad ??= b.image; return b.image === bad ? { status: 500, body: { code: 'server' } } : Buffer.from(b.image, 'base64'); } }); await choose(page, files(12));
+  const c = await until(page, settled, 150000); assert.equal(c.items.filter(i => i.check?.includes('shot')).length, 1); assert.equal(c.items.filter(i => !i.check).length, 11); await context.close();
+});
+test('A studio shot in the photo’s own color is never listed, however pale', async () => {
+  const { page, context } = await begin({}, { tag: { ...TAG, color: '#000000' } }); await choose(page, files(12)); const c = await until(page, settled, 90000); assert.deepEqual(c.items.filter(i => i.check).map(i => [i.tone, i.check]), []); await context.close();
 });
 test('A studio shot in another color is listed, and the cutout can be used instead', async () => {
   const red = Buffer.from(pictures[0]), { page, context } = await begin({}, { tag: { ...TAG, color: COLORS[1] }, studio: () => red }); await choose(page, [file(1), file(4)]);
@@ -118,6 +126,69 @@ test('With an account the pieces reach it, and a second phone shows them without
   await b.page.evaluate(() => dispatchEvent(new Event('online'))); await b.page.reload(); await b.page.waitForSelector('.hero img'); await until(b.page, c => c.items.length === 3); await b.page.waitForTimeout(800); go();
   const one = await until(a.page, settled); for (let i = 0; i < 100 && ![...cloud.live('items').values()].every(r => !(r.data || r).todo); i++) await a.page.waitForTimeout(200);
   await b.page.reload(); await b.page.waitForSelector('.hero img'); const two = await until(b.page, c => c.items.length === 3 && settled(c)); assert.deepEqual(two.items.map(i => i.photo).sort(), one.items.map(i => i.photo).sort()); assert.deepEqual(asked, [3, 3], 'each was asked for once'); await a.context.close(); await b.context.close();
+});
+// Each of these happened in the first review.
+test('Closing the app while a photo is being opened is not a crash, however often', async () => {
+  const { page, context } = await begin(); await page.addInitScript(() => { const d = HTMLImageElement.prototype.decode; let n = 0; HTMLImageElement.prototype.decode = function () { return this.src.startsWith('blob:') && !sessionStorage.quick ? new Promise(r => setTimeout(r, 4000)).then(() => d.call(this)) : d.call(this); }; }); await page.reload(); await page.waitForSelector('.hero img');
+  await choose(page, files(2)); for (let i = 0; i < 4; i++) { await page.waitForFunction(() => /stash/.test(localStorage['valet-doing'] || '')); await page.reload(); } await page.evaluate(() => { sessionStorage.quick = 1; }); await page.reload();
+  const c = await until(page, c => settled(c) && c.items.length === 2); assert.ok(!c.stash.length); assert.equal(await page.evaluate(() => localStorage['valet-doing']), '{}', 'the count does not grow'); await context.close();
+});
+test('A hiccup in the phone’s storage costs no photo', async () => {
+  const { page, context } = await begin(); await page.evaluate(() => { const put = IDBObjectStore.prototype.put; let n = 0; IDBObjectStore.prototype.put = function (v, k) { if (this.name === 'photos' && n++ < 2) throw new DOMException('Connection to Indexed Database server lost', 'UnknownError'); return put.call(this, v, k); }; });
+  await choose(page, files(3)); const c = await until(page, c => settled(c) && c.items.length === 3); assert.ok(c.items.every(i => !i.check)); assert.ok(!c.stash.length); await context.close();
+});
+test('A photo set aside keeps its file, and can be opened after all', async () => {
+  const { page, context } = await begin(); await page.evaluate(() => { const d = HTMLImageElement.prototype.decode; window.refuse = true; HTMLImageElement.prototype.decode = function () { return window.refuse && this.src.startsWith('blob:') ? Promise.reject(new DOMException('no', 'EncodingError')) : d.call(this); }; });
+  await choose(page, files(2)); await page.waitForSelector('.note:has-text("2 photos need")', { timeout: 20000 }); assert.equal((await closet(page)).stash.filter(k => k.startsWith('bytes/')).length, 2); await page.evaluate(() => { window.refuse = false; });
+  await page.click('.note [data-do=check]'); await page.locator('[data-do=check-open]').first().click(); await page.waitForTimeout(200); await page.locator('[data-do=check-open]').first().click(); const c = await until(page, c => settled(c) && c.items.length === 2); assert.ok(!c.stash.length); await context.close();
+});
+test('A piece whose photo is missing holds up nothing and asks for little', async () => {
+  const { page, context } = await begin(); await page.evaluate(async () => { const { openStore } = await import('./js/store.js'); const s = await openStore(() => {}); await s.set('items', 'i-gone', { name: 'Gone', category: 'top', kind: 'shirt', color: '#123456', warmth: 2, formality: 3, added: '2026-01-01T00:00:00Z', original: 'nowhere', todo: ['details', 'cut', 'shot'], by: 'other' }); });
+  await page.addInitScript(() => { const get = IDBObjectStore.prototype.get; window.gets = 0; IDBObjectStore.prototype.get = function (k) { if (k === 'nowhere') window.gets++; return get.call(this, k); }; }); await page.reload(); await page.waitForSelector('.hero img'); await choose(page, files(3));
+  await until(page, c => c.items.filter(i => i.id !== 'i-gone' && !i.todo).length === 3); assert.ok(await page.evaluate(() => window.gets) < 25, `${await page.evaluate(() => window.gets)} reads`); await context.close();
+});
+test('Restoring a backup in the middle leaves every piece finished', async () => {
+  let go; const wait = new Promise(r => { go = r; }), { page, context } = await begin({}, { tag: async () => { await wait; return TAG; } }); await choose(page, files(2)); await until(page, c => c.items.length === 2 && c.items.every(i => i.photo));
+  await page.click('[data-tab-to=settings]'); const [d] = await Promise.all([page.waitForEvent('download'), page.click('[data-do=export]')]); await page.setInputFiles('#backup-file', await d.path().then(async p => ({ name: 'b.json', mimeType: 'application/json', buffer: await (await import('node:fs/promises')).readFile(p) }))); await page.waitForSelector('#toast:has-text("Backup restored")'); go();
+  const c = await until(page, settled); assert.ok(c.items.every(i => i.name === 'Blue Jeans' && i.category === 'bottom' && i.photo)); whole(c); await context.close();
+});
+test('A photo already added on its own, or chosen twice in a hurry, is not doubled', async () => {
+  const { page, context, asked } = await begin(); await choose(page, [file(0)]); await page.waitForSelector('#cut, #shot', { timeout: 30000 }); await page.waitForFunction(() => !document.querySelector('dialog [data-do=save]').disabled && !/Making/.test(document.querySelector('#preview').textContent), null, { timeout: 30000 }); await page.waitForTimeout(300); await page.click('dialog [data-do=save]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
+  await choose(page, files(4)); await page.waitForTimeout(30); await choose(page, files(4)); const c = await until(page, c => settled(c) && c.items.length >= 4); await page.waitForTimeout(500); assert.equal((await closet(page)).items.length, 4); assert.ok(asked.studio <= 4); whole(c); await context.close();
+});
+test('Changing only the brand while Gemini reads keeps the rest of what it finds', async () => {
+  let go; const wait = new Promise(r => { go = r; }), { page, context } = await begin({}, { tag: async () => { await wait; return TAG; } }); await choose(page, files(2)); await until(page, c => c.items.length === 2 && c.items.every(i => i.photo)); const open1 = async () => { await page.locator('.piece:has-text("Reading")').first().click(); await page.click('dialog [data-do=edit]'); };
+  await open1(); assert.equal(await page.locator('dialog [data-seg=category][aria-pressed=true]').count(), 0, 'no type is shown as chosen'); await page.fill('#f-brand', 'Levi’s'); await page.click('dialog [data-do=save]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
+  await page.waitForTimeout(400); await page.locator('.piece:has-text("Reading")').nth(1).click(); await page.click('dialog [data-do=edit]'); await page.fill('#f-brand', 'Acme'); go(); await until(page, c => c.items.every(i => i.name === 'Blue Jeans')); await page.click('dialog [data-do=save]'); // open since before the details came
+  const c = await until(page, c => settled(c) && c.items.some(i => i.brand === 'Acme')); assert.ok(c.items.every(i => i.name === 'Blue Jeans' && i.category === 'bottom' && i.kind === 'jeans')); assert.deepEqual(c.items.map(i => i.brand).sort(), ['Acme', 'Levi’s']); await context.close();
+});
+test('From the check list, a piece without a type can’t be saved until one is picked', async () => {
+  const { page, context } = await begin({ connected: false }); await choose(page, files(2)); await until(page, settled); await page.click('.note [data-do=check]'); await page.locator('[data-do=check-edit]').first().click(); await page.fill('#f-brand', 'Acme'); await page.click('dialog [data-do=save]'); await page.waitForSelector('#toast:has-text("Pick a category first")');
+  await page.click('dialog [data-seg=category][data-value=layer]'); await page.click('dialog [data-do=save]'); await page.waitForSelector('#sheet-title:has-text("1 to Check")'); const c = await closet(page); assert.ok(c.items.some(i => i.category === 'layer' && i.brand === 'Acme' && !i.check)); await context.close();
+});
+test('One photo that can’t get a profile doesn’t stop the others', async () => {
+  const { page, context, asked, state } = await begin({}, { tag: { ...TAG, profile: undefined } }); await choose(page, files(4)); await until(page, settled); await page.waitForTimeout(500); let n = 0; state.answers = { tag: () => n++ ? TAG : { status: 400, body: { code: 'image' } } }; await page.reload();
+  const c = await until(page, c => c.items.every(i => i.profile)); assert.equal(c.items.filter(i => i.profile.fit).length, 3); const before = asked.tag; await page.reload(); await page.waitForTimeout(1200); assert.equal(asked.tag, before); await context.close();
+});
+test('The end of a batch leaves an Undo and Style Me’s picks alone', async () => {
+  let go; const wait = new Promise(r => { go = r; }), { page, context } = await begin({}, { studio: async (n, b) => { await wait; return Buffer.from(b.image, 'base64'); }, style: (n, b) => ({ outfits: [0, 1].map(k => ({ ids: [b.clothes.filter(c => c.category === 'top')[k].id, b.clothes.find(c => c.category === 'bottom').id], why: `Pick number ${k}` })) }) }); await choose(page, files(2)); await until(page, c => c.items.length === 2 && c.items.every(i => i.todo?.join() === 'shot'));
+  await page.click('[data-tab-to=today]'); await page.click('[data-do=ask]'); await page.click('[data-do=ask-go]'); await page.waitForSelector('.why:has-text("Pick number 0")'); await page.click('[data-do=wear]'); await page.waitForSelector('#toast:has-text("Undo")'); go(); await until(page, settled); await page.waitForTimeout(600);
+  assert.match(await page.textContent('#toast'), /Undo/); assert.match(await page.textContent('.why'), /Pick number 0/); await page.waitForSelector('#toast:has-text("2 pieces are ready")', { timeout: 12000 }); await context.close();
+});
+test('The check list doesn’t move while a piece is tried again', async () => {
+  const { page, context, state } = await begin({}, { studio: { status: 502, body: { code: 'no_image' } } }); await choose(page, files(6)); await until(page, settled); await page.click('.note [data-do=check]'); let go; const wait = new Promise(r => { go = r; }); state.answers = { studio: async (n, b) => { await wait; return Buffer.from(b.image, 'base64'); } };
+  await page.locator('[data-do=check-again]').first().click(); await page.waitForSelector('.check:has-text("Working on it")'); await page.locator('.check').nth(5).scrollIntoViewIfNeeded(); const at = () => page.locator('.check').nth(5).evaluate(e => [e.getBoundingClientRect().y, e.querySelector('button').dataset.id]), was = await at(); go(); await page.waitForSelector('.check:has-text("Done.")'); await page.waitForTimeout(500); assert.deepEqual(await at(), was); await context.close();
+});
+test('A redraw never swallows a tap', async () => {
+  const { page, context } = await begin(); await page.click('[data-tab-to=closet]'); const b = await page.locator('.piece').first().boundingBox(); await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.down();
+  await page.evaluate(async () => { const { openStore } = await import('./js/store.js'); const s = await openStore(() => {}); await s.set('items', 'i-new', { name: 'From Elsewhere', category: 'top', kind: 'tee', color: '#aa2233', warmth: 1, formality: 1, added: '2027-01-01' }); }); await page.waitForTimeout(500); await page.mouse.up(); await page.waitForSelector('dialog[open]'); await page.click('dialog [data-do=close]'); await page.waitForSelector('.piece:has-text("From Elsewhere")'); await context.close();
+});
+test('Strange values from a backup do no harm', async () => {
+  const { page, context, errors } = await begin(); await page.evaluate(async () => { const { openStore } = await import('./js/store.js'); const s = await openStore(() => {}); const base = { name: 'Odd', category: 'top', kind: 'tee', color: '#aa2233', warmth: 1, formality: 1, added: '2026-01-01' }; await s.set('items', 'a', { ...base, check: 'color' }); await s.set('items', 'b', { ...base, todo: ['fly'], by: 5 }); await s.set('items', 'c', null); await s.set('items', 'd', { ...base, todo: 7, check: [{}], mine: 'x' }); });
+  await page.reload(); await page.waitForSelector('.hero img'); await page.click('[data-tab-to=closet]'); assert.equal(await page.locator('#batch').count(), 0); await choose(page, files(2)); await until(page, c => c.items.filter(i => i.from && !i.todo).length === 2); assert.deepEqual(errors, []); await context.close();
+});
+test('An expired session with Gemini off doesn’t wait for the account', async () => {
+  const { page, context } = await begin({ connected: false }); await page.evaluate(() => localStorage.setItem('valet-gemini-off', '1')); await page.reload(); await page.waitForSelector('.hero img'); await choose(page, files(2)); const c = await until(page, settled); assert.ok(c.items.every(i => i.photo && i.check.join() === 'type')); await context.close();
 });
 for (const name of ['closed, app', 'closed sideways, app', 'open sideways, app', 'ordinary iPhone', 'small iPhone']) test(`The progress note and the check list fit: ${name}`, async () => {
   const pose = POSES[name], o = await open(app, pose, { connected: true }), { page } = o, { state } = await server(page, { tag: 'offline', studio: 'offline' }); await choose(page, files(2)); await page.waitForSelector('#batch:has-text("Waiting")', { timeout: 30000 });

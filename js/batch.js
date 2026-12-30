@@ -1,195 +1,233 @@
 // Adding many photos at once. Every photo is on the phone before any work starts, and every finished step is saved with
-// its piece, so closing Valet at any moment loses nothing, repeats nothing and pays for nothing twice.
+// its piece, so closing Valet at any moment loses nothing and adds nothing twice. Only a request that was cut off is sent again.
 //
 // A photo goes: stash (the file as it came) -> a piece with `todo` -> details, cutout and studio shot, in any order they can.
-// On a piece: todo = steps left, by = the phone doing them, check = why a person should look, from = fingerprint of the file,
-// tone = main color in the photo, read = the color came from Gemini, known = the user has saved the details.
+// On a piece: todo = steps left, by = the phone doing them and since = when it last did something, check = why a person should look,
+// from = fingerprint of the file, tone = main color in the photo, read = the color came from Gemini, mine = details the user chose.
+//
+// Trouble is never blamed on a photo without proof. Storage, connection and server trouble pause the work. A photo goes to the
+// user only when it can't be opened, or when it keeps failing while others succeed. Even then its file is kept until they say so.
 import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio } from './cutout.js';
-import { connected, geminiOff, tagPhoto, studioShot } from './brain.js';
+import { connected, turnedOff, tagPhoto, studioShot } from './brain.js';
 import { account } from './account.js';
 import { apart } from './color.js';
 
+
 export const NEW = 'New Piece';
-const LANES = 3, TRIES = 3, FAR = 0.06; // requests at once, tries before asking the user, and how far a color may drift (OKLab)
-// Trouble that passes by itself. The piece keeps its place and the work goes on later. Anything else goes to the user.
+const LANES = 3, FAR = 0.06, DAY = 864e5; // requests at once, and how far a color may drift (OKLab)
+const STEPS = ['details', 'cut', 'shot'], REASONS = ['type', 'cut', 'shot', 'color'];
+// Trouble that has nothing to do with the photo: how long to wait, and what to say. `all` also stops the work on the phone itself.
 const WAIT = {
-  offline: [15e3, 'Waiting for a connection.'], account: [60e3, 'Waiting for your account.'], busy: [30e3, 'Gemini is busy. Trying again in a moment.'],
+  offline: [15e3, 'Waiting for a connection.'], account: [60e3, 'Waiting for your account.'], busy: [30e3, 'Gemini is having trouble. Trying again soon.'],
   cap: [36e5, 'That’s today’s limit for Gemini. The rest continue tomorrow.'], no_key: [36e5, 'The Gemini key is missing, so the rest are waiting.'], bad_key: [36e5, 'Google isn’t accepting the Gemini key. Check its billing.'],
+  full: [60e3, 'This phone is out of space. Free some up, and this goes on.', 'all'], storage: [5e3, 'The phone’s storage isn’t answering. Trying again soon.', 'all'],
 };
-export const waiting = i => !i.known && (!!i.todo?.includes('details') || !!i.check?.includes('type')); // its type isn't known, so no outfit can use it
+const PHOTO = ['no_image', 'bad_request', 'image', 'type', 'empty']; // the server or the cutout looked at this photo and said no
+const list = (v, known) => { const l = Array.isArray(v) ? known.filter(x => v.includes(x)) : []; return l.length ? l : undefined; };
+// Pieces also come from backup files and other phones, so these fields are never trusted to be what they should be.
+export const sane = i => ({ ...i, todo: list(i?.todo, STEPS), check: list(i?.check, REASONS), mine: Array.isArray(i?.mine) ? i.mine.filter(x => typeof x === 'string') : undefined });
+const sorted = i => !!i.mine?.includes('category');
+export const waiting = i => !sorted(i) && (!!i.todo?.includes('details') || !!i.check?.includes('type')); // its type isn't known, so no outfit can use it
 export const toCheck = i => !!i.check?.length && !i.todo?.length;
 export const colorOff = (shot, photo, read, pattern) => { const known = [photo, read].filter(Boolean); return known.length > 0 && Math.min(...known.map(c => apart(shot, c))) > (pattern ? FAR * 2 : FAR); }; // `read` is the photo's color corrected for warm light
+export const fingerprint = async data => [...new Uint8Array(await crypto.subtle.digest('SHA-256', data instanceof Blob ? await data.arrayBuffer() : data))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
 
-// What was being worked on when the app last stopped. A photo that brings the phone to its knees twice is left out of further tries.
+// What was being worked on when the app last crashed. After two crashes a photo is set aside, or it could stop Valet at every start.
+// Closing the app is not a crash: iPhones say so first, and then nothing counts as under way.
 const DOING = 'valet-doing', ME = 'valet-phone';
 const keep = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
-const doing = () => { try { return JSON.parse(keep.get(DOING)) || {}; } catch { return {}; } };
-const started = key => { const d = doing(); d[key] = (d[key] || 0) + 1; keep.set(DOING, JSON.stringify(d)); return d[key]; };
-const ended = key => { const d = doing(); delete d[key]; keep.set(DOING, JSON.stringify(d)); };
+const now = new Set(); let away = false;
+const count = (key, by) => { let d; try { d = JSON.parse(keep.get(DOING)) || {}; } catch { d = {}; } const n = Math.max(0, (Number(d[key]) || 0) + by); if (n) d[key] = n; else delete d[key]; keep.set(DOING, JSON.stringify(d)); return n; };
+const started = key => { now.add(key); return away ? 1 : count(key, 1); };
+const ended = key => { now.delete(key); count(key, -99); };
+const leave = gone => { if (gone === away) return; away = gone; for (const k of now) count(k, gone ? -1 : 1); };
+addEventListener('pagehide', () => leave(true)); addEventListener('pageshow', () => leave(false));
+document.addEventListener('visibilitychange', () => leave(document.visibilityState === 'hidden'));
 export function phone() { let id = keep.get(ME); if (!id) keep.set(ME, id = crypto.randomUUID().slice(0, 8)); return id; }
 
 // The heavy part of a cutout runs where the screen is drawn. It waits for a moment without touches, so swiping stays smooth, but not forever.
 let touched = 0;
 for (const t of ['pointerdown', 'pointermove', 'scroll']) addEventListener(t, () => { touched = Date.now(); }, { passive: true, capture: true });
-async function calm() { for (const end = Date.now() + 8000; Date.now() - touched < 600 && Date.now() < end;) await new Promise(r => setTimeout(r, 150)); }
-const without = (list, ...gone) => { const left = (list || []).filter(x => !gone.includes(x)); return left.length ? left : undefined; };
-const plus = (list, x) => [...new Set([...(list || []), x])];
-const tidy = i => { for (const k of ['todo', 'check', 'by']) if (i[k] === undefined || Array.isArray(i[k]) && !i[k].length) delete i[k]; if (!i.todo) delete i.by; return i; };
+const rest = ms => new Promise(r => setTimeout(r, ms));
+async function calm() { for (const end = Date.now() + 8000; Date.now() - touched < 600 && Date.now() < end;) await rest(150); }
+const without = (l, ...gone) => { const left = (l || []).filter(x => !gone.includes(x)); return left.length ? left : undefined; };
+const plus = (l, x) => [...new Set([...(l || []), x])];
+const tidy = i => { for (const k of ['todo', 'check', 'mine']) if (!i[k]?.length) delete i[k]; if (!i.todo) { delete i.by; delete i.since; } return i; };
+const trouble = (code, text = code) => Object.assign(new Error(text), { code });
+const must = blob => { if (!blob) throw trouble('memory', 'the picture came out empty'); return blob; }; // a phone short of memory gives nothing instead of an error
+const kind = e => /quota/i.test(e?.name) ? 'full' : e instanceof DOMException && e.name !== 'EncodingError' ? 'storage' : e?.code;
 
 export function openBatch(store, { onStatus, onDone }) {
-  const me = phone(), busy = new Set(), tries = new Map();
-  let bad = [], saving = null, most = 0, hold = null, timer, active = 0, live = false, lock = null, awake = null, queue = [], ready = new Set(), plain = false;
-  const mine = i => Array.isArray(i.todo) && i.todo.length > 0 && (i.by === me || Date.now() - new Date(i.added) > 2 * 864e5), all = () => store.all('items');
+  const me = phone(), busy = new Set(), fails = new Map(), later = new Map();
+  let bad = [], saving = null, most = 0, hold = null, holds = 0, wins = [0, 0], timer, active = 0, live = false, lock = null, awake = null, queue = [], ready = new Set(), adding = Promise.resolve(), noProfiles = false;
+  let streak = 0; // unclear failures in a row, over all photos
+  const all = () => store.all('items').filter(([, i]) => i && typeof i === 'object').map(([id, i]) => [id, sane(i)]);
+  const stale = i => Date.now() - (i.since || Date.parse(i.added) || 0) > 2 * DAY; // the other phone is lost, or was restored from
+  const mine = i => !!i.todo && i.by === me;
   const left = () => queue.length + all().filter(([, i]) => mine(i)).length;
   const status = () => ({ saving, left: left(), most, message: hold?.message || '', bad, check: all().filter(([, i]) => toCheck(i)).length + bad.length });
   const say = () => { most = Math.max(most, left()); onStatus(status()); };
-  const wants = () => connected() || !!account()?.expired && !geminiOff(); // a session that ran out comes back, so wait for it
+  const wants = () => connected() || !!account()?.expired && !turnedOff(); // a session that ran out comes back, so wait for it
 
   async function look() { // what is stashed, from this visit or an earlier one
-    const list = await store.stashed(); queue = list.filter(s => !s.bad).sort((a, b) => a.at - b.at); bad = list.filter(s => s.bad);
+    const l = await store.stashed(); queue = l.filter(s => !s.bad).sort((a, b) => a.at - b.at); bad = l.filter(s => s.bad);
   }
   // Takes the chosen files in. Nothing is decoded yet, so this is quick, and once it is over the app can be closed.
-  async function add(files) {
-    const list = [...files], out = { added: 0, twice: 0, unreadable: 0, full: false }, base = Date.now();
-    const have = new Set([...all().map(([, i]) => i.from), ...queue.map(s => s.from)].filter(Boolean));
-    saving = { done: 0, of: list.length }; say(); stayAwake(true);
-    for (const [n, file] of list.entries()) {
+  // A second batch waits for the first to be in, so each knows what the other brought.
+  const add = files => { const chosen = [...files], turn = adding.then(() => take(chosen)); adding = turn.catch(() => {}); return turn; };
+  async function take(files) {
+    const out = { added: 0, twice: 0, unreadable: 0, full: false }, base = Date.now(), label = f => String(f.name || 'Photo').slice(0, 80);
+    const have = new Set([...all().map(([, i]) => i.from), ...queue.map(s => s.from), ...bad.map(s => s.from)].filter(Boolean));
+    saving = { done: 0, of: files.length }; say(); stayAwake(true);
+    for (const [n, file] of files.entries()) {
       try {
-        const bytes = await file.arrayBuffer(); if (!bytes.byteLength) throw new Error('empty');
-        const from = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
-        if (have.has(from)) out.twice++;
-        else { const s = { id: `${base.toString(36)}-${n}-${from.slice(0, 6)}`, at: base + n, label: String(file.name || 'Photo').slice(0, 80), from, type: file.type }; await store.stash(s, bytes); have.add(from); queue.push(s); out.added++; }
-      } catch (e) {
-        if (/quota|space/i.test(`${e?.name} ${e?.message}`)) { out.full = true; out.missed = list.length - n; break; }
-        console.warn('photo', e); out.unreadable++; const s = { id: `${base.toString(36)}-${n}-bad`, at: base + n, label: String(file.name || 'Photo').slice(0, 80), bad: true }; await store.stash(s).catch(() => {}); bad.push(s);
-      }
-      saving = { done: n + 1, of: list.length }; say();
+        const bytes = await file.arrayBuffer().catch(async () => { await rest(300); return file.arrayBuffer(); }).catch(() => null);
+        if (!bytes?.byteLength) { out.unreadable++; const s = { id: `${base.toString(36)}-${n}-bad`, at: base + n, label: label(file), bad: true, lost: true }; bad.push(s); await store.stash(s); }
+        else {
+          const from = await fingerprint(bytes);
+          if (have.has(from)) out.twice++;
+          else { const s = { id: `${base.toString(36)}-${n}-${from.slice(0, 6)}`, at: base + n, label: label(file), from, type: file.type }, put = () => store.stash(s, bytes); await put().catch(async e => { if (kind(e) === 'full') throw e; await rest(500); return put(); }); have.add(from); queue.push(s); out.added++; }
+        }
+      } catch (e) { console.error(e); out.full = kind(e) === 'full'; out.missed = files.length - n; break; } // the phone can't take more. Say how many are missing, never pretend
+      saving = { done: n + 1, of: files.length }; say(); run();
     }
     saving = null; say(); run();
     return out;
   }
+  const aside = async (s, why) => { console.warn('set aside', s.label, why); const b = { ...s, bad: true }; await store.stash(b); queue = queue.filter(q => q.id !== s.id); bad = [...bad.filter(x => x.id !== s.id), b]; }; // the file itself is kept
 
   // One stashed file becomes a piece. Its photo, its record and the end of the stash are saved together, so it can't be added twice.
   async function admit(s) {
-    const key = `stash/${s.id}`;
-    try {
-      if (started(key) > 2) throw new Error('stopped the app twice');
-      const bytes = await store.stashBytes(s.id); if (!bytes) { await store.unstash(s.id); return ended(key); }
-      const file = new Blob([bytes], { type: s.type || 'image/jpeg' }), open = () => readPhoto(file), rest = () => new Promise(r => setTimeout(r, 400));
-      const jpeg = await smallJpeg(await open().catch(rest).then(c => c || open()), 1100), original = crypto.randomUUID(); // a phone short of memory can refuse a good photo once
-      const todo = wants() ? ['details', 'cut', 'shot'] : ['cut'];
-      await store.edit('items', `i-${s.id}`, now => now ? null : { name: NEW, brand: '', category: 'top', kind: 'shirt', color: '#8a8f98', pattern: '', warmth: 2, formality: 3, added: new Date(s.at).toISOString(), original, from: s.from, todo, by: me, ...(todo.length < 3 && { check: ['type'] }) }, { photos: { [original]: jpeg }, stash: s.id });
-    } catch (e) {
-      if (/quota/i.test(e?.name)) { ended(key); throw e; }
-      console.warn('unreadable', s.label, e); await store.stash({ id: s.id, at: s.at, label: s.label, bad: true }); bad.push({ ...s, bad: true });
-    }
-    ended(key);
+    const key = `stash/${s.id}`, bytes = await store.stashBytes(s.id), done = () => { queue = queue.filter(q => q.id !== s.id); };
+    if (!bytes) { await store.unstash(s.id); return done(); } // another window took it in
+    if (started(key) > 2) return aside(s, 'the app crashed on it twice');
+    const file = new Blob([bytes], { type: s.type || 'image/jpeg' }); let source;
+    try { source = await readPhoto(file).catch(async () => { await rest(400); return readPhoto(file); }); } catch (e) { return aside(s, e); } // short of memory, a phone can refuse a good photo once
+    const jpeg = must(await smallJpeg(source, 1100)), original = crypto.randomUUID(), todo = wants() ? STEPS : ['cut'];
+    await store.edit('items', `i-${s.id}`, was => was ? null : { name: NEW, brand: '', category: 'top', kind: 'shirt', color: '#8a8f98', pattern: '', warmth: 2, formality: 3, added: new Date(s.at).toISOString(), original, from: s.from, todo, by: me, since: Date.now(), ...(todo.length < 3 && { check: ['type'] }) }, { photos: { [original]: jpeg }, stash: s.id });
+    done();
   }
 
-  const save = (id, original, fn, photos) => store.edit('items', id, now => { // the piece may have been changed, removed or given another photo meanwhile
-    if (!now || now.hidden) return null;
-    if (now.original !== original) return now.todo ? tidy({ ...now, todo: undefined }) : null;
-    return tidy(fn(now));
-  }, { photos });
-  const picture = async i => { const blob = await store.photoBlob(i.original); if (!blob) throw Object.assign(new Error('photo not here'), { code: 'offline' }); return blob; };
+  // The piece may have been changed, removed, restored from a backup or given another photo meanwhile. A result for another photo is dropped, and whatever is left to do is done again.
+  const save = (id, original, fn, photos) => store.edit('items', id, was => !was || was.hidden || was.original !== original ? null : tidy({ ...fn(sane(was)), since: Date.now() }), { photos });
+  const swap = async (id, original, blob, fn) => { // a new picture, and the end of the one before
+    const photo = crypto.randomUUID(); let old;
+    const done = await save(id, original, was => { old = was.photo; return { ...fn(was), photo }; }, { [photo]: must(blob) });
+    if (done?.photo === photo && old) await store.dropPhoto(old);
+  };
+  const picture = async i => { const blob = await store.photoBlob(i.original); if (!blob) throw trouble('absent', 'the photo isn’t on this phone'); return blob; };
 
   const STEP = {
     async details(id, i) {
-      const t = await tagPhoto(await picture(i)); if (!t.category) throw Object.assign(new Error('no type'), { code: 'type' });
-      await save(id, i.original, now => {
-        const next = { ...now, todo: without(now.todo, 'details'), check: without(now.check, 'type'), ...(t.profile && { profile: t.profile }) };
-        if (now.known) return next;
-        for (const k of ['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color']) if (t[k] != null && t[k] !== '') next[k] = t[k];
+      const t = await tagPhoto(await picture(i)); if (!t.category) throw trouble('type');
+      await save(id, i.original, was => {
+        const next = { ...was, todo: without(was.todo, 'details'), check: without(was.check, 'type'), ...(t.profile && { profile: t.profile }) }, own = was.mine || [], other = sorted(was) && was.category !== t.category;
+        for (const k of ['name', 'brand', 'category', 'kind', 'pattern', 'warmth', 'formality', 'color']) if (t[k] != null && t[k] !== '' && !own.includes(k) && !(k === 'kind' && other)) next[k] = t[k];
         if (t.color) next.read = t.color;
         return next;
       });
     },
     async cut(id, i) {
       const source = await readPhoto(await picture(i)), { mask } = await findGarment(source); await calm();
-      const cut = compose(source, alphaFrom(mask, source.width, source.height));
-      if (!cut) throw Object.assign(new Error('empty cutout'), { code: 'empty' });
-      const tone = mainColor(cut), photo = crypto.randomUUID(); let old;
-      const done = await save(id, i.original, now => { old = now.photo; return { ...now, photo, tone, color: now.known || now.read ? now.color : tone, todo: without(now.todo, 'cut'), check: without(now.check, 'cut') }; }, { [photo]: await toBlob(cut) });
-      if (done?.photo === photo && old) await store.dropPhoto(old);
+      const alpha = alphaFrom(mask, source.width, source.height), cut = compose(source, alpha); if (!cut) throw trouble('empty');
+      const look = mainColor(cut), tone = mainColor(compose(source, alpha, { light: false, size: 300 })); // the cutout is brightened, which alone can shift a pale color by more than the check allows
+      await swap(id, i.original, await toBlob(cut), was => ({ ...was, tone, color: was.mine?.includes('color') || was.read ? was.color : look, todo: without(was.todo, 'cut'), check: without(was.check, 'cut') }));
     },
     async shot(id, i) {
-      const shot = await trimStudio(await studioShot(await picture(i), { category: i.category, name: i.name === NEW ? '' : i.name }), calm); if (!shot) throw Object.assign(new Error('empty shot'), { code: 'empty' });
-      const photo = crypto.randomUUID(), off = colorOff(mainColor(shot), i.tone, i.read, i.pattern); let old;
-      const done = await save(id, i.original, now => { old = now.photo; return { ...now, photo, todo: without(now.todo, 'shot'), check: off ? plus(without(now.check, 'shot'), 'color') : without(now.check, 'shot', 'color', 'cut') }; }, { [photo]: await toBlob(shot) });
-      if (done?.photo === photo && old) await store.dropPhoto(old);
+      const shot = await trimStudio(await studioShot(await picture(i), { category: i.category, name: i.name === NEW ? '' : i.name }), calm); if (!shot) throw trouble('empty');
+      const off = colorOff(mainColor(shot), i.tone, i.read, i.pattern);
+      await swap(id, i.original, await toBlob(shot), was => ({ ...was, todo: without(was.todo, 'shot'), check: off ? plus(without(was.check, 'shot', 'cut'), 'color') : without(was.check, 'shot', 'color', 'cut') }));
     },
   };
   const WHY = { details: 'type', cut: 'cut', shot: 'shot' };
-  const give = (id, i, step) => save(id, i.original, now => ({ ...now, todo: without(now.todo, step), check: step === 'details' && now.known ? now.check : plus(now.check, WHY[step]) }));
+  const give = (id, i, step) => save(id, i.original, was => ({ ...was, todo: without(was.todo, step), check: step === 'details' && sorted(was) ? was.check : plus(was.check, WHY[step]) }));
 
   // Pieces get their details and cutout first, so the closet is usable early. A studio shot needs both: it is told what the piece is, and is compared with the photo.
   function next(net) {
-    const can = all().filter(([, i]) => mine(i)), has = (i, s) => i.todo.includes(s), old = ([, a], [, b]) => String(a.added).localeCompare(String(b.added)), first = (s, test) => can.filter(([id, i]) => has(i, s) && !busy.has(`${s}/${id}`) && (!test || test(i))).sort(old)[0]; // details and cutout of one piece can run side by side
-    if (!net) { const f = first('cut'); return f && [...f, 'cut']; }
-    if (hold || !connected()) return null;
-    const d = first('details'); if (d) return [...d, 'details'];
-    const s = first('shot', i => !has(i, 'details') && !has(i, 'cut')); return s && [...s, 'shot'];
+    const can = all().filter(([, i]) => mine(i)), has = (i, s) => i.todo.includes(s), t = Date.now(), old = ([, a], [, b]) => String(a.added).localeCompare(String(b.added));
+    const first = (s, test) => { const f = can.filter(([id, i]) => has(i, s) && !busy.has(`${s}/${id}`) && !(later.get(`${s}/${id}`) > t) && (!test || test(i))).sort(old)[0]; return f && [...f, s]; }; // details and cutout of one piece can run side by side
+    if (hold && (net || hold.all)) return null;
+    if (!net) { const s = queue.find(q => !(later.get(`stash/${q.id}`) > t)); return s ? [s.id, s, 'stash'] : first('cut'); }
+    return connected() ? first('details') || first('shot', i => !has(i, 'details') && !has(i, 'cut')) : null;
   }
   function pause(code) {
-    const [ms, message] = WAIT[code]; hold = { message, code }; clearTimeout(timer);
-    timer = setTimeout(() => { hold = null; run(); }, ms); say();
+    const [ms, message, all] = WAIT[code], grow = ['busy', 'storage', 'full'].includes(code) ? 2 ** Math.min(holds++, 6) : 1;
+    hold = { message, code, all }; clearTimeout(timer); timer = setTimeout(() => { hold = null; run(); }, Math.min(ms * grow, 36e5)); say();
+  }
+  // What a failure means. Returns true when it is this photo's own fault.
+  function blame(e, key, net) {
+    const code = kind(e); if (PHOTO.includes(code)) return true;
+    if (WAIT[code]) { pause(code); return false; }
+    // Unclear: a stumbling server, a login page of a Wi-Fi, a missing photo, no memory. Try this one later, and see how the others do.
+    const f = fails.get(key) || { n: 0, wins: -1 }, others = wins[+net] > f.wins; fails.set(key, { n: f.n + 1, fair: (f.fair || 0) + (others ? 1 : 0), wins: wins[+net] }); later.set(key, Date.now() + Math.min(2000 * 4 ** f.n, 18e5));
+    const { n, fair } = fails.get(key); if (n >= 12 || fair >= 3) return true; // it failed every time while others went through, or for hours
+    if (!['absent', 'memory'].includes(code) && ++streak >= LANES) pause('busy');
+    return false;
   }
   async function one(net) {
     const job = next(net); if (!job) return false;
-    const [id, i, step] = job, key = `${step}/${id}`, n = tries.get(key) || 0; busy.add(key); active++;
+    const [id, i, step] = job, key = `${step}/${id}`; busy.add(key); active++;
     try {
-      if (step === 'cut' && started(key) > 2) throw Object.assign(new Error('stopped the app twice'), { code: 'empty' });
-      await STEP[step](id, i);
+      if (step === 'stash') await admit(i);
+      else { if (step === 'cut' && started(key) > 2) throw trouble('empty', 'the app crashed on it twice'); await STEP[step](id, i); }
+      fails.delete(key); later.delete(key); wins[+net]++; if (net) streak = holds = 0;
     } catch (e) {
-      const code = e?.code; console.warn(step, code || e);
-      if (/quota/i.test(e?.name)) { hold = { message: 'This phone is out of space. Free some up, then open Valet again.', code: 'full' }; clearTimeout(timer); }
-      else if (WAIT[code]) pause(code);
-      else if (['server', 'gemini', 'unreadable'].includes(code) && n + 1 < TRIES) { tries.set(key, n + 1); await new Promise(r => setTimeout(r, 1500 * 2 ** n)); }
-      else await give(id, i, step).catch(console.error);
+      console.warn(step, e?.code || e);
+      try { if (blame(e, key, net)) await (step === 'stash' ? aside(i, e) : give(id, i, step)); } catch (again) { console.error(again); pause(kind(again) === 'full' ? 'full' : 'storage'); }
     }
-    if (step === 'cut') ended(key);
-    busy.delete(key); active--; if (!store.all('items').some(([k, x]) => k === id && x.todo?.length)) ready.add(id); say();
+    if (!net) ended(key);
+    busy.delete(key); active--; if (step !== 'stash' && !all().some(([k, x]) => k === id && x.todo)) ready.add(id); say();
     return true;
   }
-  // Without Gemini the steps that need it are handed to the user instead of waiting forever.
+  // Before the work: without Gemini its steps go to the user instead of waiting forever, and pieces another phone left behind are taken over.
   async function settle() {
-    if (wants()) return;
-    for (const [id, i] of all()) if (mine(i) && i.todo.some(s => s !== 'cut')) await save(id, i.original, now => ({ ...now, todo: without(now.todo, 'details', 'shot'), check: now.todo?.includes('details') && !now.known ? plus(now.check, 'type') : now.check }));
+    for (const [id, i] of all()) {
+      if (!i.todo) continue;
+      if (i.by === me ? Date.now() - (i.since || 0) > DAY : stale(i)) await store.edit('items', id, was => was && sane(was).todo && was.by === i.by ? { ...was, by: me, since: Date.now() } : null);
+      if (!wants() && (i.by === me || stale(i)) && i.todo.some(s => s !== 'cut')) await save(id, i.original, was => ({ ...was, todo: without(was.todo, 'details', 'shot'), check: was.todo?.includes('details') && !sorted(was) ? plus(was.check, 'type') : was.check }));
+    }
   }
 
   async function work() {
-    while (queue.length) { const s = queue[0]; await admit(s); queue = queue.filter(q => q.id !== s.id); say(); }
     await settle();
-    const lane = async net => { for (;;) { if (await one(net)) continue; if (!active || net && hold) return; await new Promise(r => setTimeout(r, 120)); } }; // another lane may still make work for this one
+    const lane = async net => { for (;;) { if (await one(net)) continue; if (!active && !saving) return; await rest(120); } }; // another lane, or photos still coming in, may make work for this one
     await Promise.all([lane(false), ...Array.from({ length: LANES }, () => lane(true))]);
   }
+  const any = () => left() || all().some(([, i]) => i.todo && stale(i));
   async function run() {
-    if (live || hold?.code === 'full') return;
-    if (!left()) { most = 0; say(); return profiles(); }
+    if (live || hold?.all) return;
+    if (!any()) { most = 0; say(); return profiles(); }
+    live = true; clearTimeout(hold ? 0 : timer); stayAwake(true);
     if (wants() && !connected() && !hold) pause('account');
-    live = true; stayAwake(true);
     try {
-      const go = async free => { if (free === null) { lock = 'taken'; return; } lock = null; await work(); };
+      const go = async free => { lock = free === null ? 'taken' : null; if (!lock) await work(); };
       if (navigator.locks) await navigator.locks.request('valet-batch', { ifAvailable: true }, go); else await go(); // two open windows must not both do, and pay for, the same work
-    } catch (e) { console.error(e); hold = /quota/i.test(e?.name) ? { message: 'This phone is out of space. Free some up, then open Valet again.', code: 'full' } : hold; if (!hold) timer = setTimeout(run, 5000); }
+    } catch (e) { console.error(e); pause(kind(e) === 'full' ? 'full' : 'storage'); }
     live = false; stayAwake(false);
-    if (lock === 'taken') { clearTimeout(timer); timer = setTimeout(() => look().then(run), 4000); return say(); }
-    if (!left()) { most = 0; say(); if (ready.size) { const done = ready.size; ready = new Set(); onDone({ ...status(), done }); } profiles(); } else { say(); if (!hold) timer = setTimeout(run, 1000); }
+    if (lock === 'taken') { clearTimeout(timer); timer = setTimeout(() => look().then(run, run), 4000); return say(); }
+    if (any()) { say(); if (!hold) { const soon = Math.min(...[...later.values()].filter(t => t > Date.now()), Date.now() + 6e4); clearTimeout(timer); timer = setTimeout(run, Math.max(1000, soon - Date.now())); } return; }
+    most = 0; say(); if (ready.size) { const done = ready.size; ready = new Set(); onDone({ ...status(), done }); } profiles();
   }
-  // Pieces from before there were profiles get theirs quietly, one at a time, once nothing else is waiting. Any trouble ends it until next time.
+  // Pieces from before there were profiles get theirs quietly, one at a time, once nothing else is waiting.
   async function profiles() {
-    if (plain || active || !connected()) return; active++;
-    try {
-      for (const [id, i] of all()) {
-        if (i.profile || i.hidden || i.sample || i.todo || !(i.original || i.photo) || live) continue;
+    if (noProfiles || active || !connected()) return; active++; let odd = 0;
+    for (const [id] of all()) {
+      const i = Object.fromEntries(all())[id]; if (live || noProfiles) break; // it may have changed, or come from another phone, since
+      if (!i || i.profile || i.hidden || i.sample || i.todo || !(i.original || i.photo)) continue;
+      const set = profile => store.edit('items', id, was => was && !was.profile && was.original === i.original && was.photo === i.photo ? { ...was, profile } : null);
+      try {
         const blob = await store.photoBlob(i.original || i.photo); if (!blob) continue;
-        const { profile } = await tagPhoto(i.original ? blob : await smallJpeg(await readPhoto(blob), 1100)); if (!profile) { plain = true; break; } // the server doesn't write them yet
-        await store.edit('items', id, now => now && !now.profile && now.original === i.original && now.photo === i.photo ? { ...now, profile } : null);
+        const { profile } = await tagPhoto(i.original ? blob : must(await smallJpeg(await readPhoto(blob), 1100))); if (!profile) { noProfiles = true; break; } // the server doesn't write them yet
+        await set(profile);
+      } catch (e) {
+        console.warn('profile', e?.code || e);
+        if (PHOTO.includes(kind(e)) || e?.name === 'EncodingError') await set({}).catch(() => {}); // this photo won't give one. Don't ask again
+        else if (WAIT[kind(e)] || ++odd > 2) noProfiles = true; // next time Valet opens
       }
-    } catch (e) { plain = true; console.warn('profile', e?.code || e); }
-    active--;
+    }
+    active--; if (any() && !live) run();
   }
-  const wake = () => { if (hold && ['offline', 'account', 'busy'].includes(hold.code)) { clearTimeout(timer); hold = null; } run(); };
+  const wake = () => { if (hold && !['cap', 'no_key', 'bad_key'].includes(hold.code)) { clearTimeout(timer); hold = null; } run(); };
 
   // Keeps the screen on while there is work, because iPhones pause a web app when they lock.
   async function stayAwake(on) {
@@ -197,21 +235,23 @@ export function openBatch(store, { onStatus, onDone }) {
   }
   addEventListener('online', wake);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (live) stayAwake(true); wake(); } });
+  const fresh = id => { for (const s of ['stash', ...STEPS]) { const k = `${s}/${id}`; fails.delete(k); later.delete(k); if (!busy.has(k)) ended(k); } };
 
   return {
     status, add, wake,
     start: () => look().then(() => { say(); run(); }),
     // The user's answer to a piece that needed a look.
-    accept: id => store.edit('items', id, now => now && tidy({ ...now, check: undefined })),
+    accept: id => store.edit('items', id, was => was && tidy({ ...sane(was), check: undefined })),
     again(id) { // everything that went wrong once more, by this phone
-      for (const s of ['details', 'cut', 'shot']) tries.delete(`${s}/${id}`), ended(`${s}/${id}`);
-      return store.edit('items', id, now => {
-        if (!now?.original) return null;
-        const c = now.check || [], gemini = wants(), need = { details: gemini && c.includes('type'), cut: !now.photo || c.includes('cut'), shot: gemini && c.some(x => x !== 'type') };
-        return tidy({ ...now, todo: Object.keys(need).filter(k => need[k] || now.todo?.includes(k)), by: me, check: without(now.check, 'cut', 'shot', 'color') });
+      fresh(id);
+      return store.edit('items', id, raw => {
+        if (!raw?.original) return null;
+        const was = sane(raw), c = was.check || [], gemini = wants(), need = { details: gemini && c.includes('type'), cut: !was.photo || c.includes('cut'), shot: gemini && c.some(x => x !== 'type') };
+        return tidy({ ...was, todo: STEPS.filter(k => need[k] || was.todo?.includes(k)), by: me, since: Date.now(), check: without(c, 'cut', 'shot', 'color') });
       }).then(wake);
     },
-    cutout: id => store.edit('items', id, now => now?.original ? tidy({ ...now, todo: ['cut'], by: me, check: without(now.check, 'color', 'shot') }) : null).then(wake),
-    async dismiss(id) { await store.unstash(id); bad = bad.filter(b => b.id !== id); say(); },
+    cutout(id) { fresh(id); return store.edit('items', id, was => was?.original ? tidy({ ...sane(was), todo: ['cut'], by: me, since: Date.now(), check: without(sane(was).check, 'color', 'shot') }) : null).then(wake); },
+    async reopen(id) { const s = bad.find(b => b.id === id); if (!s) return; fresh(id); const { bad: _, ...good } = s; await store.stash(good); bad = bad.filter(b => b.id !== id); queue.push(good); say(); wake(); },
+    async dismiss(id) { await store.unstash(id); fresh(id); bad = bad.filter(b => b.id !== id); say(); },
   };
 }

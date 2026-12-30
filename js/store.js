@@ -101,7 +101,7 @@ async function build(tx, kind, onChange) {
     kind,
     set: change, edit,
     all: name => [...maps[name]],
-    stash: (s, bytes) => tx(['meta'], 'readwrite', async at => { await (bytes ? at('meta').put(`bytes/${s.id}`, bytes) : at('meta').delete(`bytes/${s.id}`)); await at('meta').put(`stash/${s.id}`, s); }),
+    stash: (s, bytes) => tx(['meta'], 'readwrite', async at => { if (bytes) await at('meta').put(`bytes/${s.id}`, bytes); await at('meta').put(`stash/${s.id}`, s); }),
     stashed: () => tx(['meta'], 'readonly', async at => Promise.all((await at('meta').keys()).filter(k => k.startsWith('stash/')).map(k => at('meta').get(k)))),
     stashBytes: id => tx(['meta'], 'readonly', at => at('meta').get(`bytes/${id}`)),
     unstash: id => tx(['meta'], 'readwrite', async at => { await at('meta').delete(`stash/${id}`); await at('meta').delete(`bytes/${id}`); }),

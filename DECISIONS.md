@@ -9,7 +9,11 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
 - Details and cutouts come first for every piece, studio shots after. Three requests at once, one cutout at a time.
 - The color check compares the studio shot with the photo and with the color Gemini read from it, and lists the piece only when it is far from both. The studio shot corrects warm indoor light on purpose, so comparing with the raw photo alone would list many good pale pieces. Patterned pieces get twice the room. Not tried on real photos yet.
 - The same file chosen twice is skipped, by its fingerprint. A piece removed from the closet can be added again.
-- A photo that was being worked on when the app stopped, twice, is set aside. Otherwise one huge photo could stop Valet at every start.
+- A photo that was being worked on when the app crashed, twice, is set aside. Otherwise one huge photo could stop Valet at every start. Closing the app is not a crash: `pagehide` and the page being hidden come first.
+- What the first review taught (4a0aaff failed): "something went wrong" was treated as "this photo is bad", so a storage hiccup, two reloads or a busy server cost a photo or marked it as failed. Now trouble pauses the work, and a photo goes to the user only when it can't be opened, when the server says no to that photo, or when it fails 3 times while others get through. Its file is kept even then.
+- The studio shot was first compared with the brightened cutout, which alone shifted pale colors by up to 0.09. It is compared with the unbrightened one, which differs by 0.003 or less when the color is right (12 drawn garments).
+- Saving Edit replaces only what was touched, because the form may be older than what Gemini found meanwhile.
+- Accepted: a request that is cut off by closing the app is sent and paid for again, up to 3 at a time. Two phones can each ask for the same profile, at a fifth of a cent.
 - The profile (item 26) comes in the same request as the type and color, so it needs the server function deployed. Until then pieces are added without one, and get it later by themselves.
 - One photo still opens the form at once, because then the user is there to look. Store lists still go one by one.
 - The old test of a bad photo between two good ones, walked through form by form, now checks the same thing in a batch.

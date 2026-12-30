@@ -10,6 +10,7 @@ try { code = localStorage.getItem(KEY) || ''; off = !!localStorage.getItem(OFF);
 // An account opens the server function. Phones that were set up before accounts have an access code, which works until they sign in.
 const allowed = () => !!code || !!account() && !account().expired;
 export const connected = () => !off && allowed();
+export const turnedOff = () => off;
 export const geminiOff = () => off && allowed();
 export function setGemini(on) { off = !on; try { off ? localStorage.setItem(OFF, '1') : localStorage.removeItem(OFF); } catch { /* lasts until closed */ } }
 export const savedCode = () => code;
@@ -85,7 +86,11 @@ export async function productPhoto(url) {
   if (!blob.size || !/^image\/(jpeg|png|webp|avif)$/.test(blob.type)) throw fail('image', 'The store’s picture couldn’t be loaded.');
   return blob;
 }
-export const studioShot = async (jpeg, about) => (await call('studio', { image: await b64(jpeg), ...about })).blob();
+export async function studioShot(jpeg, about) {
+  const blob = await (await call('studio', { image: await b64(jpeg), ...about })).blob();
+  if (!blob.type.startsWith('image/')) throw fail('unreadable', 'The studio shot didn’t arrive. Try again.'); // a login page of a Wi-Fi, for one
+  return blob;
+}
 
 export async function styleMe(items, ctx, request) {
   const wanted = i => !i.laundry && (ctx.shoes !== false || i.category !== 'shoes' || i.id === ctx.around); // shoes you build around are always in
