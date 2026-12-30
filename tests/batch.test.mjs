@@ -77,7 +77,8 @@ for (const [name, answer] of Object.entries({ 'a 500': { status: 500, body: { co
 });
 test('One photo the server always stumbles over goes to the user, the others are fine', async () => {
   let bad; const { page, context } = await begin({}, { studio: (n, b) => { bad ??= b.image; return b.image === bad ? { status: 500, body: { code: 'server' } } : Buffer.from(b.image, 'base64'); } }); await choose(page, files(12));
-  const c = await until(page, settled, 150000); assert.equal(c.items.filter(i => i.check?.includes('shot')).length, 1); assert.equal(c.items.filter(i => !i.check).length, 11); await context.close();
+  await until(page, c => c.items.length === 12 && c.items.filter(i => !i.todo).length === 11, 150000); for (let k = 0; k < 6; k++) { await page.reload(); await page.waitForTimeout(2500); } await aDayLater(page); await page.reload();
+  const c = await until(page, settled, 60000); assert.equal(c.items.filter(i => i.check?.includes('shot')).length, 1); assert.equal(c.items.filter(i => !i.check).length, 11); await context.close();
 });
 test('A studio shot in the photo’s own color is never listed, however pale', async () => {
   const { page, context } = await begin({}, { tag: { ...TAG, color: '#000000' } }); await choose(page, files(12)); const c = await until(page, settled, 90000); assert.deepEqual(c.items.filter(i => i.check).map(i => [i.tone, i.check]), []); await context.close();

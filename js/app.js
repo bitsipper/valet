@@ -123,7 +123,8 @@ function tint() {
 function refill(keep = false) {
   S.queue = outfits(wearable(), ctx()).map(pieces => ({ pieces }));
   const t = trip()?.[1], look = t?.in && !S.around && t.looks.find(l => l.date === today() && l.plan === S.plan)?.ids; // on a trip, what was planned for the day comes first
-  if (look) { const all = wearable().filter(i => !i.laundry), on = look.map(id => all.find(i => i.id === id)); if (on.length > 1 && on.every(Boolean)) S.queue = [{ pieces: on }, ...S.queue.filter(q => q.pieces.map(i => i.id).sort().join() !== [...look].sort().join())]; }
+  const suits = look && (S.layer === 'auto' || (S.layer === 'on') === look.some(i => byId(i)?.category === 'layer')) && (S.shoes === 'on' || !look.some(i => byId(i)?.category === 'shoes')) && Math.abs(S.temp - bag.tempOn(t, today())) < 5;
+  if (suits) { const all = wearable().filter(i => !i.laundry), on = look.map(id => all.find(i => i.id === id)); if (on.length > 1 && on.every(Boolean)) S.queue = [{ pieces: on }, ...S.queue.filter(q => q.pieces.map(i => i.id).sort().join() !== [...look].sort().join())]; }
   S.at = 0; S.picks = 0;
   if (!keep) S.outfit = S.queue[0]?.pieces || null;
 }
@@ -149,7 +150,7 @@ const more = () => S.queue.map((q, i) => [q, i]).filter(([q]) => !q.pieces.every
 function whereabouts() {
   const u = trip(), t = u?.[1], key = `${today()} ${t?.in ? u[0] + (t.again || '') + bag.inside(t).sort() : 'home ' + [...bag.onTheRoad(S.trips)].sort()}`;
   if (S.where === key) return; S.where = key; S.around = null;
-  const s = S.settings; S.layer = ['auto', 'on', 'off'].includes(s.layer) ? s.layer : 'auto'; if (['on', 'off'].includes(s.shoes)) S.shoes = s.shoes; // what was set on a trip ends with it
+  const s = S.settings; const own = t?.in ? t.set : {}; S.layer = own.layer || (['auto', 'on', 'off'].includes(s.layer) ? s.layer : 'auto'); S.shoes = own.shoes || (s.shoes === 'off' ? 'off' : 'on'); // what is set on a trip stays with the trip
   if (t?.in) { S.temp = bag.tempOn(t, today()); S.plan = t.plans[daysBetween(t.start, today())]?.plan || S.plan; }
   else { S.temp = Math.round(num(S.settings.temp, S.temp)); if (PLANS[S.settings.plan]) S.plan = S.settings.plan; }
   refill(); const w = S.wears.get(today()), on = w?.ids?.map(byId).filter(Boolean), ok = !t?.in || on?.every(i => bag.inside(t).includes(i.id));
@@ -161,7 +162,7 @@ const wet = (t, day) => (t.weather.days[day]?.rain || 0) >= 50;
 function caseLine() {
   const u = trip(), back = bag.backFrom(S.trips, today()), soon = [...S.trips].find(([, t]) => !t.in && !t.home && !t.off && t.start === addDays(today(), 1));
   const line = (text, what, label, id) => `<div class="around case" ${S.around ? 'hidden' : ''}><span>${icon('bag', 16)}${esc(text)}</span><button type="button" class="text small" data-do="${what}" data-id="${esc(id)}">${label}</button></div>`;
-  if (u?.[1].in) return line(`${u[1].place} suitcase${wet(u[1], today()) ? ', rain likely' : ''}`, 'open-trip', 'Open', u[0]);
+  if (u?.[1].in) return line(`${wet(u[1], today()) ? 'Rain likely, ' : ''}${u[1].place} suitcase`, 'open-trip', 'Open', u[0]);
   if (back) return line(`Back from ${back[1].place}?`, 'unpack', 'Unpack', back[0]);
   return soon ? line(`${soon[1].place} tomorrow`, 'open-trip', 'Pack', soon[0]) : '';
 }
@@ -288,14 +289,15 @@ function worn() {
   LAID.forEach((cat, n) => { const img = $(`.hero .${cat} img:last-of-type`); if (img) play(img, hit, k => ({ transform: `scale(${1 - 0.045 * k})` }), { delay: n * 45 }); });
   const check = $('[data-do=wear] .i'); if (check) spring(check, p => ({ transform: `scale(${p}) rotate(${-40 * (1 - p)}deg)` }), { response: 0.38, damping: 0.52 });
 }
+const eveningOf = w => w?.plan === 'evening';
 async function wear() {
   const day = today(), before = S.wears.get(day);
   if (wornNow()) {
-    if (before.also?.length) { const back = { ids: before.also, at: before.at }; S.wears.set(day, back); captions(); return write(() => store.set('wears', day, back)); }
+    if (before.also?.length) { const back = { ids: before.also, at: before.at, plan: eveningOf(before) ? 'work' : 'evening' }; S.wears.set(day, back); captions(); return write(() => store.set('wears', day, back)); }
     S.wears.delete(day); captions(); return write(() => store.remove('wears', day));
   }
-  // Changing for the evening adds to the day. Any other second choice corrects the first.
-  const also = S.plan === 'evening' && before && before.plan !== 'evening' ? bag.wornIds(before) : before?.also, log = { ids: S.outfit.map(i => i.id), at: new Date().toISOString(), plan: S.plan, ...(also?.length && { also }) };
+  // A day has room for two outfits, one of them for the evening. Choosing again for the same part of the day corrects it.
+  const also = before && eveningOf(before) !== (S.plan === 'evening') ? before.ids : before?.also, log = { ids: S.outfit.map(i => i.id), at: new Date().toISOString(), plan: S.plan, ...(also?.length && { also }) };
   S.wears.set(day, log); captions(); worn();
   if (await write(() => store.set('wears', day, log)) === false) return;
   toast('Logged for today', 'Undo', () => { before ? S.wears.set(day, before) : S.wears.delete(day); captions(); write(() => before ? store.set('wears', day, before) : store.remove('wears', day)); });
@@ -412,8 +414,13 @@ function weatherSheet() {
   <fieldset><legend>Layer</legend>${seg('layer', { auto: 'By Weather', on: 'Always', off: 'Never' }, S.layer, 'Layer')}</fieldset>
   <fieldset><legend>Shoes</legend>${seg('shoes', { on: 'Include', off: 'Leave Out' }, S.shoes, 'Shoes')}</fieldset>
   <p class="quiet small">Outfits add a layer below 66°.</p>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => {
-    refill(); if (t) { if (S.temp !== was) setTrip(u[0], now => ({ ...now, weather: { ...now.weather, days: { ...now.weather.days, [today()]: { ...now.weather.days[today()], temp: S.temp, hand: true } } } })); }
-    else saveSettings({ temp: S.temp, layer: S.layer, shoes: S.shoes, tempDay: today() });
+    if (t) {
+      const now = setTrip(u[0], x => { // another temperature dresses the day anew, from the suitcase
+        const next = { ...x, set: { layer: S.layer, shoes: S.shoes } }; if (S.temp === was) return next;
+        next.weather = { ...x.weather, days: { ...x.weather.days, [today()]: { ...x.weather.days[today()], temp: S.temp, hand: true } } }; return bag.replan(dayPieces(x), next, daysBetween(x.start, today())) || next;
+      }); if (now) refill(wornNow());
+    }
+    else { refill(); saveSettings({ temp: S.temp, layer: S.layer, shoes: S.shoes, tempDay: today() }); }
     render();
   } });
 }
@@ -499,7 +506,7 @@ function addSheet() {
   <p class="quiet small">${connected() ? 'Hangers, folds and busy backgrounds are fine. Just get the whole piece in the frame, with nothing covering it.' : 'For the best cutout, lay one piece flat on a plain surface that contrasts with it, near a window, and shoot from straight above.'}</p>
   ${connected() ? '' : `<div class="list"><button type="button" data-do="${geminiOff() ? 'settings' : 'sign-in'}"><span>${geminiOff() ? 'Turn On Gemini' : 'Sign In for Store and Studio Photos'}</span>${icon('right', 16)}</button></div>`}`);
 }
-const sureOf = d => d.unsure && !d.touched?.has('category') ? KNOWN.filter(k => k !== 'category' && k !== 'kind') : KNOWN; // a type nobody knows yet is not the user's choice
+const sureOf = d => d.unsure && !d.touched?.has('category') ? KNOWN.filter(k => d.mine?.includes(k)) : KNOWN; // while nobody knows what a piece is, its details are placeholders, not the user's choice
 const blank = extra => ({ shot: null, shooting: false, fix: '', name: '', brand: '', category: 'top', kind: 'shirt', color: '#8a8f98', pattern: '', warmth: 2, formality: 3, edge: 0, light: true, turns: 0, mode: 'clean', brush: null, strokes: [], touched: new Set(), ...extra });
 function startPhotos(files) {
   const d = usePhoto; usePhoto = null;
@@ -800,7 +807,10 @@ const pieces = ids => (ids || []).map(byId).filter(Boolean);
 const span = t => t.days === 1 ? longDate(t.start) : `${longDate(t.start)} to ${longDate(bag.lastDay(t))}`;
 const packing = (id, t) => bag.packable(owned(), S.trips, t.start, today(), id); // what could go on this trip
 // Packs from what no other planned trip is counting on, or from everything when that isn't enough.
-function planBag(id, t, seed) { const all = packing(id, t), taken = bag.spoken(S.trips, id, t), free = all.filter(i => !taken.has(i.id)), enough = free.filter(i => i.category === 'top').length >= Math.min(t.days, 3); return enough && bag.plan(free, t, seed) || bag.plan(all, t, seed); }
+function planBag(id, t, seed) { 
+  const all = packing(id, t), taken = bag.spoken(S.trips, id, t), left = (c, n) => all.filter(i => i.category === c && !taken.has(i.id)).length >= n, spare = { top: left('top', Math.min(t.days, 3)), bottom: left('bottom', 2) }; // a coat and shoes can go on both trips
+  return bag.plan(all.filter(i => !spare[i.category] || !taken.has(i.id)), t, seed) || bag.plan(all, t, seed);
+}
 // Changes a trip from how it is right now, because its weather may have arrived meanwhile.
 function setTrip(id, fn) { const t = S.trips.get(id); if (!t) return null; const now = bag.saneTrip(fn(t)); S.trips.set(id, now); write(() => store.set('trips', id, now)); return now; }
 const over = t => t.home || t.off || !t.in && bag.lastDay(t) < today();
@@ -882,8 +892,9 @@ async function pack() {
   const lock = on => { btn.disabled = on; $('.body', sheet).inert = on; }; lock(true); btn.textContent = 'Checking the weather…'; // so what is asked for is what gets packed
   const city = T.city || (T.hand ? null : (await findCity(typed).catch(() => []))[0]) || null, weather = city && await cityWeather(city, T.start, T.days, today()).catch(() => null);
   if (T !== mine) return; lock(false); btn.textContent = 'Pack My Bag';
+  if (city && !T.city && typed.length < 3) { T.found = [city]; $('#t-cities').innerHTML = `<button type="button" data-city="0">${esc(cityName(city))}</button>`; return toast('Two letters fit many cities. Tap yours, or type more.'); }
   if (!weather && !T.hand) { T.city = city; T.hand = true; $('#t-hand').hidden = false; $('#t-hand').scrollIntoView({ block: 'center' }); return; } // the next tap goes on with the slider
-  const id = 't-' + Date.now().toString(36), plans = T.plans?.length === T.days && past().find(t => t.plans === T.plans)?.type === T.type ? T.plans : bag.plansFor(T.type, T.days), base = bag.saneTrip({ place: city?.name || typed, city, start: T.start, days: T.days, type: T.type, plans, temp: weather ? Object.values(weather)[0].temp : T.temp, shoes: S.shoes === 'off' ? 0 : 2, weather: { at: weather ? Date.now() : 0, days: weather || {} } });
+  const id = 't-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), plans = T.plans?.length === T.days && past().find(t => t.plans === T.plans)?.type === T.type ? T.plans : bag.plansFor(T.type, T.days), base = bag.saneTrip({ place: city?.name || typed, city, start: T.start, days: T.days, type: T.type, plans, temp: weather ? Object.values(weather)[0].temp : T.temp, shoes: S.shoes === 'off' ? 0 : 2, weather: { at: weather ? Date.now() : 0, days: weather || {} } });
   const made = planBag(id, base); if (!made) return toast('Not enough clean clothes for this trip.');
   S.trips.set(id, made); S.trip = id; closeSheet(); go('trips', true); appear(view); write(() => store.set('trips', id, made));
 }
@@ -897,9 +908,10 @@ function tick(b, what) {
   if (on && !now.in && pieces(now.ids).every(i => now.packed[i.id])) closeBag(id, true); // the last piece closes it
 }
 function closeBag(id, all) {
-  const was = S.trips.get(id); if (!was) return; const list = was.ids.filter(i => all || was.packed[i]), other = bag.elsewhere(S.trips, id, list);
-  if (other) return toast(`Some of these are in your ${other[1].place} suitcase`, `Unpack ${other[1].place}`, () => { unpackTrip(other[0]); closeBag(id, all); }); // a piece is in one place
+  const was = S.trips.get(id); if (!was) return;
   const on = was.start <= today() && !was.in ? pieces(bag.wornIds(S.wears.get(today()))).map(i => i.id) : []; // dressed before closing it on the day itself: that comes along
+  const other = bag.elsewhere(S.trips, id, [...was.ids.filter(i => all || was.packed[i]), ...on]); // a piece is in one place
+  if (other) { const [k, o] = other, ahead = o.start > today(); return toast(`Some of these are in your ${o.place} suitcase`, `${ahead ? 'Open' : 'Unpack'} ${o.place}`, () => { ahead ? setTrip(k, x => ({ ...x, in: null })) : unpackTrip(k); closeBag(id, all); }); }
   const t = setTrip(id, x => ({ ...x, in: new Date().toISOString(), ids: [...new Set([...x.ids, ...on])], extra: [...new Set([...x.extra, ...on.filter(i => !x.ids.includes(i))])], packed: { ...x.packed, ...Object.fromEntries([...(all ? x.ids : []), ...on].map(i => [i, true])) } }));
   washed(bag.inside(t)); S.where = null;
   render(); if (S.tab === 'today') arrive(); else if (t.start > today()) toast(`Packed. From ${upTo(t.start)}, Today uses this suitcase.`, 'Undo', () => { setTrip(id, x => ({ ...x, in: null, packed: was.packed })); render(); });
@@ -915,15 +927,18 @@ function repackTrip(id) {
   const t = S.trips.get(id), made = planBag(id, { ...t, extra: t.extra.filter(i => byId(i)), moved: [] }, t.seed + 1); if (!made) return toast('Not enough clean clothes for this trip.');
   const same = made.ids.join() === t.ids.join() && made.looks.map(l => l.ids).join() === t.looks.map(l => l.ids).join(); setTrip(id, () => ({ ...made, moved: [], edited: false })); redrawTrip(); if (same) toast('This is already the smallest bag that works.');
 }
+const inBag = (t, id) => t.ids.includes(id) && (!t.in || !!t.packed[id]);
 function fillSheet() {
   const id = S.trip, t = S.trips.get(id), all = [...new Map([...pieces(t.ids), ...packing(id, t)].map(i => [i.id, i])).values()], cats = ['top', 'bottom', 'layer', 'shoes'];
-  openSheet('In the Bag', cats.map(c => { const l = all.filter(i => i.category === c); return l.length ? `<h2>${CATS[c]}</h2><div class="picks">${l.map(i => `<button type="button" data-bag="${esc(i.id)}" aria-pressed="${t.ids.includes(i.id)}"><span class="tile plain">${pic(i)}<span class="tick">${icon('check', 14)}</span></span><span class="small">${esc(i.name)}</span></button>`).join('')}</div>` : ''; }).join(''), { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { if (S.tab === 'trips') redrawTrip(); } });
+  openSheet('In the Bag', cats.map(c => { const l = all.filter(i => i.category === c); return l.length ? `<h2>${CATS[c]}</h2><div class="picks">${l.map(i => `<button type="button" data-bag="${esc(i.id)}" aria-pressed="${inBag(t, i.id)}"><span class="tile plain">${pic(i)}<span class="tick">${icon('check', 14)}</span></span><span class="small">${esc(i.name)}</span></button>`).join('')}</div>` : ''; }).join(''), { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>', closed: () => { if (S.tab === 'trips') redrawTrip(); } });
 }
 function toggleBag(b, piece) {
-  const id = S.trip, t = S.trips.get(id), on = t.ids.includes(piece), list = [...new Map([...packing(id, t), ...pieces(t.ids)].map(i => [i.id, i])).values()], made = on ? bag.takeOut(list, t, piece) : bag.putIn(list, t, piece);
+  const id = S.trip, t = S.trips.get(id), on = inBag(t, piece);
+  if (t.in && t.ids.includes(piece)) { setTrip(id, x => ({ ...x, packed: { ...x.packed, [piece]: !on } })); if (!on) washed([piece]); return b.setAttribute('aria-pressed', !on); } // it stays part of the trip, only not in the suitcase
+  const list = [...new Map([...packing(id, t), ...pieces(t.ids)].map(i => [i.id, i])).values()], made = on ? bag.takeOut(list, t, piece) : bag.putIn(list, t, piece);
   if (!made) return toast('An outfit needs this one, and nothing else can take its place.');
   if (!on && byId(piece)?.category === 'shoes' && pieces(made.ids).filter(i => i.category === 'shoes').length > 2) toast('That makes three pairs of shoes, one more than a carry-on likes.');
-  const now = setTrip(id, () => made); if (t.in && !on) washed([piece]); $$('[data-bag]', sheet).forEach(x => x.setAttribute('aria-pressed', now.ids.includes(x.dataset.bag))); // another piece may have come in for it
+  const now = setTrip(id, () => made); if (t.in && !on) washed([piece]); $$('[data-bag]', sheet).forEach(x => x.setAttribute('aria-pressed', inBag(now, x.dataset.bag))); // another piece may have come in for it
 }
 
 /* One day of a trip */
@@ -1090,7 +1105,7 @@ const DO = {
   clean() { const wash = items().filter(i => i.laundry); for (const { id, ...it } of wash) store.edit('items', id, now => ({ ...(now || it), laundry: false })).catch(console.error); toast(`${wash.length} ${wash.length === 1 ? 'piece' : 'pieces'} back in the closet`, 'Undo', () => wash.forEach(({ id }) => store.edit('items', id, now => now && ({ ...now, laundry: true })).catch(console.error))); },
   'delete-trip'() { const id = S.trip, t = S.trips.get(id); S.trips.delete(id); S.trip = null; render(); write(() => store.remove('trips', id)); toast(`Deleted ${t.place}`, 'Undo', () => { S.trips.set(id, t); render(); write(() => store.set('trips', id, t)); }); },
 };
-function setShoes(v) { S.shoes = v; if (byId(S.around)?.category === 'shoes') S.around = null; refill(); render(); saveSettings({ shoes: v }); }
+function setShoes(v) { S.shoes = v; if (byId(S.around)?.category === 'shoes') S.around = null; const u = trip(); if (u?.[1].in) setTrip(u[0], t => ({ ...t, set: { ...t.set, shoes: v } })); refill(); render(); if (!u?.[1].in) saveSettings({ shoes: v }); }
 async function swapSamples(on) { const p = saveSettings({ samples: on }); S.around = null; refill(); render(); await p; }
 
 document.addEventListener('click', e => {

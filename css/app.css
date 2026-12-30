@@ -159,6 +159,8 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 @media (min-height: 560px) { [data-book] .more { display: grid; grid-area: 3 / 2; grid-template-rows: auto minmax(0, 1fr); align-self: stretch; } }
 @media (max-height: 420px) { [data-book] .card { padding: 8px; border-radius: 24px; } [data-book] .why { max-height: 52px; } [data-book] .today { height: 100dvh; gap: 8px 32px; padding-top: 8px; } [data-book] .lead { grid-auto-flow: column; align-items: baseline; gap: 16px; } [data-book] .deg { font-size: var(--title); min-height: 44px; align-items: center; } [data-book] .lead h1 { align-self: center; } [data-book] .card { align-self: end; grid-row: 2 / 4; } }
 
+@media (max-height: 420px) { .today.none .ghost { display: none; } }
+
 /* Closet and Trips */
 .page { max-width: 1080px; margin: 0 auto; padding: var(--top) var(--right) calc(var(--under) + 16px) var(--left); display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .head { display: flex; align-items: baseline; gap: 8px; min-height: 48px; } .head > :last-child:not(h1, .count, :first-child) { margin-left: auto; align-self: center; } .head > .round:first-child { align-self: center; }

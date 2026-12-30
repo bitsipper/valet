@@ -20,9 +20,11 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
   - Logging an evening outfit replaced the day's, so a worn shirt counted as clean. A wear now keeps the earlier pieces of that day in `also`, at home too.
   - A second phone that hadn't read the account yet saved its old copy of a trip together with new weather, and so reopened a closed bag. Weather is saved only once the account was read.
   - Changing single days could add a third pair of shoes. A changed day now knows what the bag and the other days hold.
+- The second review (8fc3f74 failed on two points) corrected some of these fixes. Two planned trips now leave each other only tops and bottoms alone. A coat and shoes go on both. The outfit planned for a day comes first only while it fits the weather settings. A closed bag for a later trip is opened again when its pieces are needed earlier, never ended.
+- A day keeps two outfits, one of them for the evening. Choosing again for the same part of the day corrects that one.
 - What is worn when the bag is closed on the day itself comes along.
 - When the forecast for a closed bag moves, the bag stays and its days are dressed anew from it.
-- Layer and shoes set on a trip end with the trip.
+- Layer and shoes set on a trip are kept with the trip and end with it.
 - Home is kept to the half degree, on the phone only, to tell home from away. SPEC says no position is stored, and that holds for the account and backups.
 
 ## 2026-12-29: Adding many photos
