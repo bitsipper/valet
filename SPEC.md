@@ -10,11 +10,11 @@ After that, the suggestions come from something that understands the clothes, th
 
 ## Order of work
 
-Live since 2026-12-30: items 33 to 36, 5 to 8 with 26, and 37 to 42.
+Live since 2026-12-30: items 33 to 36, 5 to 8 with 26, 37 to 42, 44, 45 and 47, and 46 with 27 and 28.
 
-1. Items 44, 45 and 47: home city, name, and names of clothes that people recognize. One small release. The morning pick needs the home city.
-2. Items 46, 27 and 28: the user's style and the morning pick, with Style Me removed. One release. Then its test, item 29, over the next 20 mornings.
-3. Items 12 to 14 and 30: tomorrow's outfit, and recording. The earlier recording starts, the sooner learning can.
+1. Item 30: recording. Moved ahead with the user's yes on 2026-12-30, because learning can't start before it and each morning without it is lost.
+2. Item 29: the test of the morning pick, over 20 mornings.
+3. Items 12 to 14: tomorrow's outfit.
 4. Items 9 to 11: finding things in a full closet.
 5. Items 31 and 32: learning.
 

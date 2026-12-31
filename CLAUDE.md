@@ -35,7 +35,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `index.html` | Also holds the small script that explains and repairs a failed start. It must not depend on any other file |
 | `tests/` | Logic, browser and database tests. `helpers.mjs` holds every iPhone Duo size, with its strip, and a stand-in for the weather service. `cloud.mjs` is a stand-in for the Supabase project |
 | `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `pick.ts` (the morning pick and the guess at the user's style), `products.ts` (reads store pages safely), `accounts.ts` (one owner). It also uses `js/pick.js`, `suitcase.js`, `weather.js`, `engine.js` and `color.js` |
-| `supabase/migrations/` | Database, photo bucket row level security, and the clock for the morning pick |
+| `supabase/migrations/` | Database, photo bucket, row level security, and the clock for the morning pick |
 
 ## Conventions the code follows
 
@@ -80,7 +80,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 ## Deployment facts
 
 - Hosting is meant to be GitHub Pages from `main`, at `https://bitsipper.github.io/valet/`. Pushing to `main` deploys once Pages is on. `agent/work` does not deploy.
-- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy its four files together with the five from `js/` that it uses, under their paths from the root of the repo (`supabase/functions/valet/index.ts` is the entry), with `verify_jwt` off. Changing one of those five also needs a deploy.
+- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy its four files together with the five from `js/` that it uses, under their paths from the root of the repo (`supabase/functions/valet/index.ts` is the entry), with `verify_jwt` off. Changing one of those five also needs a deploy. Through the Supabase connector, a file's content can be given as a reference (`sha256:<hash>:<path>`) for up to 64 KB per call: use it for `index.ts` and `products.ts` and send the rest as text. Then read the function back and compare every file with the repo.
 - Order for the morning pick: migration 0003, then the function, then `main`.
 - Order for the account release: migration 0002, then the function, then `main`. After it, never put an older `js/store.js` back: it can't open the upgraded phone database and would show an empty closet.
 

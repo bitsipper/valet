@@ -3,6 +3,7 @@
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
 ## 2026-12-30: The morning pick and My Style (items 46, 27 and 28)
+- Released the same evening after the user's yes. They asked whether this is a real agent that gets better: it understands the clothes, it is one call a day and not a chain of steps, and it doesn't learn yet. So item 30 was moved ahead of 29 and 12 to 14.
 - The pick is a settings record that only the server writes. So it reaches the phone with the first read of the account, is there offline, and needs no new table and no second request. Today waits for that read for at most 1.2 seconds, only while no pick is known, so the outfit doesn't change in front of the user.
 - The database rings the server function every hour, and the function decides whether it is between 4 and 10 AM where the user is. A fixed UTC hour would be wrong twice a year and on every trip. On the leaving date the clock at home counts, after that the city's. Each ring carries a ticket that works once, so no password is stored anywhere.
 - Three calls a day are counted in `daily_usage` by the user's date. The schedule may use two, so the phone always has one left. While a call is under way, for 150 seconds at most, no other can start, so the schedule and a phone never pay for the same pick.

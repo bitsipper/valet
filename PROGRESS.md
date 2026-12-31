@@ -44,22 +44,24 @@ Already fails:
 | Items 37 to 42: the suitcase, with F2 | 3024893 to cede06e | `tests/suitcase.test.mjs` (22) and `tests/trips.test.mjs` (37), and every pose in `tests/layout.test.mjs`. The reviewer found 17, then 11, then 5 problems. All six pass on cede06e, and nothing it found blocks a release. `npm test` files on f59681c: 347 of 347. Weather only from a stand-in |
 | Items 44 and 47: home city and what clothes are called. Item 45 as it first was | d197b77, b106b4b, db9b7fa | `tests/names.test.mjs` (15) and `tests/personal.test.mjs` (26) are new, with every pose. The reviewer failed the first two and passed db9b7fa. `npm test` on db9b7fa: 387 of 388. The one failure, the quick flick in `tests/motion.test.mjs`, also fails here on 7501d00, before this work. Live since 2026-12-30 |
 | Item 45 as changed by the user on 2026-12-30: a greeting on Today, with the date and the day's forecast | c4aa17e, f86a030, 3b3dad5 and the commit after it | `tests/personal.test.mjs` (now 35), every pose. The reviewer failed the first two and passed 3b3dad5, and its last two small findings are fixed in the commit after it. `npm test`: see the line below the table. Live since 2026-12-30 |
-
-| Items 46, 27 and 28: My Style, the morning pick, and the rules that check it. Style Me is gone | dad7327, 8161c4d, 98ad13e | `tests/pick.test.mjs` (32) is new, with every pose, and `tests/rls.test.mjs` runs migration 0003 with small copies of pg_cron and pg_net. The real function ran in Deno with everything outside faked. The reviewer failed dad7327 on items 27 and 28 and passed all three on 8161c4d. Its last findings are fixed in 98ad13e, which it hasn't seen. **Stand-ins only: no real Gemini, schedule or forecast yet. Not live** |
+| Items 46, 27 and 28: My Style, the morning pick, and the rules that check it. Style Me is gone | dad7327, 8161c4d, 98ad13e | `tests/pick.test.mjs` (32) is new, with every pose, and `tests/rls.test.mjs` runs migration 0003 with small copies of pg_cron and pg_net. The real function ran in Deno with everything outside faked. The reviewer failed dad7327 on items 27 and 28 and passed all three on 8161c4d. Its last findings are fixed in 98ad13e, which it hasn't seen. Released on 2026-12-30 after the user's yes: migration 0003, function version 9 (all nine files compared with the repo, no difference), then `main`. **No real pick has been made yet** |
 
 Last full run: 432 of 432 on 98ad13e. The quick flick, which failed on an earlier build machine, passes here, also on b3b8eb9 (397 of 397).
 
 ## For the next session
 
-- **Waiting for clearance: items 46, 27 and 28, on `agent/work`.** Three things need the user's yes, in this order: migration 0003 (turns on pg_cron and pg_net, adds the hourly clock), the function (nine files, see CLAUDE.md), then `main`. If `main` went first, Today would ask a function that doesn't know picks, and fall back to the rules.
-- Right after the deploy, check: `ping`; one real pick from the phone; `daily_usage` has a row of kind `pick`; the pictures were seen (the small copies are in the bucket as `<photo>-s`); the next morning `cron.job_run_details` and the function's log line `tick`. Then measure what one pick costs, the estimate is 4 cents.
-- Then item 29, the 20 mornings test. Not built.
+- **Start with item 30**, the daily record that learning needs. The user agreed on 2026-12-30 to build it next, before the side-by-side test (29) and tomorrow's outfit (12 to 14). They had thought it was built: only the wears are saved today. No code exists for it. Its database change (a new record kind) needs their yes.
+- For item 30: what was suggested, and by whom, is in `S.queue` (`n` and `why` mark a pick), `refill()` builds it, `change()` is a swap, `shuffle()` a shuffle, `wear()` the log, `newDay()` the turn of the day. The `kind` check on `records`, `COLLECTIONS` in `js/store.js`, and `KINDS` in `tests/cloud.mjs` list the record kinds. An older app ignores a kind it doesn't know. A new store in IndexedDB needs a version upgrade on the phone, which was never tried on Safari beyond version 2.
+- Items 46, 27 and 28 were released on 2026-12-30, around 22:35 Central. Nothing waits for clearance. Version `c2bb70e29513` is the one to look for in the live `sw.js`.
+- Checked live: the schedule is active, its call reached the function with a valid ticket, the function read the real closet and answered `hour` (22:33). So pg_cron, pg_net, the ticket and `auth.sessions` work.
+- **Not seen yet, look at this first:** whether a real pick was made. In the database: the settings record `pick`, `daily_usage` with kind `pick`, photos ending in `-s` in the bucket, `net._http_response` (kept for 6 hours) and `cron.job_run_details`. In the function's log, the line `tick` says how many pictures were seen. Then ask the user how good the outfits are, and measure what one costs. The estimate is 4 cents.
+- If the picks are poor, better instructions or another model come before learning.
+- To stop the schedule: `select cron.unschedule('valet-morning-pick')`, with the user's yes.
 - Items 44, 45 and 47, with the greeting, went live on 2026-12-30 after the user's yes. Ask how the greeting, the temperature, the home city search and the names look on the phone.
 - Publishing: on 2026-12-30 GitHub's queue held a release back for hours. Restarting the job didn't help. A new empty commit on `main`, with the user's yes, ran at once. Check `VERSION` in the live `sw.js` before saying that something is live.
 - Ask the user whether any of their pieces reads badly. The names were never tried on their real closet, only on made-up ones.
 - Adding many photos, the suitcase and function version 8 went live on 2026-12-30. The user is trying them and hasn't reported yet. Ask what went wrong, how many photos were added at once, how long it took, and whether anything stutters.
 - Seen in the live database on 2026-12-30, 07:40 Central: 13 pieces, all with a profile, none unfinished and none on the check list. 1 trip and 2 wears have arrived. So items 15 and 26 work with the real account and the real Gemini. Whether the 5 new pieces came as one batch is not known.
-- Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
 - Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
@@ -67,7 +69,7 @@ Last full run: 432 of 432 on 98ad13e. The quick flick, which failed on an earlie
 
 ## In progress
 
-- Items 24 and 25: built and live, no real store tried yet. Items 44, 45 and 47: live, nobody has reported yet. Items 27, 28 and 46: built, waiting for clearance. Items 29 to 32: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
+- Items 24 and 25: built and live, no real store tried yet. Items 44, 45 and 47: live, nobody has reported yet. Items 27, 28 and 46: live, no real pick seen yet. Items 29 to 32: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 and F2 are fixed with tests. F3 is open.
 - Item 7: built. Its color rule is looser than SPEC says, see Blocked.
@@ -95,7 +97,7 @@ Small leftovers from the reviews:
 
 ## Next
 
-After the release of items 46, 27 and 28: item 29, then items 12 to 14 and 30.
+Item 30, then 29, then 12 to 14.
 
 ## Blocked
 
@@ -106,8 +108,7 @@ After the release of items 46, 27 and 28: item 29, then items 12 to 14 and 30.
 ## Unverified
 
 - The morning pick with the real model: how good the picks are, whether it keeps to one top and one bottom, how long it takes, what it costs. Only the user can judge the outfits.
-- pg_cron, pg_net, reading `auth.sessions` from the clock, and whether the function can reach Open-Meteo. If it can't, the phone's own forecast is used, but then the early pick isn't made.
-- Whether a deploy accepts files outside the function's folder (`js/`). The previous one had three files side by side.
+- Whether the function can reach Open-Meteo. If it can't, the phone's own forecast is used, but then the early pick isn't made.
 - The small copies on an iPhone.
 - The redesign on the user's iPhone Duo. Two screenshots of the old version confirm the phone and its strip. Insets were only simulated here.
 - Live `lookup`.
