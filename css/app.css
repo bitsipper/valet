@@ -149,12 +149,19 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 @media (max-height: 640px) { .why { max-height: 84px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; } }
 @media (max-height: 520px) { [data-book] .why { max-height: 72px; } .why b { display: inline; margin-right: 4px; } } /* a long reason scrolls, so the card never outgrows the screen */
 @media (max-height: 640px) { .card:has(.case:not([hidden])) .why, [data-book] .card:has(.case:not([hidden])) .why { max-height: 1.5em; } } /* the suitcase line takes the room of the second line */
+.say { container-type: inline-size; position: relative; display: grid; align-items: center; min-height: 28px; } /* with the gaps around it, room for a row of buttons in place of the reason */
+.say:has(.doubts:not([hidden])) .why { opacity: 0; pointer-events: none; }
+.doubts { position: absolute; left: 0; right: 0; top: 50%; margin-top: -22px; height: 44px; display: flex; align-items: center; gap: 8px; } .doubts span { font-weight: 600; padding: 0 4px; flex: none; }
+.doubts .pill.pill { flex: 0 1 auto; position: relative; isolation: isolate; padding: 0 16px; justify-content: center; white-space: nowrap; background: none; } .doubts .pill::before { content: ""; position: absolute; z-index: -1; inset: 4px 0; border-radius: 18px; background: var(--fill); } /* drawn a little smaller than it can be tapped, or it would touch its neighbors */
+@container (max-width: 15rem) { .doubts span { display: none; } .doubts .pill.pill { flex: 1 1 auto; padding: 0; font-size: min(var(--small), 7.4cqi); } }
 .around { display: flex; align-items: center; justify-content: space-between; font-weight: 600; padding-left: 4px; margin-bottom: -8px; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; } .acts .main { flex: 100 0 144px; padding: 0 8px; } /* when Wear Today would get squeezed, the round button drops below it */
 .acts .round { flex: 1 0 48px; }
 .case span svg { display: inline-block; vertical-align: -2px; margin-right: 8px; }
 .around span { overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; } .around.case span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } /* two lines are as tall as the button beside them */
 .around.case { gap: 8px; } .around.case .text { padding: 0 12px; flex: none; }
+.around.case.wore { gap: 4px; padding-left: 0; container-type: inline-size; } @container (max-width: 15rem) { .wore [data-do=wore-no] { display: none; } .wore .text.text { padding: 0; } .wore .look-back { gap: 4px; } .wore .look-back i { width: 28px; padding: 4px 0; } .look-back > span { font-size: min(var(--small), 7.4cqi); } } /* there, No is one tap away, behind the picture */ .look-back { flex: 1; min-height: 44px; display: flex; align-items: center; gap: 8px; text-align: start; font-weight: 600; }
+.look-back i { flex: none; width: 36px; height: 44px; padding: 4px; border-radius: 12px; background: var(--mat); } .around.wore .flat { height: 100%; } .around.wore :is(.flat, .cloth) { display: block; overflow: visible; } .look-back .cloth img { filter: none; } .last .flat { height: 100%; aspect-ratio: 0.74; } @media (max-height: 520px) { .mat.last { height: 28dvh; padding: 8px; } .last + p { display: none; } } /* both answers in sight */
 .more { display: none; }
 .looks { display: grid; align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .today.none { display: flex; flex-direction: column; }
@@ -300,6 +307,7 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 
 #toast { position: fixed; z-index: 9; left: calc((100vw - var(--right) + var(--left)) / 2); bottom: calc(var(--under) + 8px); translate: -50% 16px; opacity: 0; pointer-events: none; background: var(--ink); color: var(--on-ink); border-radius: 24px; min-height: 48px; padding: 0 16px; display: flex; align-items: center; gap: 16px; font-size: var(--small); font-weight: 500; max-width: calc(100vw - var(--right) - var(--left)); width: max-content; transition: opacity 0.25s, translate 0.35s var(--move); }
 body[data-tab=today]:not([data-book]) > #toast { bottom: auto; top: calc(var(--top) + 8px); }
+@media (max-height: 520px) { body[data-tab=today] > #toast { bottom: auto; top: calc(var(--top) + 8px); } } /* closed sideways the card reaches down to where it would be */
 dialog > #toast { position: absolute; left: 50%; bottom: calc(var(--bottom) + 80px); max-width: calc(100% - 32px); } /* above a pinned button, never on it */
 #toast.on { opacity: 1; translate: -50% 0; pointer-events: auto; } #toast button { font-weight: 700; min-height: 48px; min-width: 44px; }
 

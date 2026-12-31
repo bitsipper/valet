@@ -2,9 +2,13 @@
 // transaction, so js/sync.js can send it to the owner's account later. Nothing here talks to the network.
 import { smallOf } from './pick.js';
 const COLLECTIONS = ['items', 'wears', 'trips', 'settings'];
+// Records that nobody waits for: what happened on Today (js/days.js). They go up last, and never count as unsaved. They are kept inside `meta`, as
+// 'days/<id>', and not in a store of their own, because that would need another upgrade of the phone's database. Nothing can be lost that way, and an
+// older version of the app doesn't see them. Only the last RECENT are in memory, or a few years of mornings would slow every start.
+const QUIET = ['days'], EVERY = [...COLLECTIONS, ...QUIET], RECENT = 14;
 // outbox: 'items/<id>' and friends for a changed record, 'photos/<id>' for a photo to upload, 'drops/<id>' for one that may be unused.
 // meta: 'cloud' holds the account this closet belongs to and how far it has read. 'stash/<id>' and 'bytes/<id>' hold chosen photos
-// that aren't pieces yet (js/batch.js). They never leave this phone.
+// that aren't pieces yet (js/batch.js). Those never leave this phone. 'days/<id>': see QUIET.
 const STORES = [...COLLECTIONS, 'photos', 'outbox', 'meta'];
 const GRACE = 10000; // Undo lasts about 6 seconds, so an unused photo is kept a little longer than that
 export const photosOf = r => r && !r.hidden ? [r.photo, r.original].filter(Boolean) : [];
@@ -37,21 +41,24 @@ const ask = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.o
 function device(idb) {
   navigator.storage?.persist?.().catch(() => {});
   return async (names, mode, fn) => {
-    let t;
+    let t; names = [...new Set(names.map(n => QUIET.includes(n) ? 'meta' : n))];
     try { t = idb.transaction(names, mode); }
     catch (e) { if (e.name !== 'InvalidStateError') throw e; idb = await openLocal(); t = idb.transaction(names, mode); } // iOS can drop the connection in the background
     const done = new Promise((ok, no) => { t.oncomplete = ok; t.onabort = () => no(t.error || new Error('Storage stopped')); });
     done.catch(() => {});
     let out;
     try {
-      out = await fn(n => { const s = t.objectStore(n); return { get: id => ask(s.get(id)), has: async id => await ask(s.count(id)) > 0, keys: () => ask(s.getAllKeys()), all: () => ask(s.getAll()), put: (id, v) => ask(s.put(v, id)), delete: id => ask(s.delete(id)) }; });
+      out = await fn(n => {
+        const quiet = QUIET.includes(n), s = t.objectStore(quiet ? 'meta' : n), full = id => quiet ? `${n}/${id}` : id, range = quiet ? IDBKeyRange.bound(`${n}/`, `${n}0`, false, true) : undefined; // '0' comes right after '/'
+        return { get: id => ask(s.get(full(id))), has: async id => await ask(s.count(full(id))) > 0, keys: async () => { const k = await ask(s.getAllKeys(range)); return quiet ? k.map(x => split(x)[1]) : k; }, all: () => ask(s.getAll(range)), put: (id, v) => ask(s.put(v, full(id))), delete: id => ask(s.delete(full(id))) };
+      });
     } catch (e) { try { t.abort(); } catch { /* already over */ } throw e; }
     await done;
     return out;
   };
 }
 function memory() {
-  const maps = Object.fromEntries(STORES.map(n => [n, new Map()]));
+  const maps = Object.fromEntries([...STORES, ...QUIET].map(n => [n, new Map()]));
   let turn = Promise.resolve();
   return (names, mode, fn) => turn = turn.catch(() => {}).then(() => fn(n => { const m = maps[n]; return { get: async id => m.get(id), has: async id => m.has(id), keys: async () => [...m.keys()], all: async () => [...m.values()], put: async (id, v) => { m.set(id, v); }, delete: async id => { m.delete(id); } }; }));
 }
@@ -59,13 +66,14 @@ function memory() {
 async function build(tx, kind, onChange) {
   const maps = {}, urls = new Map(), loose = new Map(); // loose: photos this phone has no room to keep
   const push = name => onChange(name, new Map(maps[name]));
-  const load = names => tx(names, 'readonly', async at => { for (const n of names) { const [k, v] = await Promise.all([at(n).keys(), at(n).all()]); maps[n] = new Map(k.map((id, i) => [id, v[i]])); } });
+  const every = async s => { const [k, v] = await Promise.all([s.keys(), s.all()]); return k.map((id, i) => [id, v[i]]); }, recent = async s => Promise.all((await s.keys()).sort().slice(-RECENT).map(async id => [id, await s.get(id)]));
+  const load = names => tx(names, 'readonly', async at => { for (const n of names) maps[n] = new Map(await (QUIET.includes(n) ? recent : every)(at(n))); });
   let hooks = {}, arrived; const held = new Set(); // photos that Undo may still bring back
   const others = kind === 'device' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('valet') : null;
   const tell = names => { try { others?.postMessage(names); } catch { /* closing */ } };
   if (others) others.onmessage = e => load(e.data).then(() => e.data.forEach(push)).catch(() => {});
-  await load(COLLECTIONS);
-  COLLECTIONS.forEach(push);
+  await load(EVERY);
+  for (const n of EVERY) if (maps[n].size || !QUIET.includes(n)) push(n);
 
   async function change(name, id, data) {
     await tx([name, 'outbox'], 'readwrite', async at => {
@@ -76,7 +84,7 @@ async function build(tx, kind, onChange) {
       for (const p of before) if (!kept.includes(p)) await out.put(`drops/${p}`, note());
     });
     data === undefined ? maps[name].delete(id) : maps[name].set(id, data);
-    push(name); tell([name]); hooks.changed?.(true);
+    push(name); tell([name]); hooks.changed?.(!QUIET.includes(name));
   }
   // Changes a record from what is saved at that moment, so work that took a while can't undo what happened meanwhile. `fn` returns
   // the new record, or nothing to leave it alone. New photos, and the end of a stashed photo, are part of the same step.
@@ -91,7 +99,7 @@ async function build(tx, kind, onChange) {
       await at(name).put(id, data); await out.put(`${name}/${id}`, note());
       for (const p of name === 'items' ? photosOf(now) : []) if (!kept.includes(p)) await out.put(`drops/${p}`, note());
     });
-    if (data) { maps[name].set(id, data); push(name); tell([name]); hooks.changed?.(true); }
+    if (data) { maps[name].set(id, data); push(name); tell([name]); hooks.changed?.(!QUIET.includes(name)); }
     return data;
   }
   const local = id => tx(['photos'], 'readonly', at => at('photos').get(id)).then(b => b || loose.get(id));
@@ -102,6 +110,7 @@ async function build(tx, kind, onChange) {
     kind,
     set: change, edit,
     all: name => [...maps[name]],
+    every: name => tx([name], 'readonly', at => every(at(name))), // from storage, for a backup
     stash: (s, bytes) => tx(['meta'], 'readwrite', async at => { if (bytes) await at('meta').put(`bytes/${s.id}`, bytes); await at('meta').put(`stash/${s.id}`, s); }),
     stashed: () => tx(['meta'], 'readonly', async at => Promise.all((await at('meta').keys()).filter(k => k.startsWith('stash/')).map(k => at('meta').get(k)))),
     stashBytes: id => tx(['meta'], 'readonly', at => at('meta').get(`bytes/${id}`)),
@@ -144,15 +153,15 @@ async function build(tx, kind, onChange) {
       claim: (user, email, again) => tx(STORES, 'readwrite', async at => {
         const meta = { user, email, cursor: 0, first: true, at: null };
         await at('meta').put('cloud', meta);
-        if (again) for (const n of [...COLLECTIONS, 'photos']) for (const id of await at(n).keys()) await at('outbox').put(`${n}/${id}`, note());
+        if (again) for (const n of [...EVERY, 'photos']) for (const id of await at(n).keys()) await at('outbox').put(`${n}/${id}`, note());
         return meta;
       }),
       mark: patch => tx(['meta'], 'readwrite', async at => at('meta').put('cloud', { ...await at('meta').get('cloud'), ...patch })),
       waiting: () => tx(['outbox'], 'readonly', async at => (await at('outbox').keys()).filter(k => COLLECTIONS.includes(split(k)[0])).length),
-      // Changed records with their current data, and the photos each one still has to upload.
-      pending: () => tx([...COLLECTIONS, 'outbox'], 'readonly', async at => {
+      // Changed records with their current data, and the photos each one still has to upload. `quiet` gives those that nobody waits for.
+      pending: quiet => tx([...EVERY, 'outbox'], 'readonly', async at => {
         const out = at('outbox'), [keys, notes] = await Promise.all([out.keys(), out.all()]), n = new Map(keys.map((k, i) => [k, notes[i].n]));
-        return Promise.all(keys.filter(k => COLLECTIONS.includes(split(k)[0])).map(async key => {
+        return Promise.all(keys.filter(k => (quiet ? QUIET : COLLECTIONS).includes(split(k)[0])).map(async key => {
           const [kind, id] = split(key), data = await at(kind).get(id);
           return { key, n: n.get(key), kind, id, data, photos: (kind === 'items' ? photosOf(data) : []).filter(p => n.has(`photos/${p}`)).map(p => ({ id: p, key: `photos/${p}`, n: n.get(`photos/${p}`) })) };
         }));
@@ -166,11 +175,11 @@ async function build(tx, kind, onChange) {
       // Takes in one page from the cloud, with the new cursor, in one transaction. A record with a change waiting here is left alone.
       async apply(rows, patch, first) {
         const touched = new Set(), unused = [];
-        const changes = await tx([...COLLECTIONS, 'photos', 'outbox', 'meta'], 'readwrite', async at => {
+        const changes = await tx([...EVERY, 'photos', 'outbox', 'meta'], 'readwrite', async at => {
           const out = at('outbox'), changes = [];
           const put = async (kind, id, data) => { await (data === undefined ? at(kind).delete(id) : at(kind).put(id, data)); changes.push([kind, id, data]); touched.add(kind); };
           for (const { kind, id, data, deleted } of rows) {
-            if (!COLLECTIONS.includes(kind)) continue;
+            if (!EVERY.includes(kind)) continue; // from a newer version
             const mine = await at(kind).get(id), key = `${kind}/${id}`;
             if (await out.has(key)) {
               // The first time, this phone's settings are mostly defaults, so the account's own win.

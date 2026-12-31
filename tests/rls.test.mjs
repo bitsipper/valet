@@ -10,7 +10,7 @@ try { ({ PGlite } = await import('@electric-sql/pglite')); } catch { /* skipped 
 const options = { skip: PGlite ? false : 'needs @electric-sql/pglite 0.6.4, run: npm install --no-save @electric-sql/pglite@0.6.4' };
 const OWNER = '00000000-0000-4000-8000-000000000001', STRANGER = '00000000-0000-4000-8000-000000000002';
 const DENIED = /permission denied|row-level security/;
-let pg;
+let pg, before4, after4, checks;
 
 // What a new Supabase project has before our migrations, open default grants included.
 const PLATFORM = `
@@ -50,6 +50,10 @@ before(async () => {
   for (const f of ['0001_access_and_daily_caps', '0002_accounts_and_cloud_copy', '0003_morning_pick']) await pg.exec((await readFile(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')).replace(/^create extension .*$/gm, ''));
   await pg.query(`insert into auth.users (id, email) values ($1, 'owner@example.com'), ($2, 'stranger@example.com')`, [OWNER, STRANGER]);
   await as('service_role', '', 'insert into public.members (user_id) values ($1)', [OWNER]);
+  // The kind `days` comes to a database that is in use. Twice, because running it again must change nothing.
+  if (!PGlite) return; const days = await readFile(new URL('../supabase/migrations/0004_days.sql', import.meta.url), 'utf8'), rows = async () => (await pg.query('select * from public.records order by seq')).rows, put = kind => as('authenticated', OWNER, `insert into public.records (user_id, kind, id, data, deleted) values ($1, $2, 'old', '{"a":1}', false)`, [OWNER, kind]);
+  for (const kind of ['items', 'wears', 'trips', 'settings']) await put(kind); await assert.rejects(put('days'), /records_kind_check/); before4 = await rows(); await pg.exec(days); await pg.exec(days); after4 = await rows();
+  checks = (await pg.query(`select conname, convalidated from pg_constraint where conrelid = 'public.records'::regclass and contype = 'c' order by 1`)).rows; await pg.exec('delete from public.records');
 });
 after(() => pg?.close());
 
@@ -121,6 +125,12 @@ test('The alarm clock leaves a ticket that works once', options, async () => {
 test('The server function reads the closet and saves the pick, and the owner gets it', options, async () => {
   await as('service_role', '', `insert into public.records (user_id, kind, id, data, deleted) values ($1, 'settings', 'pick', '{"value": 1}', false) on conflict (user_id, kind, id) do update set data = excluded.data`, [OWNER]);
   assert.equal((await as('authenticated', OWNER, `select data->>'value' as v from public.records where id = 'pick'`)).rows[0].v, '1'); await pg.exec(`delete from public.records where id = 'pick'`);
+});
+test('The database takes a day’s record after migration 0004, and what was there stays as it was', options, async () => {
+  assert.equal(before4.length, 4); assert.deepEqual(after4, before4); assert.equal(checks.filter(c => c.conname === 'records_kind_check').length, 1); assert.ok(checks.every(c => c.convalidated)); assert.equal(checks.length, 4, 'the other checks are still there');
+  const add = (who, kind, id = '2027-01-04.ab12cd34') => as('authenticated', who, `insert into public.records (user_id, kind, id, data, deleted) values ($1, $2, $3, '{"day":"2027-01-04"}', false)`, [OWNER, kind, id]);
+  await add(OWNER, 'days'); assert.equal((await as('authenticated', OWNER, `select data->>'day' as d from public.records where kind = 'days'`)).rows[0].d, '2027-01-04'); await assert.rejects(add(OWNER, 'nights'), /check constraint/); await denied('authenticated', STRANGER, `insert into public.records (user_id, kind, id, data, deleted) values ($1, 'days', 'x', '{}', false)`, [OWNER]);
+  assert.equal((await as('authenticated', STRANGER, `select * from public.records where kind = 'days'`)).rows.length, 0); await pg.exec(`delete from public.records where kind = 'days'`);
 });
 test('Sizes and shapes are limited', options, async () => {
   const add = (kind, id, data, deleted) => as('authenticated', OWNER, 'insert into public.records (user_id, kind, id, data, deleted) values ($1, $2, $3, $4, $5)', [OWNER, kind, id, data, deleted]);

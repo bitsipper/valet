@@ -17,9 +17,9 @@ import { morningPick, draftStyle } from '../supabase/functions/valet/pick.ts';
 export const PROJECT = 'https://tojmshajldcwlxrvjqeg.supabase.co';
 const hash = s => createHash('sha256').update(s).digest('hex');
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization, apikey, content-type, prefer, x-upsert, x-valet-code, cache-control', 'access-control-allow-methods': '*', 'access-control-max-age': '0' };
-const KINDS = ['items', 'wears', 'trips', 'settings'];
+const KINDS = ['items', 'wears', 'trips', 'settings', 'days'];
 
-export function makeCloud({ code = 'TEST-CODE', life = 3600 } = {}) {
+export function makeCloud({ code = 'TEST-CODE', life = 3600, kinds = KINDS } = {}) { // `kinds`: what the check in the database lets in
   const users = new Map(), sessions = new Map(), tokens = new Map(), records = new Map(), photos = new Map(), log = [];
   let owner = null, seq = 0, faults = [];
   const clean = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -77,7 +77,7 @@ export function makeCloud({ code = 'TEST-CODE', life = 3600 } = {}) {
       return json(200, rows.map(({ kind, id, data, deleted, seq }) => ({ kind, id, data, deleted, seq })));
     }
     if (body.some(r => r.user_id !== user.id) || user.id !== owner) return json(403, { code: '42501', message: 'new row violates row-level security policy for table "records"' });
-    if (body.some(r => !KINDS.includes(r.kind) || !r.id || r.id.length > 100 || r.deleted !== (r.data === null) || JSON.stringify(r.data).length > 100000)) return json(400, { code: '23514', message: 'new row violates check constraint' });
+    if (body.some(r => !kinds.includes(r.kind) || !r.id || r.id.length > 100 || r.deleted !== (r.data === null) || JSON.stringify(r.data).length > 100000)) return json(400, { code: '23514', message: 'new row violates check constraint' });
     for (const r of body) records.set(`${r.kind}/${r.id}`, { ...r, seq: ++seq });
     return json(201);
   }
@@ -137,7 +137,7 @@ export function makeCloud({ code = 'TEST-CODE', life = 3600 } = {}) {
     save: async record => { records.set('settings/pick', { user_id: owner, kind: 'settings', id: 'pick', data: record, deleted: false, seq: ++seq }); },
   });
   const self = {
-    stylist, ring: () => morningPick(deps(), { scheduled: true }),
+    allow: k => { kinds = [...kinds, k]; }, stylist, ring: () => morningPick(deps(), { scheduled: true }),
     db, users, sessions, records, photos, log, actions: { ping: async () => ({ ok: true, key: true }), pick: b => morningPick(deps(), b), taste: () => draftStyle(deps()) },
     attach: target => target.route(`${PROJECT}/**`, answer),
     addOwner(email, password) { const u = { id: randomUUID(), email, password: hash(password), app_metadata: { valet: 'owner' } }; users.set(u.id, u); owner = u.id; return u.id; },

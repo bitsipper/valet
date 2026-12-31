@@ -36,7 +36,7 @@ const BUSY = Symbol('another tab is at it');
 const alone = fn => navigator.locks ? navigator.locks.request('valet-sync', { ifAvailable: true }, lock => lock ? fn() : BUSY) : fn();
 
 export function startSync(store, { onStatus = () => {}, onRead = () => {} } = {}) {
-  const box = store.cloud, stuck = new Map(), later = new Map(), wanted = new Set(), getting = new Map();
+  const box = store.cloud, stuck = new Map(), later = new Map(), wanted = new Set(), getting = new Map(), resting = new Map();
   let status = { state: 'off', waiting: 0, at: null, message: '' }, timer, due = 0, running = null, again = false, fails = 0, full = false, filling = false, refill, refills = 0;
   const say = patch => { const next = { ...status, ...patch }; if (JSON.stringify(next) !== JSON.stringify(status)) { status = next; onStatus({ ...status }); } };
   const photoPath = (user, id) => `${user}/${encodeURIComponent(id)}`;
@@ -134,6 +134,13 @@ export function startSync(store, { onStatus = () => {}, onRead = () => {} } = {}
       say({ waiting: await box.waiting() });
     }
     await each(await box.smalls(), 3, p => { still(); return upload(p, true); });
+    // What happened on Today comes last. Nothing on screen depends on it, so nobody is told that it waits. A database that doesn't take this kind of record yet refuses it, and is asked again in an hour.
+    const quiet = (await box.pending(true)).filter(r => !(resting.get(r.key) > Date.now()));
+    for (let i = 0; i < quiet.length; i += BATCH) try {
+      const batch = quiet.slice(i, i + BATCH), rest = r => resting.set(r.key, Date.now() + 36e5); still();
+      try { await send(batch); await box.settle(batch); }
+      catch (e) { if (e.code !== 'bad') throw e; let refused = 0; for (const r of batch) if (refused > 2) rest(r); else try { await send([r]); await box.settle([r]); } catch (e) { if (e.code !== 'bad') throw e; rest(r); refused++; } } // after three it is the database, not the record
+    } catch (e) { if (e.code === 'off') throw e; break; } // the rest of the closet is safe, so this is no trouble. It goes up another time
     if (sent) await pull();
     const { due: unused, next } = await box.drops();
     for (let i = 0; i < unused.length; i += 100) {
