@@ -599,7 +599,7 @@ async function answerWorn(yes) {
 }
 // What was worn can't be suggested any more, because it is in the wash, or was the top of another day on this trip. The outfit on screen stays if it can.
 function rethink() {
-  const can = new Set(wearable(viewDay()).filter(i => !i.laundry).map(i => i.id)); if (S.outfit?.some(i => !can.has(i.id))) { refill(); render(); return; }
+  const can = new Set(wearable(viewDay()).filter(i => !i.laundry).map(i => i.id)); if (!wornNow() && S.outfit?.some(i => !can.has(i.id))) { refill(); render(); return; }
   const was = S.queue[S.at]; refill(true); S.at = was ? S.queue.findIndex(q => sameSet(q.pieces, was.pieces)) : 0; captions();
 }
 
@@ -867,9 +867,10 @@ function washLine(it) {
 // Puts pieces in the wash, or brings them back, which starts their count again. Returns what undoes it.
 function washing(ids, on) {
   const was = ids.map(id => [id, S.own.get(id)]), now = Date.now(), turn = i => on ? { ...i, laundry: true } : wash.back(i, now), all = ids.map(id => { const { id: _, ...it } = byId(id); return [id, S.own.get(id) || it]; });
-  for (const [id, it] of all) S.own.set(id, turn(it)); itemCache = null;
+  const again = () => { itemCache = null; if (S.fell && !touched()) S.where = null; }; // the outfit chosen for today may be possible again
+  for (const [id, it] of all) S.own.set(id, turn(it)); again();
   const done = write(async () => { for (const [id, it] of all) await store.edit('items', id, i => turn(i || it)); });
-  return { done, undo() { for (const [id, i] of was) S.own.set(id, { ...S.own.get(id), laundry: !!i?.laundry, clean: i?.clean }); itemCache = null; rethink(); write(async () => { for (const [id, i] of was) await store.edit('items', id, x => x && { ...x, laundry: !!i?.laundry, clean: i?.clean }); }); } };
+  return { done, undo() { for (const [id, i] of was) S.own.set(id, { ...S.own.get(id), laundry: !!i?.laundry, clean: i?.clean }); again(); rethink(); write(async () => { for (const [id, i] of was) await store.edit('items', id, x => x && { ...x, laundry: !!i?.laundry, clean: i?.clean }); }); } };
 }
 async function removeItem(id) {
   const it = byId(id), old = S.own.get(id), name = called(it);
@@ -1327,8 +1328,8 @@ function closeBag(id, all) {
   render(); if (S.tab === 'today') arrive(); else if (t.start > today()) toast(`Packed. From ${upTo(t.start)}, Today uses this suitcase.`, 'Undo', () => { setTrip(id, x => ({ ...x, in: null, packed: was.packed })); render(); });
 }
 // What goes into a suitcase came out of the wash.
-function washed(ids) { // from what is saved, since unpacking may have just put it there. What goes by itself by tomorrow counts too, as if no suitcase held it
-  const due = wash.soiled(items(), new Map(), S.wears, laundry(), addDays(today(), 1)), now = Date.now(); ids.forEach(id => { const { id: _, ...it } = byId(id) || {}; store.edit('items', id, i => i?.laundry || due.has(id) ? wash.back(i || it, now) : null).catch(console.error); });
+function washed(ids) { // from what is saved, since unpacking may have just put it there. What goes by itself by tomorrow counts too, as if no suitcase held it, and so does what goes after every wear
+  const due = wash.soiled(items(), new Map(), S.wears, laundry(), addDays(today(), 1)), now = Date.now(); ids.forEach(id => { const { id: _, ...it } = byId(id) || {}; store.edit('items', id, i => i?.laundry || due.has(id) || i && wash.limit(i, laundry()) === 1 ? wash.back(i || it, now) : null).catch(console.error); });
 }
 function caseSheet(piece) {
   const it = byId(piece), t = S.trips.get(S.trip), there = bag.inside(t).includes(piece);
@@ -1444,7 +1445,7 @@ function laundrySheet() {
   ${rule.off ? '' : `<div class="list after">${Object.entries(TYPES).map(([k, name]) => `<label><span>${name}</span><select class="pick" data-after="${k}" aria-label="${name} go to the wash after">${[...times, [0, 'Never']].map(([v, t]) => `<option value="${v}" ${v === (rule.after[k] ?? wash.AFTER[k]) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}</div>`}
   ${n ? `<button type="button" class="btn wide" data-do="clean">All Clean: ${pieceCount(n)}</button>` : ''}`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
 }
-function setLaundry(patch) { saveMe({ laundry: { ...laundry(), ...patch } }); itemCache = null; rethink(); }
+function setLaundry(patch) { const { fresh, ...v } = { since: today(), ...S.me.laundry, ...patch }; saveMe({ laundry: { ...v, ...(fresh && { fresh }) } }); itemCache = null; rethink(); }
 function nameSheet() {
   openSheet('First Name', `<form id="me" novalidate><div class="field"><label for="m-name">What should Valet call you?</label><input class="in" id="m-name" value="${esc(myName())}" autocomplete="given-name" autocapitalize="words" spellcheck="false" maxlength="30" enterkeyhint="done"></div>
   <p class="quiet small">Valet uses it here and there. Leave it empty to go without.</p>
@@ -1553,7 +1554,8 @@ const DO = {
   async samples(b) { const on = !samplesOn(); b.setAttribute('aria-checked', on); await swapSamples(on); },
   'sign-in': () => signSheet(), sync() { sync?.now(); toast('Trying again…'); },
   bell: bellSheet, async 'bell-on'(b) { const on = b.getAttribute('aria-checked') === 'true', hour = +$('[data-seg=bell][aria-pressed=true]').dataset.value; b.setAttribute('aria-checked', !on); if (on) await bell.turnOff(store); else await bell.turnOn(store, hour); render(); bellSheet(); },
-  async 'sign-out'() { await bell.turnOff(store).catch(console.error); await signOut(); render(); toast('Signed out. Your clothes are still on this phone.'); },
+  async 'sign-out'() { const rang = bell.hourNow(store); await bell.turnOff(store).catch(console.error); if (rang && sync) await Promise.race([sync.now().catch(() => {}), new Promise(ok => setTimeout(ok, 4000))]); await signOut(); // the account hears of it first, or the server would go on telling this phone
+    render(); toast('Signed out. Your clothes are still on this phone.'); },
   gemini(b) { setGemini(!connected()); saveMe({ gemini: connected() }); refill(touched()); batch?.wake(); b.setAttribute('aria-checked', connected()); render(); },
   async restudio(b) { // give a saved piece a new studio shot from its original photo
     const it = byId(b.dataset.id), blob = await store.photoBlob(it.original); if (!blob) return toast('The original photo isn’t on this phone.');
@@ -1563,7 +1565,7 @@ const DO = {
   around(b) { S.around = b.dataset.id; const c = byId(S.around); if (c.category === 'layer' && S.layer === 'off') S.layer = 'auto'; refill(); closeSheet(); go('today'); arrive(); },
   laundry(b) { const { id } = b.dataset, on = !byId(id).laundry; washing([id], on); b.setAttribute('aria-checked', on); $('#wash-line').textContent = washLine(byId(id)); const go = $('.body > .main', sheet); go.dataset.do = 'around'; go.textContent = 'Build an Outfit Around It'; go.disabled = on; if (!wornNow() && S.outfit?.some(o => o.id === id)) refill(); render(); },
   still(b) { const { id } = b.dataset, { undo } = washing([id], false); if (sheet.open) closeSheet(); render(); toast(`Still clean: ${called(byId(id))}`, 'Undo', () => { undo(); render(); }); },
-  'laundry-sheet': laundrySheet, 'laundry-on'(b) { const off = !laundry().off; b.setAttribute('aria-checked', !off); setLaundry(off ? { off } : { off, since: today() }); laundrySheet(); },
+  'laundry-sheet': laundrySheet, 'laundry-on'(b) { const off = !laundry().off; b.setAttribute('aria-checked', !off); setLaundry(off ? { off } : { off, since: today(), fresh: undefined }); laundrySheet(); },
   edit: b => editPiece(b.dataset.id),
   swap(b) { closeSheet(); change(b.dataset.cat, 1); },
   'no-shoes'() { closeSheet(); setShoes('off'); toast('Outfits leave shoes out now', 'Undo', () => setShoes('on')); },
@@ -1749,10 +1751,8 @@ const ready = (async () => {
 })();
 ready.catch(e => { console.error(e); S.loaded = true; reveal(); });
 const upToDate = () => !account() || Date.now() - (S.heard || 0) < 216e5; // read from the account in the last 6 hours. A phone can stay open for days without it
-// The day the counting of wears began, once. A phone with an account waits until it was read, because another one may have begun, or changed the numbers.
-function counting() { if (!S.me.laundry) saveMe({ laundry: { since: today() } }); }
 ready.then(() => {
-  teach(); if (!account()) counting();
+  teach(); if (!laundry().since) saveMe({ laundry: { ...S.me.laundry, since: today(), fresh: true } }); // the counting of wears begins, once
   batch = openBatch(store, { onStatus: onBatch, synced: upToDate, onDone({ done, check }) {
     const at = S.at, was = S.queue[at]; refill(true); if (was && S.queue[at] && sameSet(was.pieces, S.queue[at].pieces)) S.at = at; if (!S.outfit) refill(); if (S.tab === 'today' && !sheet.open) captions();
     const tell = () => { if (checks) return; if (toastEl.classList.contains('on') && $('button', toastEl)) return setTimeout(tell, 1000); toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet()); }; tell(); // never in place of an Undo
@@ -1760,7 +1760,7 @@ ready.then(() => {
   batch.start().catch(console.error);
   skiesAhead();
   weatherToday(); addEventListener('online', () => { if (!skyNow()) weatherToday(); });
-  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(), early = !heardToday(); S.heard = Date.now(); if (early) relined(); if (late) { count(); batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } setTimeout(reveal, 20); if (geminiOff() && S.me.gemini === undefined) saveMe({ gemini: false }); counting(); }, onStatus(s) {
+  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(), early = !heardToday(); S.heard = Date.now(); if (early) relined(); if (late) { count(); batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } setTimeout(reveal, 20); if (geminiOff() && S.me.gemini === undefined) saveMe({ gemini: false }); }, onStatus(s) {
     S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
     if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
     if (s.state === 'saved') { setTimeout(askPick); if (!tended) { tended = true; bell.tend(store).then(() => { if (S.tab === 'settings' && !sheet.open) render(); }).catch(console.warn); } }

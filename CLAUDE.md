@@ -18,6 +18,8 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `js/engine.js` | Outfit scoring, what makes an outfit absurd (`fits`), outfit reason text, the smallest bag. Pure functions |
 | `js/pick.js` | What the phone and the server agree on about the morning pick: its shape, when it still stands, whose style counts. Pure functions |
 | `js/days.js` | The daily record: what was shown, swapped and worn, one per phone and day. `whole()` reads a day from all phones. Pure functions |
+| `js/laundry.js` | What is in the wash because it was worn often enough. Pure functions |
+| `js/bell.js` | The morning notification on this phone: permission, address, hour |
 | `js/habits.js` | What the daily records show about the user's habits, and what of it counts. Pure functions |
 | `js/suitcase.js` | Trips: what is at home, on the road or in the wash, changes to a bag and to the trip itself. Pure functions |
 | `js/weather.js` | City search, a forecast per day, and what is usual there. Open-Meteo, no key |
@@ -36,7 +38,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `sw.js` | Offline support. Lists every file in the app shell, and keeps each version whole |
 | `index.html` | Also holds the small script that explains and repairs a failed start. It must not depend on any other file |
 | `tests/` | Logic, browser and database tests. `helpers.mjs` holds every iPhone Duo size, with its strip, and a stand-in for the weather service. `cloud.mjs` is a stand-in for the Supabase project |
-| `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `pick.ts` (the morning pick and the guess at the user's style), `habits.ts` (the weekly summary, and what one ring of the clock does), `products.ts` (reads store pages safely), `accounts.ts` (one owner, and who may come in). It also uses `js/pick.js`, `suitcase.js`, `weather.js`, `engine.js`, `color.js`, `days.js` and `habits.js` |
+| `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `pick.ts` (the morning pick and the guess at the user's style), `habits.ts` (the weekly summary, and what one ring of the clock does), `notify.ts` (what the morning notification says, and when), `push.ts` (encrypts and signs it, no library), `products.ts` (reads store pages safely), `accounts.ts` (one owner, and who may come in). It also uses `js/pick.js`, `suitcase.js`, `weather.js`, `engine.js`, `color.js`, `days.js`, `habits.js`, `laundry.js`, `names.js`, `filter.js` and `art.js` |
 | `supabase/migrations/` | Database, photo bucket, row level security, and the clock for the morning pick |
 
 ## Conventions the code follows
@@ -55,11 +57,12 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - On screen a piece is called `called(it)`, never `it.name`, which is only what was saved. `typed: true` marks the user's own words. An element with `data-name` gets two lines, and `fitNames()` shortens what needs more.
 - First name and home city are settings records of their own (`S.me`, `saveMe()`), apart from `main`. A record is sent to the account whole, so what must not be undone by another phone needs its own. Put the name in a line with `you()`, once per screen. On Today that line is the greeting, `hello()`.
 - Today's forecast at home is `sky`, kept on the phone only (`valet-sky`) and never saved to the account. A temperature the user sets by hand is saved, and counts for that day. `tempNow()` chooses.
-- The outfit chosen for tomorrow is a settings record, `planned0` or `planned1` on alternating days, apart from `main`. Read it with `plannedOn()`. `viewDay()` is the day on screen, `trip()` and `wearable()` take a day.
+- The outfit chosen for tomorrow is a settings record, `planned0` or `planned1` on alternating days, apart from `main`. Read it with `plannedOn()`, on the server too (`js/pick.js`). `viewDay()` is the day on screen, `trip()` and `wearable()` take a day.
 - Only what the user changed teaches a habit, never a suggestion they accepted. What counts for a worn outfit is `wears`, not the daily record.
 - Nothing on screen may tell whose outfit is whose while the side-by-side test runs (`duel()`).
 - Pictures in grids and lists use the phone's own small copies, `store.grid()`. They sit in `meta`, and are never uploaded or backed up.
 - Every change goes through `store.set`, `edit`, `remove`, `savePhoto` or `dropPhoto`, which also queue it for the cloud. Never write to IndexedDB another way.
+- What goes to the wash by itself is never stored. It follows from `wears`, see `js/laundry.js`, on the phone and on the server. On screen `laundry` on a piece from `items()` is true for both kinds, so write a piece back from `S.own`, never from `byId()`. Bring a piece back with `washing()`, which sets `clean`.
 - An outfit needs a top and a bottom. Shoes and a layer are optional, so code must cope with neither.
 - A picture from a store is used as it is. Nothing is redrawn unless the user asks.
 - The interface is black and white. Color comes from the clothes and `paperFor()`. No brand color.
@@ -86,9 +89,10 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 ## Deployment facts
 
 - Hosting is meant to be GitHub Pages from `main`, at `https://bitsipper.github.io/valet/`. Pushing to `main` deploys once Pages is on. `agent/work` does not deploy.
-- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy its five files (`index`, `pick`, `habits`, `products`, `accounts`) together with the seven from `js/` that it uses, under their paths from the root of the repo (`supabase/functions/valet/index.ts` is the entry), with `verify_jwt` off. Changing one of those seven also needs a deploy. Through the Supabase connector, a file's content can be given as a reference (`sha256:<hash>:<path>`) for up to 64 KB per call: use it for `products.ts` and send the rest as text, because `index.ts` and `products.ts` together are over that. Then read the function back and compare every file with the repo. A call whose references are over 64 KB in all is refused as a whole, nothing is sent then.
+- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy its seven files (`index`, `pick`, `habits`, `notify`, `push`, `products`, `accounts`) together with the eleven from `js/` that it uses, under their paths from the root of the repo (`supabase/functions/valet/index.ts` is the entry), with `verify_jwt` off. Changing one of those eleven also needs a deploy. Through the Supabase connector, a file's content can be given as a reference (`sha256:<hash>:<path>`) for up to 64 KB per call: use it for `products.ts` and send the rest as text, because `index.ts` and `products.ts` together are over that. Then read the function back and compare every file with the repo. A call whose references are over 64 KB in all is refused as a whole, nothing is sent then.
 - Order for the morning pick: migration 0003, then the function, then `main`.
 - Order for the daily record and learning: migration 0004, then the function, then `main`. Other orders lose nothing, days then wait on the phone.
+- Order for the notification and laundry: the function, then `main`, then the secret `VALET_PUSH_KEY` (`node supabase/push-key.mjs`, never shown). No migration. Without the secret nothing is sent and Settings says so.
 - Order for the account release: migration 0002, then the function, then `main`. After it, never put an older `js/store.js` back: it can't open the upgraded phone database and would show an empty closet.
 
 ## WORKING RULES

@@ -2,6 +2,7 @@
 // transaction, so js/sync.js can send it to the owner's account later. Nothing here talks to the network.
 import { smallOf } from './pick.js';
 import { holding } from './habits.js';
+import { joined } from './laundry.js';
 const COLLECTIONS = ['items', 'wears', 'trips', 'settings'];
 // Records that nobody waits for: what happened on Today (js/days.js). They go up last, and never count as unsaved. They are kept inside `meta`, as
 // 'days/<id>', and not in a store of their own, because that would need another upgrade of the phone's database. Nothing can be lost that way, and an
@@ -203,7 +204,7 @@ async function build(tx, kind, onChange) {
             if (await out.has(key)) {
               // The first time, this phone's settings are mostly defaults, so the account's own win.
               if (first && kind === 'settings' && data) { const both = unmoved(kind, id, { ...mine, ...data }, mine); if (!same(mine, both)) await put(kind, id, both); if (same(both, data)) await out.delete(key); }
-              else { const now = unmoved(kind, id, mine, data); if (!same(now, mine)) await put(kind, id, now); }
+              else { const now = kind === 'settings' && id === 'laundry' && mine?.value && data?.value ? { ...mine, value: joined(mine.value, data.value) } : unmoved(kind, id, mine, data); if (!same(now, mine)) await put(kind, id, now); }
               // An answer to "Did you wear this?" never replaces what was really logged that day.
               if (kind === 'wears' && mine?.late && data) { await put(kind, id, data); await out.delete(key); }
               // This phone's version goes up instead. The other one may already have cleared these photos from the cloud, so send them again.

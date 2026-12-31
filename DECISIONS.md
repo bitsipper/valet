@@ -2,6 +2,25 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-31: Laundry by itself (item 49)
+- Nothing is stored for it. What is in the wash follows from the wears and from `clean`, the moment a piece last came back. A flag set by the phone would have been wrong at 4 AM, when the pick is made and no phone was opened since yesterday. It also makes Undo, late answers and two phones right without any code for them.
+- Counting begins on the day this version first opens (`since`), or old wears would send half the closet to the wash at once. The phone begins at once, also offline, and marks that as `fresh`: once the account is read, its start and its numbers come first, and only what the user changed on this phone meanwhile stays (`joined()`). Waiting for the account was tried first, and failed the review: a number changed in that moment left the counting off for good.
+- Turning it off brings back what went by itself. Turning it on again counts from that day.
+- What is closed into a suitcase counts as washed if it was due by the next day, because "what goes into a suitcase came out of the wash" was the rule already. So does everything that goes after a single wear. The rest keeps its count.
+- Tomorrow leaves out what goes to the wash tonight. So the old way out, suggesting today's shirt again when there is no other, is left for types with a higher number. The test for swiping it in now runs with laundry turned off, where that still holds.
+- Today says "In the wash" with Still Clean only for types that go after more than one wear, on the first day. A line about every shirt every morning would be noise. On the piece it is always there.
+- With few tops this empties the closet within a week, so Today got a screen for it: "Every top is in the wash", with All Clean. Before, it said that the closet was almost empty.
+- Only washable types can be changed in Settings. SPEC says that coats, jackets, blazers and shoes never go.
+- A slip on "In the Wash", on and off again, also starts the count again. That is what SPEC says about bringing back, and telling a slip from a wash would need a guess.
+- The server reads 181 days of wears instead of 45, and the phone counts no further back either, so both see the same.
+
+## 2026-12-31: The morning notification, brought up to the release (item 48)
+- `plannedOn()` moved to `js/pick.js`, so phone and server can't read two different records again. It gives the same record as before on 396 days in a row.
+- Fixed besides the known fault: a deliberate stretch could have been the outfit in the notification, though Today never begins with one, and the count of the test missed mornings on which the coat or shoes were changed.
+- On every morning of the side-by-side test it says one sentence: "What to wear today is ready. Tap to see it." The branch said either "Two outfits are ready" or "Your outfit is ready". Whether there are two depends on what the phone showed the evening before, which the server can't know, so it could have been untrue. The price: until the 20 mornings are done, the outfit itself isn't on the lock screen. The sheet says so.
+- Signing out waits up to 4 seconds until the account has forgotten the phone's address. The reviewer found that it stayed there. The push service would then have been the only thing that stops the server.
+- A tap on a trip no longer saves the occasion as the usual one at home.
+
 ## 2026-12-31: What comes after the overnight release
 - The user asked for the ideas of the night, and took the recommendation: the notification, then laundry, then about two weeks of use before anything else.
 - Laundry goes before "Something Else", because every pick depends on what is clean, and at home the user has to mark that by hand. "Something Else" only pays off if they often wear something that wasn't suggested, and the daily records will tell.

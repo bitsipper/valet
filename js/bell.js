@@ -40,7 +40,7 @@ export function turnOn(store, hour) {
   return subscribe(store, hour).then(() => 'on', e => { console.warn('bell', e?.name || e); return Notification.permission === 'denied' ? 'blocked' : 'off'; });
 }
 export async function setHour(store, hour) { await store.edit('settings', id(), was => was?.value && { value: { ...was.value, hour } }); if (wish()) keep(hour); }
-// Also before signing out, or this phone would go on telling what is in the closet. The record goes first, so the server stops even if the rest fails.
+// Also before signing out, or this phone would go on telling what is in the closet. The record goes first, and signing out waits a moment for it to be sent, so the server stops even if the rest fails.
 export async function turnOff(store) {
   keep(0); if (mine(store)) await store.remove('settings', id());
   if (able()) await navigator.serviceWorker.getRegistration().then(r => r?.pushManager.getSubscription()).then(s => s?.unsubscribe()).catch(() => {});

@@ -6,7 +6,8 @@
 // `clean`, the moment it last came back. Wears before that moment no longer count.
 //
 // The user's settings are the record `laundry`: { since, off, after }. `since` is the day the counting began: without it nothing goes by itself, or the first
-// start of this version would send half the closet to the wash. `after` holds the numbers the user changed, by type. 0 is never.
+// start of this version would send half the closet to the wash. `after` holds the numbers the user changed, by type. 0 is never. `fresh`: this phone began by
+// itself, maybe before it had read the account, so what the account holds comes first, see joined().
 import { onTheRoad, wornIds } from './suitcase.js';
 import { addDays } from './weather.js';
 
@@ -19,6 +20,8 @@ export function saneLaundry(v) {
   const after = Object.fromEntries(Object.keys(AFTER).flatMap(k => Number.isInteger(v?.after?.[k]) && v.after[k] >= 0 && v.after[k] <= MOST ? [[k, v.after[k]]] : []));
   return { since: DAY.test(v?.since) ? v.since : '', off: v?.off === true, after };
 }
+/** This phone's settings, still to be sent, and the account's. What the user changed here holds, and the rest is the account's when this phone had only just begun. */
+export const joined = (mine, other) => !mine?.fresh || !DAY.test(other?.since) ? mine : { ...other, ...('off' in mine && { off: mine.off }), ...((mine.after || other.after) && { after: { ...other.after, ...mine.after } }) };
 /** After how many wears a piece goes by itself. 0 when it never does. */
 export const limit = (item, rule) => rule.since && !rule.off && Object.hasOwn(AFTER, item.kind) ? rule.after[item.kind] ?? AFTER[item.kind] : 0;
 
