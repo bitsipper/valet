@@ -70,7 +70,7 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
   let fails; try { fails = JSON.parse(keep.get(FAILS)) || {}; } catch { fails = {}; } // kept, so that opening Valet again and again doesn't pay for the same failure again and again
   const forget = key => { later.delete(key); failing.forEach(f => f.delete(key)); if (key in fails) { delete fails[key]; keep.set(FAILS, JSON.stringify(fails)); } };
   let bad = [], saving = null, most = 0, hold = null, holds = 0, timer, active = 0, live = false, lock = null, awake = null, queue = [], ready = new Set(), adding = Promise.resolve(), noProfiles = false;
-  let streak = 0; // unclear failures in a row, over all photos
+  let streak = 0, failed = 0; // unclear failures in a row, over all photos, and when the last one was
   const all = () => store.all('items').filter(([, i]) => i && typeof i === 'object').map(([id, i]) => [id, sane(i)]);
   const stale = i => Date.now() - (i.since || Date.parse(i.added) || 0) > 2 * DAY; // the other phone is lost, or was restored from
   const mine = i => !!i.todo && i.by === me && (Date.now() - (i.since || 0) < DAY || synced());
@@ -190,16 +190,17 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
     const own = !net || ['absent', 'memory'].includes(code), f = failing[+net]; f.add(key); const was = fails[key], n = (was?.n || 0) + (net || f.size === 1 || ['absent', 'memory'].includes(code) ? 1 : 0), since = was?.at || Date.now();
     fails[key] = { n, at: since }; keep.set(FAILS, JSON.stringify(fails)); later.set(key, Date.now() + Math.min(2000 * 3 ** Math.min(9, Math.max(0, n - 1)), 36e5));
     if (n >= 5 && (own || Date.now() - since > DAY)) return true;
+    if (!own) failed = Date.now();
     if (!own && ++streak >= LANES) pause('busy');
     return false;
   }
   async function one(net) {
     const job = next(net); if (!job) return false;
-    const [id, i, step] = job, key = `${step}/${id}`; busy.add(key); active++;
+    const [id, i, step] = job, key = `${step}/${id}`, since = Date.now(); busy.add(key); active++;
     try {
       if (step === 'stash') await admit(i);
       else { if ((step === 'cut' || step === 'tone') && started(key) > 2) throw trouble('empty', 'the app crashed on it twice'); await STEP[step](id, i); }
-      forget(key); failing[+net].clear(); if (net) streak = holds = 0;
+      forget(key); failing[+net].clear(); if (net && since >= failed) streak = holds = 0; // an answer to something asked before the trouble began doesn't mean that it is over
     } catch (e) {
       console.warn(step, e?.code || e);
       try { if (blame(e, key, net)) { await (step === 'stash' ? aside(i, e) : give(id, i, step)); forget(key); } } catch (again) { console.error(again); pause(kind(again) === 'full' ? 'full' : 'storage'); }
