@@ -1,6 +1,6 @@
 # Progress
 
-Updated 2026-12-30. Branch `agent/work`, created from `main` at 72016fd.
+Updated 2026-12-31. Branch `agent/work`, created from `main` at 72016fd.
 
 ## Baseline (at 72016fd)
 
@@ -44,48 +44,43 @@ Already fails:
 | Items 37 to 42: the suitcase, with F2 | 3024893 to cede06e | `tests/suitcase.test.mjs` (22) and `tests/trips.test.mjs` (37), and every pose in `tests/layout.test.mjs`. The reviewer found 17, then 11, then 5 problems. All six pass on cede06e, and nothing it found blocks a release. `npm test` files on f59681c: 347 of 347. Weather only from a stand-in |
 | Items 44 and 47: home city and what clothes are called. Item 45 as it first was | d197b77, b106b4b, db9b7fa | `tests/names.test.mjs` (15) and `tests/personal.test.mjs` (26) are new, with every pose. The reviewer failed the first two and passed db9b7fa. `npm test` on db9b7fa: 387 of 388. The one failure, the quick flick in `tests/motion.test.mjs`, also fails here on 7501d00, before this work. Live since 2026-12-30 |
 | Item 45 as changed by the user on 2026-12-30: a greeting on Today, with the date and the day's forecast | c4aa17e, f86a030, 3b3dad5 and the commit after it | `tests/personal.test.mjs` (now 35), every pose. The reviewer failed the first two and passed 3b3dad5, and its last two small findings are fixed in the commit after it. `npm test`: see the line below the table. Live since 2026-12-30 |
-| Items 46, 27 and 28: My Style, the morning pick, and the rules that check it. Style Me is gone | dad7327, 8161c4d, 98ad13e | `tests/pick.test.mjs` (32) is new, with every pose, and `tests/rls.test.mjs` runs migration 0003 with small copies of pg_cron and pg_net. The real function ran in Deno with everything outside faked. The reviewer failed dad7327 on items 27 and 28 and passed all three on 8161c4d. Its last findings are fixed in 98ad13e, which it hasn't seen. Released on 2026-12-30 after the user's yes: migration 0003, function version 9 (all nine files compared with the repo, no difference), then `main`. **No real pick has been made yet** |
+| Items 46, 27 and 28: My Style, the morning pick, and the rules that check it. Style Me is gone | dad7327, 8161c4d, 98ad13e | `tests/pick.test.mjs` (32) is new, with every pose, and `tests/rls.test.mjs` runs migration 0003 with small copies of pg_cron and pg_net. The real function ran in Deno with everything outside faked. The reviewer failed dad7327 on items 27 and 28 and passed all three on 8161c4d. Its last findings are fixed in 98ad13e, which it hasn't seen. Released on 2026-12-30 after the user's yes: migration 0003, function version 9 (all nine files compared with the repo, no difference), then `main`. First real picks: 2026-12-30 22:40 (40 s, after a try that died at 110 s) and by the schedule on 2026-12-31 at 4:08 (92 s, six pieces, style followed) |
+| Item 30: one daily record. Items 31 and 32: learning. Items 12 to 14: tomorrow. Item 29: the side-by-side test. Items 9 and 10: groups, warmth, search. F3. A trip can be changed (proposed 53) | 22c0a3c to 1c1e06f | New: `tests/days`, `habits`, `learned`, `tomorrow`, `blind`, `closet`, `keep`, `grids`. The reviewer failed item 30 once, and items 14 and 29 once, and passed all of them on 2ca22e4. Full run: see below the table. **Waits for the user's clearance** |
+| Item 1: `npm run lint`, and tests for every line of "Must keep working" | 1300c8c | `tests/keep.test.mjs` |
+| Speed: small copies for grids, the engine up to ten times faster with 150 pieces, one start instead of two, a faster and safer morning pick | ab84d0c, f96abd3, beabe2b, 654a939 | Numbers in DECISIONS.md. 10,500 random closets give the same outfits as before |
 
 Last full run: 432 of 432 on 98ad13e. The quick flick, which failed on an earlier build machine, passes here, also on b3b8eb9 (397 of 397).
 
 ## For the next session
 
-- **Start with item 30**, the daily record that learning needs. The user agreed on 2026-12-30 to build it next, before the side-by-side test (29) and tomorrow's outfit (12 to 14). They had thought it was built: only the wears are saved today. No code exists for it. Its database change (a new record kind) needs their yes.
-- For item 30: what was suggested, and by whom, is in `S.queue` (`n` and `why` mark a pick), `refill()` builds it, `change()` is a swap, `shuffle()` a shuffle, `wear()` the log, `newDay()` the turn of the day. The `kind` check on `records`, `COLLECTIONS` in `js/store.js`, and `KINDS` in `tests/cloud.mjs` list the record kinds. An older app ignores a kind it doesn't know. A new store in IndexedDB needs a version upgrade on the phone, which was never tried on Safari beyond version 2.
-- Items 46, 27 and 28 were released on 2026-12-30, around 22:35 Central. Nothing waits for clearance. Version `c2bb70e29513` is the one to look for in the live `sw.js`.
-- Checked live: the schedule is active, its call reached the function with a valid ticket, the function read the real closet and answered `hour` (22:33). So pg_cron, pg_net, the ticket and `auth.sessions` work.
-- **Not seen yet, look at this first:** whether a real pick was made. In the database: the settings record `pick`, `daily_usage` with kind `pick`, photos ending in `-s` in the bucket, `net._http_response` (kept for 6 hours) and `cron.job_run_details`. In the function's log, the line `tick` says how many pictures were seen. Then ask the user how good the outfits are, and measure what one costs. The estimate is 4 cents.
-- If the picks are poor, better instructions or another model come before learning.
-- To stop the schedule: `select cron.unschedule('valet-morning-pick')`, with the user's yes.
-- Items 44, 45 and 47, with the greeting, went live on 2026-12-30 after the user's yes. Ask how the greeting, the temperature, the home city search and the names look on the phone.
-- Publishing: on 2026-12-30 GitHub's queue held a release back for hours. Restarting the job didn't help. A new empty commit on `main`, with the user's yes, ran at once. Check `VERSION` in the live `sw.js` before saying that something is live.
-- Ask the user whether any of their pieces reads badly. The names were never tried on their real closet, only on made-up ones.
-- Adding many photos, the suitcase and function version 8 went live on 2026-12-30. The user is trying them and hasn't reported yet. Ask what went wrong, how many photos were added at once, how long it took, and whether anything stutters.
-- Seen in the live database on 2026-12-30, 07:40 Central: 13 pieces, all with a profile, none unfinished and none on the check list. 1 trip and 2 wears have arrived. So items 15 and 26 work with the real account and the real Gemini. Whether the 5 new pieces came as one batch is not known.
-- Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
-- Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
-- Not in the repo on purpose: the 7 test photos (item 4 needs the user to attach them again) and the access code (needed for live checks in item 3).
-- Check what is waiting with `git log origin/main..origin/agent/work`.
+- **Waiting for clearance: everything on `agent/work` since 1eaebef.** Order: migration 0004, then the function (12 files, see CLAUDE.md), then `main`.
+- After the deploy, read the `pick` line in the function's log: `ms`, `thought`, `attempts`. Thinking is now "low". Compare the outfits of the first mornings with those before.
+- Turn off Sample Clothes on the phone. While samples are at hand, no day is recorded, as SPEC says.
+- Then ask: do the questions in the morning (worn yesterday, which would you wear) annoy?
+- `agent/notification` holds the morning notification (proposed item 48), finished against stand-ins, on top of an older state. Release it apart from the rest: a key (`supabase/push-key.mjs`), a deploy, and a try on the iPhone. The sheet's spacing between the switch, the label and the note is too tight.
+- Items 48 to 53 in SPEC.md are Proposed. The user hasn't approved them.
+- To stop the schedule of the pick: `select cron.unschedule('valet-morning-pick')`, with the user's yes.
+- Publishing: on 2026-12-30 GitHub's queue held a release back for hours. A new empty commit on `main`, with the user's yes, ran at once. Check `VERSION` in the live `sw.js` before saying that something is live.
+- Still nobody has reported on: names of the real pieces, the greeting, adding many photos at once, the suitcase, a real style number, a product link, a listing page.
+- Not in the repo on purpose: the 7 test photos and the access code.
+- Tests: with two cores, `tests/batch.test.mjs` alone takes 14 minutes. Run it by itself.
 
 ## In progress
 
-- Items 24 and 25: built and live, no real store tried yet. Items 44, 45 and 47: live, nobody has reported yet. Items 27, 28 and 46: live, no real pick seen yet. Items 29 to 32: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
-- Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
-- Item 2: F1 and F2 are fixed with tests. F3 is open.
+- Items 24 and 25: built and live, no real store tried yet. Items 44, 45 and 47: live, nobody has reported yet. Item 43 needs a real trip. Item 34 needs the user's phone and eye.
 - Item 7: built. Its color rule is looser than SPEC says, see Blocked.
-- Item 26: live since 2026-12-30. All 13 real pieces have a profile.
-- Items 12 and 13: weather per day and city exists for trips. The Today and Tomorrow choice doesn't.
-- Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
-- Items 15 to 17: live. Pieces, photos and settings reached the real account, and outsiders are refused. Wears and a trip arrived too. Not yet seen live: offline changes sent later, and a restore on a fresh phone.
-- Item 3: tag and studio work live. Lookup has not been tried. Style is replaced by `pick` and `taste`.
+- Items 15 to 17: live. Not yet seen live: offline changes sent later, and a restore on a fresh phone.
+- Item 3: tag, studio, pick and taste work live. Lookup has not been tried.
 - Items 18 and 19: pass in a resized browser. Not yet confirmed on the phone.
-- Item 20: open sideways has even columns and nothing on the fold on Today, the Closet grid, the trip bag and trip cards. Still open: open upright (the fold runs across the middle), the Also pack rows, Delete Trip, the empty Trips drawing, and a piece opening beside the grid.
-- Item 21: outfit, open sheet and typed text are kept. Scroll position and photos in progress are not tested.
+- Item 20: still open: open upright (the fold runs across the middle), the Also pack rows, Delete Trip, the empty Trips drawing, and a piece opening beside the grid (way in DECISIONS.md).
+- Item 21: the search and the place in the Closet are kept now. Photos in progress while the phone opens or closes are not tested.
+- Item 32: when no habit is in force and the model marks no stretch, there is none. SPEC says always.
 
 Small leftovers from the reviews:
-- After three picks in a day, a changed style counts from the next morning, and nothing says so.
+- With two phones, a Change Trip sheet that was left open writes its old length back, and closing the bag on one phone while the other changes the trip can leave it unpacked. The last one wins.
+- A phone still on the version before the daily record skips the days of another phone for good. The account has them.
+- The access code should be long and random: guesses aren't counted (why: DECISIONS.md).
 - "Picked for your style" takes room from the reason when closed sideways, where it scrolls.
-- A trip's city, dates and length can't be changed after it is made, except by staying longer. Not in SPEC, worth proposing.
 - A saved name with a pattern and two color words, like "Navy Blue Striped Shirt", stays as it is when the color is corrected. The form shows it, so it can be retyped.
 - At 150% text, closed sideways, the plan labels touch.
 - A photo that the account can never deliver to a second phone keeps its piece waiting, and it is never listed.
@@ -93,11 +88,10 @@ Small leftovers from the reviews:
 - At 594x368, the Shoes choice in the Weather sheet needs scrolling.
 - At 594x368, nothing shows that the reason scrolls. A fade at the bottom edge would help.
 - Open sideways, a sheet caught while it is still appearing turns solid at once.
-- Closed sideways, the "Logged for today" message covers part of Shuffle for 6 seconds.
 
 ## Next
 
-Item 30, then 29, then 12 to 14.
+The user's clearance. Then item 11 with more real pieces, and what the first mornings show.
 
 ## Blocked
 

@@ -22,13 +22,15 @@ Recording (30)
 
 Tomorrow (12 to 14)
 - The date is the control. A second row or a pill pair took room from the clothes in the small poses.
-- The outfit for tomorrow is a settings record of its own, `planned`, because the main settings are sent whole. The next day it goes ahead of the pick and the rules. If it no longer works, Today says why.
+- The outfit for tomorrow is a settings record of its own, because the main settings are sent whole. There are two, `planned0` and `planned1`, on alternating days: with one, choosing for tomorrow erased today's, and the next morning's question logged an outfit never worn (found by the reviewer). The next day it goes ahead of the pick and the rules. If it no longer works, Today says why.
 - Gemini isn't asked about tomorrow. The rules suggest, the user chooses.
 
 The side-by-side test (29)
 - A morning counts only when the chosen outfit was also logged as worn. That follows SPEC ("neither is worn" doesn't count) and cancels mis-taps.
 - Sides follow from the date and the occasion and are not stored, so every phone shows the same. For the rest of that day the occasion shows no "Today's pick" and no reason from Gemini, because that would teach whose taste is whose.
 - On by default, one tap to skip, a switch in Settings, and it ends by itself after 20. The score is not shown before.
+- The pair is decided once a morning. If the rules' outfit was seen alone first, or on the evening before under Tomorrow, there is no pair, because its owner would be known. The price: someone who looks at tomorrow every evening needs far longer than 20 mornings.
+- A win counts only if the top and the bottom that were worn are the same.
 
 Learning (31, 32)
 - Only what the user changed counts, against what was at hand. Wearing what was suggested teaches nothing, or Valet would learn from itself.

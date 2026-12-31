@@ -55,7 +55,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - On screen a piece is called `called(it)`, never `it.name`, which is only what was saved. `typed: true` marks the user's own words. An element with `data-name` gets two lines, and `fitNames()` shortens what needs more.
 - First name and home city are settings records of their own (`S.me`, `saveMe()`), apart from `main`. A record is sent to the account whole, so what must not be undone by another phone needs its own. Put the name in a line with `you()`, once per screen. On Today that line is the greeting, `hello()`.
 - Today's forecast at home is `sky`, kept on the phone only (`valet-sky`) and never saved to the account. A temperature the user sets by hand is saved, and counts for that day. `tempNow()` chooses.
-- The outfit chosen for tomorrow is the settings record `planned`, apart from `main`. `viewDay()` is the day on screen, `trip()` and `wearable()` take a day.
+- The outfit chosen for tomorrow is a settings record, `planned0` or `planned1` on alternating days, apart from `main`. Read it with `plannedOn()`. `viewDay()` is the day on screen, `trip()` and `wearable()` take a day.
 - Only what the user changed teaches a habit, never a suggestion they accepted. What counts for a worn outfit is `wears`, not the daily record.
 - Nothing on screen may tell whose outfit is whose while the side-by-side test runs (`duel()`).
 - Pictures in grids and lists use the phone's own small copies, `store.grid()`. They sit in `meta`, and are never uploaded or backed up.
