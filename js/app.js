@@ -132,7 +132,7 @@ function slide(from, to) {
 }
 const appear = el => el && !still() && el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.25, 0.05, 0.1, 1)' });
 function go(tab, keep) {
-  const same = S.tab === tab; if (!same) settled();
+  const same = S.tab === tab; if (!same) { chain = null; quiet(); glimpse = null; drawnKey = ''; }
   if (tab === 'trips' && !keep) S.trip = null; if (tab === 'settings' && store) count();
   S.tab = tab; document.body.dataset.tab = tab; drawDock(); render(); scrollTo(0, 0);
   if (!same) appear(view);
@@ -174,7 +174,7 @@ function refill(keep = false) {
   const told = !S.ahead && testNow(), found = told && told.plan === S.plan && !S.around ? ['left', 'right'].map(k => S.queue.find(q => days.alike(q.pieces.map(i => i.id), told[k].ids))) : []; // the answer of the side-by-side test stands for the day
   if (found[0] && told.chosen === 'left' || found[1] && told.chosen === 'right') { const q = found[+(told.chosen === 'right')]; first(q.pieces); } else if (told?.chosen === 'neither') S.queue = [...S.queue.filter(q => !found.includes(q)), ...found.filter(Boolean)];
   S.pair = picks.length && rules.length && !own && !plan?.mine && !sameSet(picks[0].pieces, rules[0]) ? { agent: picks[0].pieces, rules: rules[0] } : null;
-  S.at = 0;
+  S.at = 0; if (!keep) trail = {};
   if (!keep) S.outfit = S.queue[0]?.pieces || null;
 }
 // The outfit that was chosen for a day on the evening before. A record of its own, `planned`: day, plan, ids, temp (what was expected then) and at.
@@ -303,7 +303,7 @@ function drawToday() {
 // For 20 mornings Today first shows the agent's first pick and the rules' first pick, and doesn't say which is which. `score` is how far that is: null until it was counted.
 let score = null;
 const testNow = () => S.test?.day === today() ? S.test : days.tested(days.whole(S.days, today()));
-async function count() { const was = JSON.stringify(score); try { score = days.verdict(await store.every('days')); } catch (e) { console.warn('days', e); } if (JSON.stringify(score) !== was) { if (S.tab === 'settings' && !sheet.open) render(); else if (S.tab === 'today') captions(); } }
+async function count() { const was = JSON.stringify(score); try { score = days.verdict(await store.every('days'), S.wears); } catch (e) { console.warn('days', e); } if (JSON.stringify(score) !== was) { if (S.tab === 'settings' && !sheet.open) render(); else if (S.tab === 'today') captions(); } }
 // Whether this is a morning for it: early in the day, before anything was logged, chosen the evening before, or changed on any phone.
 function comparing() {
   const h = new Date().getHours(), d = days.whole(S.days, today());
@@ -312,7 +312,7 @@ function comparing() {
 // The two outfits, or null. An occasion of which an outfit was on screen already is left out: whoever saw that one knows that it isn't the new pick.
 function duel() {
   if (!S.pair || !revealed || touched() || !comparing()) return null;
-  if ([...firstSeen.keys()].some(k => k.startsWith(`${today()},${S.plan},`)) || days.whole(S.days, today())?.shown.some(o => o.plan === S.plan)) return null;
+  if ([...firstSeen.keys()].some(k => k.startsWith(`${shown},${S.plan},`)) || days.whole(S.days, today())?.shown.some(o => o.plan === S.plan)) return null;
   const [a, b] = ['agent', 'rules'].map(by => ({ by, pieces: ORDER.flatMap(c => S.pair[by].filter(i => i.category === c)) })); return days.agentLeft(today(), S.plan) ? { left: a, right: b } : { left: b, right: a };
 }
 function drawPair(lead, two) { // nothing in here may tell the two apart, for the eye, the ear or a look at the page
@@ -428,7 +428,7 @@ async function choose() {
 }
 function shuffle() {
   if (S.queue.length < 2) return toast('That’s the only outfit your closet makes for this. Add a few pieces for more.');
-  const plan = S.plan; if (live()) record(d => days.shuffled(d, plan)); S.at = (S.at + 1) % S.queue.length; show(S.queue[S.at].pieces);
+  const plan = S.plan; stood(); if (live()) record(d => days.shuffled(d, plan)); S.at = (S.at + 1) % S.queue.length; show(S.queue[S.at].pieces);
 }
 // Logging an outfit: the pieces take a small knock one after another, and the check lands on the button.
 function worn() {
@@ -440,23 +440,24 @@ function worn() {
 const eveningOf = w => w?.plan === 'evening';
 async function wear() {
   if (S.ahead) return choose();
-  const day = today(), before = S.wears.get(day), from = source(), tell = () => logged(day, from); settled();
+  stood(); const day = today(), before = S.wears.get(day), from = source(), tell = who => logged(day, who); settled();
   if (wornNow()) {
     if (before.also?.length) { const back = { ids: before.also, at: before.at, plan: eveningOf(before) ? 'work' : 'evening' }; S.wears.set(day, back); tell(); captions(); return write(() => store.set('wears', day, back)); }
     S.wears.delete(day); tell(); captions(); return write(() => store.remove('wears', day));
   }
   // A day has room for two outfits, one of them for the evening. Choosing again for the same part of the day corrects it.
   const also = before && eveningOf(before) !== (S.plan === 'evening') ? before.ids : before?.also, log = { ids: S.outfit.map(i => i.id), at: new Date().toISOString(), plan: S.plan, ...(also?.length && { also }) };
-  S.wears.set(day, log); tell(); captions(); worn();
+  S.wears.set(day, log); tell(from); captions(); worn();
   if (await write(() => store.set('wears', day, log)) === false) return;
   toast('Logged for today', 'Undo', () => { before ? S.wears.set(day, before) : S.wears.delete(day); tell(); captions(); write(() => before ? store.set('wears', day, before) : store.remove('wears', day)); });
 }
 
 /* What happened today, for the suggestions to learn from (js/days.js) */
+// What is on screen belongs to `shown`, the day that was drawn. Just after midnight that is still the day before.
 // Changes wait here for a moment and are saved together, a few seconds later or when Valet is left. Each is applied to the record as it is saved then.
 const notes = []; let noteTimer = 0, lastAt = 0, drawnKey = '';
 const stamp = () => lastAt = Math.max(Date.now(), lastAt + 1);
-const record = (step, day = today()) => { notes.push([day, step]); noteTimer ||= setTimeout(flush, 4000); };
+const record = (step, day = shown) => { notes.push([day, step]); noteTimer ||= setTimeout(flush, 4000); };
 async function flush() {
   clearTimeout(noteTimer); noteTimer = 0; if (!store || !notes.length) return; const all = notes.splice(0);
   for (const day of new Set(all.map(n => n[0]))) {
@@ -470,47 +471,55 @@ const real = () => S.loaded && revealed && !wearable().some(i => i.sample), live
 // Who put the outfit on screen together, and its rank among theirs. The queue can change behind it, when a pick arrives late, so what it was first shown as counts.
 const firstSeen = new Map();
 function source() {
-  const q = S.queue[S.at], ids = (S.outfit || []).map(i => i.id), key = [today(), S.plan, ...ids].join();
-  if (q && S.outfit && (q.planned || !q.mine) && sameSet(q.pieces, S.outfit)) firstSeen.set(key, q.planned ? { by: 'planned' } : q.n ? { by: 'agent', n: q.n } : { by: 'rules', ...(q.r && { n: q.r }) });
-  const was = firstSeen.get(key) || S.days.get(days.partId(today(), phone()))?.shown?.find(o => o.plan === S.plan && days.alike(o.ids, ids)); // that is from before Valet was opened again
+  const q = S.queue[S.at], ids = (S.outfit || []).map(i => i.id), key = [shown, S.plan, ...ids].join();
+  const was = q && S.outfit && (q.planned || !q.mine) && sameSet(q.pieces, S.outfit) ? q.planned ? { by: 'planned' } : q.n ? { by: 'agent', n: q.n } : { by: 'rules', n: q.r } : firstSeen.get(key) || S.days.get(days.partId(shown, phone()))?.shown?.find(o => o.plan === S.plan && days.alike(o.ids, ids)); // that is from before Valet was opened again
   return was?.by ? { by: was.by, ...(was.n && { n: was.n }) } : { by: 'user' };
 }
-// Notes the outfit on screen, if it is another than before.
+// Notes the outfit on screen, if it is another than before, once it has stood for a few seconds, was touched, or Valet is left with it. One that only
+// flashed, until a forecast or a pick came in, was no suggestion.
+const STAND = 3000; let glimpse = null, standTimer;
 function note() {
-  if (!live() || S.tab !== 'today' || document.hidden || shown !== today() || !S.outfit || !$('.hero')) return;
-  const key = [today(), S.plan, S.temp, S.where, ...S.outfit.map(i => i.id)].join(); if (key === drawnKey) return; drawnKey = key;
-  const [id, t] = trip() || [], w = t?.in ? t.weather.days[today()] : skyNow(), from = source();
-  const how = { place: t?.in ? { id, type: t.type } : 'home', temp: S.temp, rain: w?.rain ?? null, hand: t?.in ? !!w?.hand : handNow(), had: wearable().filter(i => !i.laundry).map(i => i.id) };
-  const look = { at: from.by === 'user' && chain ? chain.at : stamp(), ...from, plan: S.plan, temp: S.temp, ids: S.outfit.map(i => i.id), ...(S.around && { around: S.around }) };
-  record(d => days.saw(d, look, how));
+  if (!live() || S.tab !== 'today' || document.hidden || !S.outfit || !$('.hero')) return;
+  const key = [shown, S.plan, S.temp, S.where, ...S.outfit.map(i => i.id)].join(); if (key === drawnKey) return; drawnKey = key;
+  const [id, t] = trip(shown) || [], w = t?.in ? t.weather.days[shown] : skyNow(), from = source();
+  const how = { place: t?.in ? { id, type: t.type } : 'home', temp: S.temp, ...(shown === today() && { rain: w?.rain ?? null, hand: t?.in ? !!w?.hand : handNow() }), had: wearable().filter(i => !i.laundry).map(i => i.id) };
+  const look = { at: from.by === 'user' && chain ? chain.seen : stamp(), ...from, plan: S.plan, temp: S.temp, ids: S.outfit.map(i => i.id), ...(S.around && { around: S.around }) };
+  glimpse = { day: shown, key: [shown, S.plan, ...look.ids].join(), from, step: d => days.saw(d, look, how) }; clearTimeout(standTimer); if (chain) stood(); else standTimer = setTimeout(stood, STAND);
 }
-// Swiping on through six tops is one swap, from the first to the one that is kept. `chain` is the one under way.
-let chain = null, asking = null, doubtTimer;
+function stood() { const g = glimpse; glimpse = null; clearTimeout(standTimer); if (!g) return; if (g.from.by !== 'user') firstSeen.set(g.key, g.from); record(g.step, g.day); }
+for (const t of ['pointerdown', 'keydown']) view.addEventListener(t, stood, true);
+// Swiping on through six tops is one swap, from the first to the one that is kept, also when the shoes were changed in between. `trail` holds the last
+// swap of each kind of piece in this outfit, and `chain` the run of swipes under way: `seen` is what its outfits are noted as, one in place of the other.
+let chain = null, trail = {}, asking = null, doubtTimer;
 function exchanged(cat, was, it) {
-  const on = chain?.cat === cat && chain.to === was.id; quiet(); if (!live()) return;
-  const s = chain = { ...(on ? chain : { at: stamp(), plan: S.plan, cat, from: was.id }), to: it.id }; record(d => days.swapped(d, s));
-  if (s.from === s.to) return void (chain = null); // back where it was
-  const first = byId(s.from), why = first ? days.doubts(first, it) : []; if (why.length) doubtTimer = setTimeout(ask, 900, s, why);
+  quiet(); if (!live()) return; stood();
+  const last = trail[cat]?.s.to === was.id ? trail[cat] : null, more = last && !last.s.why, over = more ? last.over : last?.s, back = over?.from === it.id; // `over`: the swap before this one, which ended with an answer
+  const s = { ...(more ? last.s : { at: stamp(), plan: S.plan, cat, from: was.id }), to: it.id }, seen = chain?.cat === cat && last ? chain.seen : more ? stamp() : s.at;
+  record(d => { const next = days.swapped(d, back ? { ...s, to: s.from } : s, seen); return back ? days.swapped(next, { ...over, to: over.from }, seen) : next; });
+  if (back || s.from === s.to) { delete trail[cat]; return void (chain = null); } // back where it was
+  trail[cat] = { s, over }; chain = { cat, seen, s }; const first = byId(s.from), why = first ? days.doubts(first, it) : []; if (why.length) doubtTimer = setTimeout(ask, 900, s, why);
 }
 // Asks why, where the reason stands, for as long as Undo would show. Nothing moves, and nothing has to be answered.
 function ask(s, why) {
   if (pressing) return void (doubtTimer = setTimeout(ask, 300, s, why));
-  const row = $('.doubts'); if (s !== chain || !row || sheet.open || document.hidden) return; asking = s;
+  const row = $('.doubts'); if (s !== chain?.s || !row || sheet.open || document.hidden) return; asking = s;
   row.innerHTML = `<span aria-hidden="true">Why?</span>${why.map(w => `<button type="button" class="pill" data-do="doubt" data-why="${w}">${days.WHY[w]}</button>`).join('')}`; row.hidden = false; appear(row);
   doubtTimer = setTimeout(quiet, 6000);
 }
 function quiet() { clearTimeout(doubtTimer); asking = null; const row = $('.doubts'); if (row) row.hidden = true; }
-function settled() { chain = null; quiet(); } // the user went on to something else
+function because(w) { const s = asking; chain = null; quiet(); if (!s) return; if (trail[s.cat]?.s === s) s.why = w; record(d => days.because(d, s.at, w)); }
+function settled() { chain = null; trail = {}; quiet(); } // the user went on to something else
 // The day's log changed. `from` is who had suggested the outfit.
 function logged(day, from) { const w = S.wears.get(day), now = { at: stamp(), ...from }; if (real()) record(d => days.wore(d, w, now), day); }
 
 /* Did you wear this? */
+const heardToday = () => !!S.heard && dayKey(new Date(S.heard)) === today(); // read from the account since this day began
 // The last day Valet was open with the user's own clothes, when nothing was logged. Asked once, about the last outfit on screen.
 function unlogged() {
-  if (!S.loaded || new Date().getHours() < FROM_HOUR || account() && !S.heard) return null; // another phone may know
+  if (!S.loaded || new Date().getHours() < FROM_HOUR || account() && !heardToday()) return null; // another phone may know
   const day = [...S.days.keys()].map(days.dayOf).filter(d => d && d < today()).sort().at(-1); if (!day || daysBetween(day, today()) > 7 || S.wears.has(day)) return null;
   const d = days.whole(S.days, day), look = d.shown.at(-1), on = !d.asked && S.answered !== day && look?.ids.map(byId);
-  return on && on.every(i => i && !i.sample) && ['top', 'bottom'].every(c => on.some(i => i.category === c)) ? { day, look, on } : null;
+  return on && on.every(i => i && !i.sample) && ['top', 'bottom'].every(c => on.some(i => i.category === c)) ? { day, look, on, place: d.place } : null;
 }
 const wornWhen = day => daysBetween(day, today()) === 1 ? 'yesterday' : `on ${fromKey(day).toLocaleDateString('en-US', { weekday: 'long' })}`;
 function wornLine() {
@@ -524,15 +533,15 @@ function wornSheet() {
 }
 function replied(day, on = true, no = false) { S.answered = on ? day : ''; record(d => days.answered(d, on, no), day); return flush(); }
 async function answerWorn(yes) {
-  const q = unlogged(); if (!q) return closeSheet(); const { day, look } = q, when = wornWhen(day);
+  const q = unlogged(); if (!q) return closeSheet(); const { day, look, place } = q, when = wornWhen(day);
   replied(day, true, !yes); if (sheet.open) closeSheet();
   if (!yes) { captions(); return toast(`Not worn ${when}`, 'Undo', () => { replied(day, false); captions(); }); }
   // As if it had been logged then: dated that day, and to the wash if that suitcase was unpacked since.
-  const log = { ids: look.ids, at: new Date(look.at).toISOString(), plan: look.plan }, away = [...S.trips.values()].find(t => t.in && t.home && !t.off && t.start <= day && day <= bag.lastDay(t)), home = away && new Set(bag.inside(away));
+  const log = { ids: look.ids, at: new Date(look.at).toISOString(), plan: look.plan, late: true }, t = S.trips.get(place.id), home = t?.in && t.home && !t.off && new Set(bag.inside(t));
   const wash = home ? q.on.filter(i => home.has(i.id) && !i.laundry && ['top', 'bottom'].includes(i.category)) : [], laundry = on => { for (const { id, ...it } of wash) { S.own.set(id, { ...it, laundry: on }); store.edit('items', id, now => ({ ...(now || it), laundry: on })).catch(console.error); } itemCache = null; };
   const put = w => { w ? S.wears.set(day, w) : S.wears.delete(day); const at = stamp(); record(d => days.wore(d, w, { at, by: look.by, n: look.n }), day); laundry(!!w); if (home || trip()?.[1].in) rethink(); else captions(); };
-  put(log); if (await write(() => store.set('wears', day, log)) === false) return; flush();
-  toast(`Logged for ${when.replace('on ', '')}`, 'Undo', () => { put(); replied(day, false); captions(); write(() => store.remove('wears', day)); });
+  put(log); if (await write(() => store.edit('wears', day, now => now ? undefined : log)) === false) return; flush();
+  toast(`Logged for ${when.replace('on ', '')}`, 'Undo', () => { if (!S.wears.get(day)?.late) return; put(); replied(day, false); captions(); write(() => store.remove('wears', day)); }); // unless a real log came in meanwhile
 }
 // What was worn can't be suggested any more, because it is in the wash, or was the top of another day on this trip. The outfit on screen stays if it can.
 function rethink() {
@@ -1409,7 +1418,7 @@ async function importAll(file) {
 
 /* Events */
 const DO = {
-  close: () => dismiss(), 'wore-yes': () => answerWorn(true), 'wore-no': () => answerWorn(false), 'wore-look': wornSheet, doubt(b) { const s = asking; settled(); if (s) record(d => days.because(d, s.at, b.dataset.why)); },
+  close: () => dismiss(), 'wore-yes': () => answerWorn(true), 'wore-no': () => answerWorn(false), 'wore-look': wornSheet, doubt: b => because(b.dataset.why),
   weather: weatherSheet, locate: () => S.ahead ? skyAhead(true) : locate(), day: () => turn(!S.ahead), prefer, blind(b) { const off = S.me.blind === false; saveMe({ blind: off }); b.setAttribute('aria-checked', off); render(); }, 'blind-end'() { saveMe({ blind: 'seen' }); go('settings'); }, shuffle, wear,
   'my-style': styleSheet, 'style-clear'() { toast('Your style is cleared', 'Undo', setStyle('')); },
   async 'style-guess'(b) {
@@ -1546,9 +1555,11 @@ function ambient() {
 setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
 // Valet can stay open for days. When it is looked at on another day than the one drawn, it starts that day.
 let shown = today(); const skiesAhead = () => { for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id); };
-function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); S.ahead = false; S.other = null; back = returned(); readPick(); S.where = null; weatherToday(true); count(); if (hold()) { revealed = false; delete document.body.dataset.ready; setTimeout(reveal, 2500); } refill(); render(); skiesAhead(); askPick(); }
-setInterval(newDay, 6e4); document.addEventListener('visibilitychange', () => { newDay(); if (!document.hidden && S.loaded && !skyNow()) weatherToday(true); if (!document.hidden && S.ahead) skyAhead(); }); // a phone that was locked in the middle of asking asks again
-document.addEventListener('visibilitychange', () => document.hidden ? flush() : note()); addEventListener('pagehide', flush); // an iPhone stops a web app soon after it is left
+function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); S.ahead = false; S.other = null; back = returned(); if (account() && !heardToday()) sync?.now(); readPick(); S.where = null; weatherToday(true); count(); if (hold()) { revealed = false; delete document.body.dataset.ready; setTimeout(reveal, 2500); } refill(); render(); skiesAhead(); askPick(); }
+// What the card asks can change with the hour: nothing is asked before 4 AM.
+const relined = () => { if (!document.hidden && S.loaded && S.tab === 'today' && $('.say') && caseLine() !== S.line) later(); };
+setInterval(() => { newDay(); relined(); }, 6e4); document.addEventListener('visibilitychange', () => { newDay(); if (!document.hidden && S.loaded && !skyNow()) weatherToday(true); if (!document.hidden && S.ahead) skyAhead(); }); // a phone that was locked in the middle of asking asks again
+const parted = () => { stood(); flush(); }; document.addEventListener('visibilitychange', () => { if (document.hidden) return parted(); note(); relined(); }); addEventListener('pagehide', parted); // an iPhone stops a web app soon after it is left
 
 /* Start */
 const learn = list => Promise.all(list.flatMap(i => face(i) && !urls.has(face(i)) ? [store.photoUrl(face(i)).then(u => { if (u) urls.set(face(i), u); return !!u; }, () => false)] : []));
@@ -1596,7 +1607,7 @@ window.valetStarted = true; // index.html steps in when this line is never reach
 const ready = (async () => {
   store = await openStore(onChange, { onBlocked: () => toast('Close other Valet tabs so it can finish updating.') });
   await learn([...S.own.values()]);
-  score = days.verdict(await store.every('days').catch(() => [])); useSettings();
+  score = days.verdict(await store.every('days').catch(() => []), S.wears); useSettings();
   itemCache = null; refill();
   const w = S.wears.get(today()), on = w && w.ids.map(byId).filter(Boolean);
   if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) { S.outfit = on; if (PLANS[w.plan]) S.plan = w.plan; }
@@ -1613,7 +1624,7 @@ ready.then(() => {
   batch.start().catch(console.error);
   skiesAhead();
   weatherToday(); addEventListener('online', () => { if (!skyNow()) weatherToday(); });
-  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(); S.heard = Date.now(); if (late) { count(); batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } setTimeout(reveal, 20); if (geminiOff() && S.me.gemini === undefined) saveMe({ gemini: false }); }, onStatus(s) {
+  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(), early = !heardToday(); S.heard = Date.now(); if (early) relined(); if (late) { count(); batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } setTimeout(reveal, 20); if (geminiOff() && S.me.gemini === undefined) saveMe({ gemini: false }); }, onStatus(s) {
     S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
     if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
     if (s.state === 'saved') setTimeout(askPick);

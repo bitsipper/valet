@@ -139,6 +139,10 @@ function server({ record = null, now = '2027-03-10T20:07:00Z', answer = { senten
   });
   s.go = () => refreshHabits(s.deps()); s.ring = () => ring(s.deps()); s.later = d => { s.now = new Date(Date.parse(s.now) + d * 864e5).toISOString(); }; return s;
 }
+test('What was worn is read from the logs, also when the days have lost it or believed something else', () => {
+  const want = learn(LIVED.records, CLOSET, LIVED.wears, '2027-03-07'), logs = LIVED.records.flatMap(([id, d]) => { const w = d.worn.at(-1); return w ? [[id.slice(0, 10), { ids: w.ids, plan: w.plan }]] : []; }); assert.ok(want.length);
+  assert.deepEqual(learn(LIVED.records.map(([id, d]) => [id, { ...d, worn: [], wornAt: 0 }]), CLOSET, logs, '2027-03-07'), want); assert.deepEqual(learn(LIVED.records.map(([id, d]) => [id, { ...d, worn: d.worn.map(w => ({ ...w, ids: d.shown[0].ids })) }]), CLOSET, logs, '2027-03-07'), want);
+});
 test('Once a week the server writes the summary from the habits, not from the days', async () => {
   const s = server({ answer: { sentences: [{ about: [1], text: 'Wrong on purpose.' }] } }), got = await s.go(); assert.ok(got.habits > 0); assert.equal(got.by, 'rules'); assert.equal(s.asked.length, 1); assert.doesNotMatch(s.asked[0].text, /2027|trousers\d|sneakers\d|#/); assert.match(s.asked[0].text, /\n1: You usually .* at work\.\n/); assert.ok(s.asked[0].text.length < 2500); const v = s.record.value; assert.deepEqual([v.by, v.at, v.until, v.since], ['rules', Date.parse(s.now), '2027-03-07', '']); assert.match(v.text, /at work\.$/); assert.ok(v.text.length <= 600);
   assert.deepEqual(await s.go(), { skipped: 'recent' }); s.later(8); assert.deepEqual(await s.go(), { skipped: 'nothing new' }); assert.equal(s.read, 1, 'the days are only read when it is time'); assert.equal(s.asked.length, 1); assert.deepEqual(s.log.map(l => [l.by, l.code, l.wrote]), [['habits', 'ok', 'rules']]);
