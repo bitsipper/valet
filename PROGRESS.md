@@ -51,6 +51,8 @@ Last full run: 396 of 397 on ec2c5ed. The one failure is the quick flick, see be
 
 - Items 44, 45 and 47, with the greeting, went live on 2026-12-30 after the user's yes. App files only, the function and the database didn't change. Nothing is waiting for clearance. Ask how the greeting, the temperature, the home city search and the names look on the phone.
 - Next: items 46, 27 and 28. No code is written for them.
+- For item 27, reuse what the greeting built in `js/app.js`: `settle()` already knows when an outfit is the user's own and must stay, `tempNow()` and `skyNow()` give the day's temperature and rain, and `whereabouts()` runs when home or the suitcase changes. A pick that arrives late has the same traps that the reviews found there: an outdated answer, a request that hangs overnight, and two phones.
+- Publishing: on 2026-12-30 GitHub's queue held a release back for hours. Restarting the job didn't help. A new empty commit on `main`, with the user's yes, ran at once. Check `VERSION` in the live `sw.js` before saying that something is live.
 - Ask the user whether any of their pieces reads badly. The names were never tried on their real closet, only on made-up ones.
 - The quick flick test fails on this build machine every time, also on older commits. It passed on 2026-12-30 elsewhere. Look into it before trusting it either way.
 - Adding many photos, the suitcase and function version 8 went live on 2026-12-30. The user is trying them and hasn't reported yet. Ask what went wrong, how many photos were added at once, how long it took, and whether anything stutters.
