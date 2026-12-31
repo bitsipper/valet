@@ -3,7 +3,7 @@
 // A trip: place, city (name, region, lat, lon) or none, start, days, type, plans (one per day: { plan, evening }), weather ({ at, days }),
 // looks ({ date, plan, ids, mine }), ids (all that goes in the bag), extra and out (added and refused by the user), packed (what is ticked),
 // in (when the bag was confirmed), again (worn tops may repeat), set (layer and shoes while away), home (when it was unpacked) and off (never went).
-import { packTrip, score, wantsLayer } from './engine.js';
+import { fits, packTrip, score, wantsLayer } from './engine.js';
 import { addDays, daysBetween, saneCity } from './weather.js';
 
 export const TYPES = { business: { days: 3, plan: 'work', evenings: 0 }, leisure: { days: 4, plan: 'casual', evenings: 1 } };
@@ -98,4 +98,50 @@ export function stay(items, t) {
 // Tops and bottoms that were worn go to the wash. Shoes and coats come straight back, as they would at home.
 export function unpack(items, t, wears) { const worn = wornOn(t, wears), all = inside(t).map(id => items.find(i => i.id === id)).filter(Boolean), wash = all.filter(i => worn.has(i.id) && ['top', 'bottom'].includes(i.category)); return { wash, back: all.filter(i => !wash.includes(i)) }; }
 // Days whose weather moved so far since the outfits were chosen that they may be wrong.
-export const shifted = (t, was) => t.looks.filter(l => { const a = was.days[l.date]?.temp ?? t.temp, b = tempOn(t, l.date); return Math.abs(a - b) >= 12 || wantsLayer(a) !== wantsLayer(b) && Math.abs(a - b) >= 5; }).map(l => l.date);
+const far = (a, b) => Math.abs(a - b) >= 12 || wantsLayer(a) !== wantsLayer(b) && Math.abs(a - b) >= 5;
+export const shifted = (t, was) => t.looks.filter(l => far(was.days[l.date]?.temp ?? t.temp, tempOn(t, l.date))).map(l => l.date);
+
+/* Changing a trip after it was made */
+// The first and the last day that something from this suitcase was worn, or null. Those days happened, so the trip has to go on covering them.
+export function wornDays(t, wears) {
+  const have = new Set(inside(t)), days = [...wears].filter(([day, w]) => day >= t.start && day <= lastDay(t) && wornIds(w).some(i => have.has(i))).map(([day]) => day).sort();
+  return days.length ? { first: days[0], last: days.at(-1) } : null;
+}
+/** Another city, leaving date, length or type for a trip. `to` holds what changes: { city, place, start, days, type, temp, weather }, with `weather` as js/weather.js gives it
+ *  for the new city and days, or nothing when it couldn't be had. Returns { trip, lost, fresh }, or { why }: 'worn' when a day that was worn would fall out, 'past' when
+ *  all of it would be over, 'clothes' when nothing can be packed.
+ *    lost   days whose outfit the user had put together and that is gone, because the day is, or because it makes no sense there any more
+ *    fresh  nobody had touched this bag, so it was packed anew from scratch, and the app may do the same with its own planBag */
+export function change(owned, trips, id, to, { wears = new Map(), today }) {
+  const was = trips.get(id), start = to.start || was.start, days = Math.max(1, Math.min(30, to.days || was.days)), type = to.type || was.type, city = 'city' in to ? to.city : was.city, end = addDays(start, days - 1), worn = wornDays(was, wears);
+  if (worn && (start > worn.first || end < worn.last)) return { why: 'worn' };
+  if (!was.in && end < today) return { why: 'past' };
+  // A trip that moves takes its days along, the first stays the first. When it only grew or shrank, or something was worn, each date keeps what it had.
+  const dated = !!worn || start <= was.start && end >= lastDay(was) || start >= was.start && end <= lastDay(was), old = n => { const m = dated ? daysBetween(was.start, addDays(start, n)) : n; return m >= 0 && m < was.days ? m : -1; };
+  // What the user chose for a day stays. A day that was just what this type of trip begins with becomes what the new type begins with.
+  const usual = plansFor(was.type, was.days), next = plansFor(type, days), wasWorn = d => !!worn && d >= worn.first && d <= worn.last && wears.has(d);
+  const plans = next.map((p, n) => { const m = old(n), had = was.plans[m]; return !had ? { ...p, evening: false } : type === was.type || wasWorn(addDays(start, n)) || had.plan !== usual[m].plan || had.evening !== usual[m].evening ? had : p; });
+  const moved = 'city' in to && (city?.lat !== was.city?.lat || city?.lon !== was.city?.lon) || !city && 'place' in to && to.place !== was.place, sky = {};
+  for (let n = 0; n < days; n++) { const d = addDays(start, n), had = !moved && was.weather.days[d], w = had?.hand ? had : to.weather?.[d] || had; if (w) sky[d] = w; } // what was set by hand counts for that place and day
+  const t = { ...was, place: to.place || (moved && city?.name) || was.place, city, start, days, type, plans, temp: Math.round(num(to.temp, was.temp)), weather: { at: to.weather ? Date.now() : moved ? 0 : was.weather.at, days: sky }, moved: [] };
+
+  const here = new Set(inside(was)), can = new Map((was.in ? owned.filter(i => here.has(i.id)) : packable(owned, trips, start, today, id)).filter(i => !was.out.includes(i.id)).map(i => [i.id, i])), from = [...can.values()];
+  const ticked = from.filter(i => was.packed[i.id]).map(i => i.id), taken = spoken(trips, id, t), free = from.filter(i => !taken.has(i.id) || was.ids.includes(i.id)), all = l => l.map(i => can.get(i)).filter(Boolean);
+  const slots = plans.flatMap((p, n) => { const date = addDays(start, n), m = old(n), then = m < 0 ? '' : addDays(was.start, m); return [p.plan, ...(p.evening ? ['evening'] : [])].map(plan => ({ date, plan, then, had: then && was.looks.find(l => l.date === then && (l.plan === 'evening') === (plan === 'evening')) })); });
+  const holds = s => s.had && (wasWorn(s.date) || !s.had.mine && s.had.plan === s.plan && s.had.ids.every(i => can.has(i)) && !was.moved.includes(s.then) && !far(tempOn(was, s.then), tempOn(t, s.date)));
+  for (const s of slots) if (holds(s)) s.look = { ...s.had, date: s.date };
+  const fresh = !was.in && !was.edited && !ticked.length && !was.looks.some(l => l.mine) && slots.some(s => !s.look), bag = fresh && plan(free, t, was.seed) || fresh && plan(from, t, was.seed); if (bag) return { trip: bag, lost: [], fresh };
+
+  // The rest gets an outfit each, the dressiest first. What is in the bag for the other days is free, so it grows only when it has to. An outfit of the user's stays unless it is absurd there.
+  const rank = ['evening', 'work', 'casual'], used = () => [...slots.flatMap(s => s.look?.ids || []), ...wornOn(was, wears)], lost = [];
+  for (const s of slots.filter(s => !s.look).sort((a, b) => rank.indexOf(a.plan) - rank.indexOf(b.plan))) {
+    const at = { temp: tempOn(t, s.date), plan: s.plan }, busy = used(), have = was.in ? from : all([...new Set([...busy, ...was.extra, ...ticked])]);
+    const make = list => packTrip(list, { ...t, start: s.date, days: 1, plans: [{ plan: s.plan, evening: false }], temps: [at.temp], have, used: busy })?.looks[0], any = make(from), kind = free.length < from.length && make(free), best = kind && any && fits(all(kind.ids), at, all(any.ids)) ? kind : any;
+    const own = s.had?.mine && s.had.ids.every(i => can.has(i)) && (!best || fits(all(s.had.ids), at, all(best.ids)));
+    if (!own && !best && !was.in) return { why: 'clothes' };
+    s.look = own ? { ...s.had, date: s.date, plan: s.plan } : best; if (s.had?.mine && !own) lost.push(s.then);
+  }
+  for (const l of was.looks) if (l.mine && !lost.includes(l.date) && !slots.some(s => s.had === l)) lost.push(l.date);
+  const looks = slots.map(s => s.look).filter(Boolean), on = new Set(looks.flatMap(l => l.ids));
+  return { trip: withBag({ ...t, looks, extra: [...new Set([...was.extra, ...(was.in ? [] : ticked.filter(i => !on.has(i)))])] }, owned), lost: lost.sort(), fresh: false }; // what is ticked is in the suitcase already, so it stays on the list
+}

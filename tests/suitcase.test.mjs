@@ -113,3 +113,58 @@ test('Pieces that won’t be there for the next trip are known, and planned trip
   trips = new Map([['a', a], ['b', b]]); assert.deepEqual([...bag.spoken(trips, 'b', b)], a.ids); assert.equal(bag.spoken(trips, 'b', { ...b, start: '2027-01-11' }).size, 0); assert.equal(bag.elsewhere(trips, 'b', a.ids), null);
 });
 test('Odd values in a saved trip are cleaned', () => { for (const moved of ['x', 3, [1, '<b>', '2027-01-05']]) { const t = bag.saneTrip({ ...base(), moved, seed: 'x', looks: [{ date: '2030-01-01', plan: 'work', ids: [] }] }); assert.ok(Array.isArray(t.moved)); assert.ok(t.moved.every(d => d === '2027-01-05')); assert.equal(t.seed, 0); assert.equal(t.looks.length, 0); } });
+
+/* Changing a trip after it was made */
+const NOW = '2026-12-30', edit = (t, to, more = {}) => bag.change(items, new Map([['a', t], ...(more.trips || [])]), 'a', to, { today: NOW, ...more }), dates = t => t.looks.map(l => l.date.slice(-2)).join(' '), own = (t, n) => { const top = tops(t)[n]; return bag.swapIn(items, t, n, top, bag.others(items, t, n, top)[0].id); };
+const sound = t => { const c = bag.saneTrip(t); assert.deepEqual(c.looks.length, t.looks.length); assert.equal(t.plans.length, t.days); for (const l of t.looks) { assert.ok(l.ids.every(i => t.ids.includes(i))); assert.equal(l.ids.filter(i => cat(i) === 'top').length, 1); } assert.equal(t.looks.length, t.plans.reduce((n, p) => n + 1 + p.evening, 0)); assert.ok(t.ids.filter(i => cat(i) === 'shoes').length <= 2); };
+test('Changing nothing changes nothing, and another name for the place only that', () => {
+  for (const t of [bag.plan(items, base()), own(bag.plan(items, base()), 1), packed(bag.plan(items, base()))]) { const r = edit(t, {}); assert.deepEqual([r.lost, r.trip.looks, r.trip.ids, r.trip.packed], [[], t.looks, t.ids, t.packed]); const n = edit(t, { place: 'Golden' }); assert.deepEqual([n.trip.place, n.trip.looks], ['Golden', t.looks]); }
+});
+test('A trip that moves takes its outfits along, also the ones the user put together', () => {
+  const t = own(bag.plan(items, base()), 1), r = edit(t, { start: '2027-01-12' }).trip; sound(r); assert.equal(dates(r), '12 13 14'); assert.deepEqual(r.looks.map(l => l.ids), t.looks.map(l => l.ids)); assert.ok(r.looks[1].mine);
+});
+test('When a trip only grows or shrinks, each date keeps what it had', () => {
+  const t = own(bag.plan(items, base({ days: 4 })), 2); let r = edit(t, { start: '2027-01-06', days: 3 }); sound(r.trip); assert.equal(dates(r.trip), '06 07 08'); assert.deepEqual(r.trip.looks.map(l => l.ids), t.looks.slice(1).map(l => l.ids)); assert.deepEqual(r.lost, []);
+  r = edit(t, { days: 2 }); sound(r.trip); assert.equal(dates(r.trip), '05 06'); assert.deepEqual(r.lost, ['2027-01-07'], 'an outfit of the user’s went with its day, and that is said'); assert.ok(r.trip.ids.length < t.ids.length);
+  r = edit(t, { start: '2027-01-04', days: 6 }); sound(r.trip); assert.equal(dates(r.trip), '04 05 06 07 08 09'); assert.deepEqual(r.trip.looks.slice(1, 5).map(l => l.ids), t.looks.map(l => l.ids)); assert.ok(r.trip.plans.every(p => p.plan === 'work' && !p.evening));
+});
+test('What is ticked, added and refused stays, and a ticked piece never leaves the list unseen', () => {
+  let t = bag.plan(items, base({ days: 4 })); const more = items.find(i => i.category === 'top' && !t.ids.includes(i.id)).id, refused = t.ids.find(i => cat(i) === 'top'); t = bag.takeOut(items, bag.putIn(items, t, more), refused); const last = tops(t).at(-1); t = { ...t, packed: { [last]: true, Toothbrush: true } };
+  const r = edit(t, { days: 2 }).trip; sound(r); assert.ok(r.ids.includes(more) && r.ids.includes(last)); assert.ok(!r.ids.includes(refused)); assert.deepEqual(r.packed, t.packed); const longer = edit(t, { days: 7 }).trip; sound(longer); assert.ok(!longer.ids.includes(refused));
+});
+test('Another city drops the weather of the old one, and dresses for its own', () => {
+  const LISBON = { name: 'Lisbon', region: '', lat: 38.72, lon: -9.14 }, t = own(bag.plan(items, base({ city: { name: 'Denver', region: 'Colorado', lat: 39.74, lon: -104.98 }, temp: 28, weather: { at: 1, days: { ...days('2027-01-05', [28, 28, 28]).days, '2027-01-06': { temp: 20, rain: 0, hand: true } } } })), 0);
+  const blind = edit(t, { city: LISBON }); assert.deepEqual([blind.trip.place, blind.trip.city.name, blind.trip.weather], ['Lisbon', 'Lisbon', { at: 0, days: {} }], 'nothing of Denver is left, also not what was set by hand'); assert.deepEqual(blind.trip.looks.map(l => l.ids), [t.looks[0], ...blind.trip.looks.slice(1)].map(l => l.ids));
+  const warm = edit(t, { city: LISBON, weather: days('2027-01-05', [82, 82, 82]).days }); sound(warm.trip); assert.ok(!warm.trip.looks.some(l => l.ids.some(i => cat(i) === 'layer')), 'no coat in the heat'); assert.deepEqual(warm.lost, ['2027-01-05'], 'the user’s own outfit had one'); assert.equal(bag.tempOn(warm.trip, '2027-01-06'), 82);
+  const same = edit(t, { days: 4, weather: days('2027-01-05', [30, 30, 30, 30]).days }).trip; assert.deepEqual(['05', '06', '08'].map(d => bag.tempOn(same, `2027-01-${d}`)), [30, 20, 30], 'in the same city, a temperature set by hand stays');
+  assert.equal(edit(t, { city: null, place: 'Grandma', temp: 60 }).trip.city, null); assert.equal(bag.tempOn(edit(t, { city: null, place: 'Grandma', temp: 60 }).trip, '2027-01-06'), 60);
+});
+test('Another type changes the days that nobody touched', () => {
+  const t = bag.replan(items, bag.plan(items, base()), 1, { plan: 'casual', evening: true }), r = edit({ ...t, edited: true }, { type: 'leisure' }).trip; sound(r); assert.deepEqual(r.plans, [{ plan: 'casual', evening: true }, { plan: 'casual', evening: true }, { plan: 'casual', evening: false }]); assert.deepEqual(r.looks.filter(l => l.date === '2027-01-06').map(l => l.ids), t.looks.filter(l => l.date === '2027-01-06').map(l => l.ids));
+  assert.deepEqual(edit(r, { type: 'business' }).trip.plans, [{ plan: 'work', evening: false }, { plan: 'casual', evening: true }, { plan: 'work', evening: false }]);
+});
+test('A day that was worn happened: the trip has to cover it, and it stays as it was', () => {
+  const t = packed(bag.plan(items, base({ days: 4 }))), wears = new Map([['2027-01-04', { ids: ['x'] }], ['2027-01-05', { ids: t.looks[1].ids }], ['2027-01-06', { ids: t.looks[0].ids }]]), at = { wears, today: '2027-01-06' };
+  assert.deepEqual(bag.wornDays(t, wears), { first: '2027-01-05', last: '2027-01-06' }); for (const to of [{ start: '2027-01-06' }, { start: '2027-02-01' }, { days: 1 }]) assert.deepEqual(edit(t, to, at), { why: 'worn' });
+  const r = edit(t, { start: '2027-01-04', days: 6, type: 'leisure' }, at).trip; assert.equal(dates(r), '04 05 06 07 08 09'); assert.deepEqual(r.plans.map(p => p.plan), ['casual', 'work', 'work', 'casual', 'casual', 'casual']); assert.deepEqual(r.looks.filter(l => ['05', '06'].includes(l.date.slice(-2))).map(l => l.ids), t.looks.slice(0, 2).map(l => l.ids));
+  assert.ok(r.looks.every(l => l.ids.every(i => t.ids.includes(i))), 'on the road only the suitcase counts'); assert.deepEqual([...r.ids].sort(), [...t.ids].sort()); assert.equal(r.in, t.in);
+  assert.equal(edit(t, { days: 2 }, at).trip.days, 2, 'coming home early'); assert.ok(edit(t, { start: '2027-02-01' }, { ...at, wears: new Map([['2027-01-05', { ids: ['x'] }]]) }).trip, 'worn at home says nothing');
+});
+test('A trip can’t be moved into the past, or packed without clothes', () => {
+  const t = bag.plan(items, base()); assert.deepEqual(edit(t, { start: '2026-12-01' }), { why: 'past' }); assert.ok(edit(t, { start: '2026-12-29' }).trip); assert.deepEqual(bag.change(items.filter(i => i.category !== 'top'), new Map([['a', t]]), 'a', { days: 5 }, { today: NOW }), { why: 'clothes' });
+});
+test('New days leave alone what is in another suitcase, or promised to another trip when there is enough', () => {
+  const t = bag.plan(items, base()), b = packed(bag.plan(items.filter(i => !t.ids.includes(i.id) || cat(i.id) === 'shoes'), base({ start: '2027-01-11' }))), r = edit(own(t, 0), { days: 5 }, { trips: [['b', b]] }).trip; sound(r); assert.ok(!r.looks.slice(3).some(l => l.ids.some(i => b.ids.includes(i) && cat(i) === 'top')));
+  const near = edit(own(t, 0), { start: '2027-01-11' }, { trips: [['b', b]] }).trip; sound(near); assert.ok(!near.ids.some(i => b.ids.includes(i)));
+});
+test('An untouched bag is packed anew from scratch, a touched one is not', () => {
+  const t = bag.plan(items, base()); let r = edit(t, { days: 6 }); assert.ok(r.fresh); assert.deepEqual(r.trip.ids, bag.plan(items, base({ days: 6 })).ids); assert.equal(edit(t, { start: '2027-01-12' }).fresh, false); r = edit(own(t, 0), { days: 6 }); assert.equal(r.fresh, false); assert.deepEqual(r.trip.looks[0].ids, own(t, 0).looks[0].ids);
+});
+test('Any change to any trip gives a whole one', () => {
+  let seed = 5; const r = n => (seed = seed * 16807 % 2147483647) % n;
+  for (let k = 0; k < 250; k++) {
+    let t = bag.plan(items, base({ days: 1 + r(6), temp: 20 + r(70) }), r(3)); if (r(2)) t = own(t, r(t.looks.length)); if (r(3) === 0) t = { ...t, packed: { [t.ids[r(t.ids.length)]]: true } }; const shut = r(3) === 0; if (shut) t = packed(t);
+    const to = { ...(r(2) && { start: addDays('2027-01-01', r(14)) }), ...(r(2) && { days: 1 + r(9) }), ...(r(2) && { type: ['business', 'leisure'][r(2)] }), ...(r(3) === 0 && { city: { name: 'X', region: '', lat: r(60), lon: r(60) }, weather: days('2027-01-01', Array.from({ length: 30 }, () => 15 + r(80))).days }) }, got = edit(t, to); assert.ok(got.trip, `${k} ${got.why}`); sound(got.trip);
+    assert.deepEqual(got.trip.looks.map(l => l.date), [...got.trip.looks.map(l => l.date)].sort()); assert.ok(Object.keys(got.trip.weather.days).every(d => d >= got.trip.start && d <= bag.lastDay(got.trip))); if (shut) assert.deepEqual([...got.trip.ids].sort(), [...t.ids].sort());
+  }
+});
