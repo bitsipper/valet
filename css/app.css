@@ -255,7 +255,7 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
 .list > * { width: 100%; min-height: 56px; padding: 4px 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; text-align: start; position: relative; }
 .list > * + *::before { content: ""; position: absolute; left: 16px; right: 0; top: 0; height: 0.5px; background: var(--line); }
 .thumb { display: flex; align-items: center; gap: 16px; min-width: 0; } .thumb img { width: 40px; height: 48px; object-fit: contain; flex: none; } .thumb span { overflow-wrap: anywhere; }
-.list button > span:has(+ .value) { flex: none; } .value { display: flex; min-width: 0; align-items: center; gap: 8px; color: var(--ink-2); } .value span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.after select { text-align-last: end; } .list button > span:has(+ .value) { flex: none; } .value { display: flex; min-width: 0; align-items: center; gap: 8px; color: var(--ink-2); } .value span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list :focus-visible { outline-offset: -3px; }
 .box { width: 24px; height: 24px; border-radius: 12px; border: 1.5px solid var(--ink-3); display: grid; place-items: center; color: transparent; flex: none; }
 [aria-pressed=true] > .box { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }

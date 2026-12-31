@@ -5,6 +5,7 @@ import { pickOn, placeKey, plannedOn, stretchLater } from "../../../js/pick.js";
 import { pool, underway, wornIds } from "../../../js/suitcase.js";
 import { dayWords, daysBetween } from "../../../js/weather.js";
 import { nameAll } from "../../../js/names.js";
+import { laundered, saneLaundry } from "../../../js/laundry.js";
 import { KINDS } from "../../../js/art.js";
 import { dayOf, MORNINGS, tested, verdict, whole } from "../../../js/days.js";
 import { closet, type Deps, placeNow, skyOn } from "./pick.ts";
@@ -55,7 +56,7 @@ export async function words(deps: Pick<Deps, "weather"> & { days?: (since: strin
   const plain = note("Open Valet to see what to wear."); // also without a pick: they set this like an alarm, and a morning of silence looks broken. Valet dresses them as soon as it opens
   if (t && !t.in) return note("Open Valet and say what’s in your suitcase.");
 
-  const clean = (pool(items as any, c.trips as any, c.wears as any, day) as any[]).filter((i) => !i.laundry), by = new Map(clean.map((i) => [i.id, i])), layer = t?.set.layer ?? c.main.layer, shoes = (t?.set.shoes ?? c.main.shoes) !== "off";
+  const clean = (pool(laundered(items as any, c.trips as any, c.wears as any, saneLaundry(c.said("laundry")), day) as any, c.trips as any, c.wears as any, day) as any[]).filter((i) => !i.laundry), by = new Map(clean.map((i) => [i.id, i])), layer = t?.set.layer ?? c.main.layer, shoes = (t?.set.shoes ?? c.main.shoes) !== "off";
   const lastWorn: Record<string, string> = {}; for (const [d, w] of [...c.wears].sort()) if (d < day) for (const id of wornIds(w)) lastWorn[id] = d;
   const ctx = (temp: number): any => ({ temp, plan: when, today: day, lastWorn, ...(["on", "off"].includes(layer) && { layer: layer === "on" }), ...(!shoes && { shoes: false }) }), on = (ids: string[]) => { const l = ids.map((id) => by.get(id)); return l.every(Boolean) ? l as any[] : null; };
   const temp = sky?.temp ?? own?.temp ?? pickOn(c.record, day)?.temp, best = Number.isFinite(temp) ? outfits(clean, ctx(temp))[0] : undefined, has = (l: any[], cat: string) => l.some((i) => i.category === cat);

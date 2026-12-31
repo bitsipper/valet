@@ -16,6 +16,7 @@ import { account, signIn, createAccount, signOut, onAccount } from './account.js
 import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, morningPick, draftStyle, studioShot } from './brain.js';
 import { pickOn, placeKey, planSlot, plannedOn as plannedFrom, styleOf, ownStyle, stands, stretchLater, STYLE_MAX, ENOUGH, FROM_HOUR } from './pick.js';
 import * as habits from './habits.js';
+import * as wash from './laundry.js';
 import { still, knock, play, spring, tracker, shiftX } from './motion.js';
 import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio, warmUp } from './cutout.js';
 
@@ -42,14 +43,18 @@ function safeItem(i) {
 }
 const each = (map, fn) => new Map([...map].map(([k, v]) => [k, fn(v)]));
 const samplesOn = () => S.settings.samples !== false;
-let itemCache, nameCache;
+let itemCache, nameCache, itemDay, soiledOn = new Map();
 function items() {
-  if (itemCache) return itemCache;
+  if (itemCache && itemDay === today()) return itemCache;
   const all = new Map(); nameCache = null;
   if (samplesOn()) SAMPLES.forEach(s => all.set(s.id, s));
   for (const [id, it] of S.own) if (!it.sample || samplesOn()) it.hidden ? all.delete(id) : all.set(id, { ...it, id });
-  return itemCache = [...all.values()];
+  soiledOn = new Map(); itemDay = today(); itemCache = [...all.values()]; const by = soiled(itemDay);
+  return itemCache = by.size ? itemCache.map(i => by.has(i.id) && !i.laundry ? { ...i, laundry: true } : i) : itemCache;
 }
+// What went to the wash by itself (js/laundry.js), as of a day: Map of id to { n, last }. `laundry` on a piece says that it is in the wash today, whoever put it there.
+const laundry = () => wash.saneLaundry(S.me.laundry);
+function soiled(day) { const all = items(); if (!soiledOn.has(day)) soiledOn.set(day, wash.soiled(all, S.trips, S.wears, laundry(), day)); return soiledOn.get(day); }
 // What a piece is called on screen. `name` on the piece is only what was saved, see js/names.js.
 const called = it => { const all = items(); return (nameCache ||= nameAll(all, i => i.name === NEW)).get(it?.id) || it?.name || ''; };
 const byId = id => items().find(i => i.id === id) || SAMPLES.find(i => i.id === id) || null;
@@ -58,7 +63,7 @@ const face = it => it.photo || it.original; // a photo that is still being worke
 const owned = () => items().filter(i => !waiting(i));
 const viewDay = () => S.ahead ? addDays(shown, 1) : today(); // the day that the Today screen is dressing for: today, or tomorrow
 const trip = (day = today()) => bag.underway(S.trips, day); // [id, trip] while a trip is under way
-const wearable = (day = today()) => bag.pool(owned(), S.trips, S.wears, day); // what the user can put on that day: the suitcase on a trip, what is at home otherwise
+const wearable = (day = today()) => bag.pool(day === today() ? owned() : owned().map(i => soiled(day).has(i.id) ? { ...i, laundry: true } : i), S.trips, S.wears, day); // what the user can put on that day: the suitcase on a trip, what is at home otherwise
 const src = it => face(it) ? urls.get(face(it)) || NONE : draw(it.kind, it.color, it.pattern);
 const pic = (it, extra = '', from = src(it)) => `<img src="${esc(from)}" alt="${esc(called(it))}" draggable="false" ${extra}>`;
 const small = (it, extra) => pic(it, extra, it.photo && store?.grid(it.photo) || src(it)); // for screens with many pictures: a smaller copy, once the phone has made one
@@ -75,7 +80,7 @@ const ctx = () => {
 const mat = list => { const p = paperFor(list.map(i => i.color)); return `--mat:light-dark(oklch(${p.l} ${p.c.toFixed(3)} ${p.h.toFixed(0)}),oklch(.4 ${(p.c * .75).toFixed(3)} ${p.h.toFixed(0)}))`; };
 // Who the user is, where they live and how they like to dress. Each is a record of its own, because a record is sent to the account whole. In one record, a phone
 // that hasn't read the account yet would put an old home back along with a new temperature, or a new name.
-const ME = ['name', 'home', 'homeAsked', 'style', 'styleDraft', 'gemini', 'planned', 'planned0', 'planned1', 'blind', 'habits'];
+const ME = ['name', 'home', 'homeAsked', 'style', 'styleDraft', 'gemini', 'planned', 'planned0', 'planned1', 'blind', 'habits', 'laundry'];
 const saveMe = patch => { S.me = { ...S.me, ...patch }; return write(async () => { for (const k of ME) if (k in patch) await store.set('settings', k, { value: patch[k] }); }); };
 const saveSettings = patch => { S.settings = { ...S.settings, ...patch }; itemCache = null; return write(() => store.set('settings', 'main', S.settings)); };
 async function write(fn) {
@@ -189,7 +194,7 @@ function lost({ ids, temp }, clean, best, t) {
   for (const id of ids) if (!clean.some(i => i.id === id)) {
     const it = items().find(i => i.id === id); if (!it) return 'One of its pieces has left your closet.';
     const place = [...S.trips.values()].find(x => x.in && !x.home && !x.off && bag.inside(x).includes(id))?.place;
-    return `${it.laundry ? 'In the wash' : t?.in ? (place === t.place ? 'Worn on this trip already' : 'Not in your suitcase') : place ? `In your ${place} suitcase` : 'Not at hand'}: ${called(it)}.`;
+    return `${it.laundry || soiled(viewDay()).has(id) ? 'In the wash' : t?.in ? (place === t.place ? 'Worn on this trip already' : 'Not in your suitcase') : place ? `In your ${place} suitcase` : 'Not at hand'}: ${called(it)}.`;
   }
   const list = clean.filter(i => ids.includes(i.id)), then = { ...ctx(), temp };
   return temp === S.temp || fits(list, ctx(), best) || !fits(list, then, outfits(clean, then)[0]) ? '' : `The weather went from ${temp}° to ${S.temp}°.`;
@@ -267,7 +272,8 @@ function caseLine() {
   if (soon) return line(`${soon[1].place} tomorrow`, 'open-trip', 'Pack', soon[0]);
   // Asked once, with the user's own clothes, and only when the account can't already know the answer.
   const ask = !homeCity() && !S.me.homeAsked && (!account() || S.heard) && [...S.own.values()].some(i => !i.sample && !i.hidden);
-  return ask ? `<div class="around case" ${S.around ? 'hidden' : ''}><span>Where is home?</span><button type="button" class="text small" data-do="home-city">Set</button></div>` : wornLine() || (score?.mornings >= days.MORNINGS && ![false, 'seen'].includes(S.me.blind) ? line('20 mornings compared', 'blind-end', 'See', '', 'check') : '');
+  const went = !S.wears.has(today()) && [...soiled(today())].find(([id, w]) => w.last === addDays(today(), -1) && !S.own.get(id)?.laundry && wash.limit(byId(id), laundry()) > 1); // a shirt goes after every wear, and that needs no line
+  return ask ? `<div class="around case" ${S.around ? 'hidden' : ''}><span>Where is home?</span><button type="button" class="text small" data-do="home-city">Set</button></div>` : wornLine() || (score?.mornings >= days.MORNINGS && ![false, 'seen'].includes(S.me.blind) ? line('20 mornings compared', 'blind-end', 'See', '', 'check') : went ? line(`In the wash: ${called(byId(went[0]))}`, 'still', 'Still Clean', went[0], 'hanger') : '');
 }
 function drawAway(lead, [id, t]) { // a trip has begun, and nobody has said what is in the suitcase
   const n = t.ids.filter(i => t.packed[i]).length, p = pieces(t.ids), b = (what, text, cls = '') => `<button type="button" class="btn ${cls}" data-do="${what}" data-id="${esc(id)}">${text}</button>`;
@@ -284,10 +290,16 @@ function drawToday() {
     view.innerHTML = `<section class="today none">${lead()}<div class="empty"><h2>${had ? 'Every top has been worn' : `No ${need[0] || 'outfit'} in your suitcase`}${you()}</h2><p class="quiet">${had ? `All the tops in your ${esc(t.place)} suitcase have had their day.` : 'An outfit needs a top and a bottom.'}</p><div class="tools">${had ? '<button type="button" class="btn main" data-do="again">Wear One Again</button>' : ''}<button type="button" class="btn" data-do="open-trip" data-id="${esc(u[0])}">Open the Suitcase</button></div></div></section>`;
     return;
   }
+  const at = viewDay(), dirty = need.length ? bag.pool(owned(), S.trips, S.wears, at).filter(i => need.includes(i.category) && (i.laundry || soiled(at).has(i.id))) : []; // what is missing at home may be in the wash
   const away = need.length && ([...S.trips].find(([, t]) => t.in && !t.home && !t.off)); // what is missing may still be in a suitcase
   if (away) {
     const done = bag.lastDay(away[1]) < viewDay();
-    view.innerHTML = `<section class="today none">${lead()}<div class="empty"><h2>${need.includes('top') ? 'No tops at home' : 'No pants at home'}${you()}</h2><p class="quiet">${done ? `Unpack your ${esc(away[1].place)} suitcase to dress from everything again.` : `They’re in your ${esc(away[1].place)} suitcase, or in the wash.`}</p><div class="tools"><button type="button" class="btn main" data-do="${done ? 'unpack' : 'open-trip'}" data-id="${esc(away[0])}">${done ? 'Unpack' : 'Open the Suitcase'}</button></div></div></section>`;
+    view.innerHTML = `<section class="today none">${lead()}<div class="empty"><h2>${need.includes('top') ? 'No tops at home' : 'No pants at home'}${you()}</h2><p class="quiet">${done ? `Unpack your ${esc(away[1].place)} suitcase to dress from everything again.` : `They’re in your ${esc(away[1].place)} suitcase, or in the wash.`}</p><div class="tools"><button type="button" class="btn main" data-do="${done ? 'unpack' : 'open-trip'}" data-id="${esc(away[0])}">${done ? 'Unpack' : 'Open the Suitcase'}</button>${!done && dirty.length ? '<button type="button" class="btn" data-do="clean">All Clean</button>' : ''}</div></div></section>`;
+    return;
+  }
+  if (dirty.length && need.every(c => dirty.some(i => i.category === c))) {
+    const now = dirty.some(i => i.laundry), what = need.length === 2 ? 'Everything' : need[0] === 'top' ? 'Every top' : 'Every pair of pants';
+    view.innerHTML = `<section class="today none">${lead()}<div class="empty"><div class="ghost">${dirty.slice(0, 4).map(i => pic(i)).join('')}</div><h2>${what} is in the wash${you()}</h2><p class="quiet">${now ? `Tap All Clean when it’s done, and ${S.ahead ? 'Valet' : 'Today'} dresses you again.` : 'What you wear today goes there tonight.'} If something is still fine to wear, open it in the closet and say so.</p><div class="tools">${now ? '<button type="button" class="btn main" data-do="clean">All Clean</button>' : ''}<button type="button" class="btn" data-tab-to="closet">Open the Closet</button></div></div></section>`;
     return;
   }
   if (need.length || !S.outfit) {
@@ -551,7 +563,7 @@ function quiet() { clearTimeout(doubtTimer); asking = null; const row = $('.doub
 function because(w) { const s = asking; chain = null; quiet(); if (!s) return; if (trail[s.cat]?.s === s) s.why = w; record(d => days.because(d, s.at, w)); }
 function settled() { chain = null; trail = {}; quiet(); } // the user went on to something else
 // The day's log changed. `from` is who had suggested the outfit.
-function logged(day, from) { const w = S.wears.get(day), now = { at: stamp(), ...from }; if (real()) record(d => days.wore(d, w, now), day); }
+function logged(day, from) { itemCache = null; const w = S.wears.get(day), now = { at: stamp(), ...from }; if (real()) record(d => days.wore(d, w, now), day); }
 
 /* Did you wear this? */
 const heardToday = () => !!S.heard && dayKey(new Date(S.heard)) === today(); // read from the account since this day began
@@ -577,10 +589,11 @@ async function answerWorn(yes) {
   const q = unlogged(); if (!q) return closeSheet(); const { day, look, place } = q, when = wornWhen(day);
   replied(day, true, !yes); if (sheet.open) closeSheet();
   if (!yes) { captions(); return toast(`Not worn ${when}`, 'Undo', () => { replied(day, false); captions(); }); }
-  // As if it had been logged then: dated that day, and to the wash if that suitcase was unpacked since.
+  // As if it had been logged then: dated that day, and to the wash if that suitcase was unpacked since. What was worn at home goes by itself.
   const log = { ids: look.ids, at: new Date(look.at).toISOString(), plan: look.plan, late: true }, t = S.trips.get(place.id), home = t?.in && t.home && !t.off && new Set(bag.inside(t));
-  const wash = home ? q.on.filter(i => home.has(i.id) && !i.laundry && ['top', 'bottom'].includes(i.category)) : [], laundry = on => { for (const { id, ...it } of wash) { S.own.set(id, { ...it, laundry: on }); store.edit('items', id, now => ({ ...(now || it), laundry: on })).catch(console.error); } itemCache = null; };
-  const put = w => { w ? S.wears.set(day, w) : S.wears.delete(day); const at = stamp(); record(d => days.wore(d, w, { at, by: look.by, n: look.n }), day); laundry(!!w); if (home || trip()?.[1].in) rethink(); else captions(); };
+  const dirty = home ? q.on.filter(i => home.has(i.id) && !i.laundry && !(Date.parse(i.clean) > look.at) && ['top', 'bottom'].includes(i.category)) : []; // not what came out of the wash since
+  const soil = on => { for (const { id, ...it } of dirty) { S.own.set(id, { ...it, laundry: on }); store.edit('items', id, now => ({ ...(now || it), laundry: on })).catch(console.error); } itemCache = null; };
+  const put = w => { w ? S.wears.set(day, w) : S.wears.delete(day); const at = stamp(); record(d => days.wore(d, w, { at, by: look.by, n: look.n }), day); soil(!!w); rethink(); };
   put(log); if (await write(() => store.edit('wears', day, now => now ? undefined : log)) === false) return; flush();
   toast(`Logged for ${when.replace('on ', '')}`, 'Undo', () => { if (!S.wears.get(day)?.late) return; put(); replied(day, false); captions(); write(() => store.remove('wears', day)); }); // unless a real log came in meanwhile
 }
@@ -834,16 +847,29 @@ const ownPieces = () => owned().filter(i => !i.sample).length;
 function itemSheet(id, grow) {
   const it = byId(id); if (!it) return;
   const { count, last } = wearStats(), n = count[id] || 0;
-  const name = called(it);
+  const name = called(it), itself = soiled(today()).has(id) && !S.own.get(id)?.laundry;
   openSheet(name, `<div class="mat" style="${mat([it])}">${pic(it)}</div>
   <p class="quiet">${n ? `Worn ${n === 1 ? 'once' : n + ' times'}, last on ${longDate(last[id])}.` : 'Not worn yet.'}${it.brand && !saysBrand(name, it.brand) ? ` ${esc(it.brand)}.` : ''}</p>
-  <button type="button" class="btn main wide" data-do="around" data-id="${esc(id)}" ${wearable().some(i => i.id === id && !i.laundry) ? '' : 'disabled'}>Build an Outfit Around It</button>
+  ${itself ? `<button type="button" class="btn main wide" data-do="still" data-id="${esc(id)}">Still Clean</button>` : `<button type="button" class="btn main wide" data-do="around" data-id="${esc(id)}" ${wearable().some(i => i.id === id && !i.laundry) ? '' : 'disabled'}>Build an Outfit Around It</button>`}
   ${trip()?.[1].in && !bag.inside(trip()[1]).includes(id) ? '<p class="quiet small">This one is at home.</p>' : !trip()?.[1].in && bag.onTheRoad(S.trips).has(id) ? '<p class="quiet small">This one is in a suitcase.</p>' : ''}
   ${toCheck(it) ? '<button type="button" class="btn wide" data-do="check">Take a Look</button>' : ''}
   ${S.tab === 'today' && choices(it.category).length > 1 ? `<button type="button" class="btn wide" data-do="swap" data-cat="${it.category}">Swap for Another</button>` : ''}
   ${S.tab === 'today' && it.category === 'shoes' ? '<button type="button" class="btn wide" data-do="no-shoes">Leave Shoes Out</button>' : ''}
-  <div class="list"><button type="button" role="switch" aria-checked="${!!it.laundry}" data-do="laundry" data-id="${esc(id)}"><span>In the Wash</span><i class="switch"></i></button><button type="button" data-do="edit" data-id="${esc(id)}"><span>Edit Details</span>${icon('right', 16)}</button>${!it.photo && !it.sample && connected() ? `<button type="button" data-do="find" data-id="${esc(id)}"><span>Find a Store Photo</span>${icon('right', 16)}</button>` : ''}${it.original && connected() ? `<button type="button" data-do="restudio" data-id="${esc(id)}"><span>New Studio Shot</span>${icon('right', 16)}</button>` : ''}</div>
+  <div class="list"><button type="button" role="switch" aria-checked="${!!it.laundry}" data-do="laundry" data-id="${esc(id)}"><span class="who"><span>In the Wash</span><span class="small quiet" id="wash-line">${washLine(it)}</span></span><i class="switch"></i></button><button type="button" data-do="edit" data-id="${esc(id)}"><span>Edit Details</span>${icon('right', 16)}</button>${!it.photo && !it.sample && connected() ? `<button type="button" data-do="find" data-id="${esc(id)}"><span>Find a Store Photo</span>${icon('right', 16)}</button>` : ''}${it.original && connected() ? `<button type="button" data-do="restudio" data-id="${esc(id)}"><span>New Studio Shot</span>${icon('right', 16)}</button>` : ''}</div>
   <button type="button" class="btn red wide" data-do="delete" data-id="${esc(id)}">Remove From Closet</button>`, { grow });
+}
+// What the counting says about a piece, in one line, or nothing when it never goes by itself.
+function washLine(it) {
+  const rule = laundry(), most = wash.limit(it, rule), away = bag.onTheRoad(S.trips).has(it.id), times = n => n === 1 ? 'one wear' : `${n} wears`; if (!most || away || S.own.get(it.id)?.laundry) return '';
+  if (soiled(today()).has(it.id)) return `By itself, after ${times(soiled(today()).get(it.id).n)}`;
+  const c = wash.worn([it], S.wears, rule, today()).get(it.id), left = most - (c?.n || 0); return left <= 0 ? 'By itself tomorrow' : most === 1 ? 'By itself, the day after you wear it' : `By itself after ${left === most ? '' : left === 1 ? 'one more wear' : `${left} more wears`}${left === most ? times(left) : ''}`;
+}
+// Puts pieces in the wash, or brings them back, which starts their count again. Returns what undoes it.
+function washing(ids, on) {
+  const was = ids.map(id => [id, S.own.get(id)]), now = Date.now(), turn = i => on ? { ...i, laundry: true } : wash.back(i, now), all = ids.map(id => { const { id: _, ...it } = byId(id); return [id, S.own.get(id) || it]; });
+  for (const [id, it] of all) S.own.set(id, turn(it)); itemCache = null;
+  const done = write(async () => { for (const [id, it] of all) await store.edit('items', id, i => turn(i || it)); });
+  return { done, undo() { for (const [id, i] of was) S.own.set(id, { ...S.own.get(id), laundry: !!i?.laundry, clean: i?.clean }); itemCache = null; rethink(); write(async () => { for (const [id, i] of was) await store.edit('items', id, x => x && { ...x, laundry: !!i?.laundry, clean: i?.clean }); }); } };
 }
 async function removeItem(id) {
   const it = byId(id), old = S.own.get(id), name = called(it);
@@ -1142,7 +1168,7 @@ async function saveItem() {
   const rest = now => {
     const was = now ? sane(now) : null, o = { ...it }, own = KNOWN.filter(k => d.touched.has(k) || was?.mine?.includes(k));
     if (was && d.id && !d.source) for (const k of KNOWN) if (!d.touched.has(k) && was[k] != null) o[k] = was[k];
-    for (const k of ['photo', 'original', 'laundry', 'sample', ...(d.source ? [] : ['from', 'profile', 'todo', 'by', 'since', 'tone', 'read'])]) if (o[k] == null && (was || d)[k] != null) o[k] = (was || d)[k];
+    for (const k of ['photo', 'original', 'laundry', 'clean', 'sample', ...(d.source ? [] : ['from', 'profile', 'todo', 'by', 'since', 'tone', 'read'])]) if (o[k] == null && (was || d)[k] != null) o[k] = (was || d)[k];
     if (d.source) { if (d.profile) o.profile = d.profile; if (!o.from && d.from) o.from = d.from; }
     if (was?.check?.includes('type') && !d.source && !own.includes('category')) o.check = ['type'];
     if (o.todo) o.mine = own;
@@ -1171,7 +1197,7 @@ async function saveItem() {
   closeSheet(); toast(d.id ? 'Saved' : `Added ${called(byId(id))}`);
 }
 // A piece whose type isn't known yet opens without one chosen, so the default never passes for an answer.
-function editPiece(id, back) { const it = byId(id); if (!it) return; D = blank({ ...it, name: it.name === NEW ? '' : it.name, unsure: waiting(it), back }); formSheet(); }
+function editPiece(id, back) { const it = byId(id); if (!it) return; D = blank({ ...it, laundry: S.own.get(id)?.laundry, name: it.name === NEW ? '' : it.name, unsure: waiting(it), back }); formSheet(); }
 function nextPhoto() { D = blank({ files: D.files, n: D.n + 1, light: !D.files[D.n + 1].images }); loadPhoto(); }
 /* Trips */
 const pieces = ids => (ids || []).map(byId).filter(Boolean);
@@ -1184,7 +1210,7 @@ function planBag(id, t, seed) {
   return right ? made : bag.plan(all, t, seed) || made;
 }
 // Changes a trip from how it is right now, because its weather may have arrived meanwhile.
-function setTrip(id, fn) { const t = S.trips.get(id); if (!t) return null; const now = bag.saneTrip(fn(t)); S.trips.set(id, now); write(() => store.set('trips', id, now)); return now; }
+function setTrip(id, fn) { const t = S.trips.get(id); if (!t) return null; const now = bag.saneTrip(fn(t)); S.trips.set(id, now); itemCache = null; write(() => store.set('trips', id, now)); return now; }
 const over = t => t.home || t.off || !t.in && bag.lastDay(t) < today();
 const stateOf = t => t.off ? 'Didn’t go' : t.home ? 'Unpacked' : t.in ? (bag.lastDay(t) < today() ? 'Ready to unpack' : t.start <= today() ? 'You’re there now' : 'Packed') : bag.lastDay(t) < today() ? 'Past' : 'Not packed yet';
 function drawTrips() {
@@ -1301,7 +1327,9 @@ function closeBag(id, all) {
   render(); if (S.tab === 'today') arrive(); else if (t.start > today()) toast(`Packed. From ${upTo(t.start)}, Today uses this suitcase.`, 'Undo', () => { setTrip(id, x => ({ ...x, in: null, packed: was.packed })); render(); });
 }
 // What goes into a suitcase came out of the wash.
-const washed = ids => ids.forEach(id => store.edit('items', id, now => now?.laundry ? { ...now, laundry: false } : null).catch(console.error)); // from what is saved, since unpacking may have just put it there
+function washed(ids) { // from what is saved, since unpacking may have just put it there. What goes by itself by tomorrow counts too, as if no suitcase held it
+  const due = wash.soiled(items(), new Map(), S.wears, laundry(), addDays(today(), 1)), now = Date.now(); ids.forEach(id => { const { id: _, ...it } = byId(id) || {}; store.edit('items', id, i => i?.laundry || due.has(id) ? wash.back(i || it, now) : null).catch(console.error); });
+}
 function caseSheet(piece) {
   const it = byId(piece), t = S.trips.get(S.trip), there = bag.inside(t).includes(piece);
   openSheet(called(it), `<div class="mat" style="${mat([it])}">${pic(it)}</div><div class="list"><button type="button" role="switch" aria-checked="${there}" data-do="left" data-id="${esc(piece)}"><span>In the Suitcase</span><i class="switch"></i></button></div><p class="quiet small">Turn this off for something you left at home. Today won’t suggest it on this trip.</p>`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
@@ -1393,7 +1421,7 @@ function drawSettings() {
   page.innerHTML = `<section class="page"><header class="head"><h1>Settings</h1></header><div class="settings"><div class="group">
   ${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
     : `<div class="offer"><h2>Keep your closet for good</h2><p class="quiet small">Right now it’s only on this phone. With an account, every piece, photo, outfit and trip is saved, and comes back on any phone you sign in to.</p><button type="button" class="btn main wide" data-do="sign-in">${savedCode() ? 'Create Account' : 'Sign In'}</button></div>`}
-  <div class="list">${row('my-name', 'First Name', myName())}${row('home-city', 'Home City', homeCity()?.name)}${row('my-style', 'My Style', styleNow().text && (styleNow().own ? styleNow().text : 'Suggested'))}</div>
+  <div class="list">${row('my-name', 'First Name', myName())}${row('home-city', 'Home City', homeCity()?.name)}${row('my-style', 'My Style', styleNow().text && (styleNow().own ? styleNow().text : 'Suggested'))}${row('laundry-sheet', 'Laundry', laundry().off ? 'By Hand' : 'By Itself')}</div>
   ${learnedRow()}
   ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}
   </div><div class="group"><div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}${score?.mornings < days.MORNINGS && a && connected() ? `<button type="button" role="switch" aria-checked="${S.me.blind !== false}" data-do="blind"><span class="who"><span>Compare Two Outfits</span><span class="small quiet">${score.mornings} of ${days.MORNINGS} mornings so far</span></span><i class="switch"></i></button>` : ''}${a && !a.expired && stored ? row('bell', 'Morning Notification', bell.hourNow(store) ? `${bell.hourNow(store)} AM` : 'Off') : ''}</div>
@@ -1407,6 +1435,16 @@ async function bellSheet() {
   const { state, hour } = homeCity() ? await bell.look(store) : { state: 'home' }, box = $('#bell'); if (!box) return; const on = state === 'on';
   box.innerHTML = state === 'home' ? '<p class="quiet">Set your home city first, so Valet knows when it’s morning.</p>' : BELL[state] ? `<p class="quiet">${BELL[state]}</p>` : `<div class="list"><button type="button" role="switch" aria-checked="${on}" data-do="bell-on"><span>Tell Me What to Wear</span><i class="switch"></i></button></div><div class="field"><label>Hour in the morning</label>${seg('bell', Object.fromEntries(bell.HOURS.map(h => [h, h])), hour, 'Hour in the morning')}</div><p class="quiet small">The weather and your outfit, a few minutes after that hour. On a trip, by the clock of that city.${S.me.blind !== false && score?.mornings < days.MORNINGS && connected() ? ' While Compare Two Outfits is on, it only says that your outfit is ready, so the answer stays yours.' : ''}</p>`;
 }
+// Laundry by itself (js/laundry.js): on or off, and after how many wears each type goes.
+const TYPES = { tee: 'T-shirts', polo: 'Polos', shirt: 'Shirts', knit: 'Sweaters', hoodie: 'Hoodies', trousers: 'Trousers', jeans: 'Jeans', shorts: 'Shorts' };
+function laundrySheet() {
+  const rule = laundry(), n = items().filter(i => i.laundry).length, times = Array.from({ length: wash.MOST }, (_, k) => [k + 1, k ? `${k + 1} Wears` : '1 Wear']);
+  openSheet('Laundry', `<div class="list"><button type="button" role="switch" aria-checked="${!rule.off}" data-do="laundry-on"><span>To the Wash by Itself</span><i class="switch"></i></button></div>
+  <p class="quiet small">${rule.off ? 'You say what is in the wash, on each piece in the closet.' : 'Valet counts what you log as worn. A piece goes the day after, and Still Clean brings it back. Jackets, blazers, coats and shoes never go by themselves. On a trip nothing goes until you unpack.'}</p>
+  ${rule.off ? '' : `<div class="list after">${Object.entries(TYPES).map(([k, name]) => `<label><span>${name}</span><select class="pick" data-after="${k}" aria-label="${name} go to the wash after">${[...times, [0, 'Never']].map(([v, t]) => `<option value="${v}" ${v === (rule.after[k] ?? wash.AFTER[k]) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}</div>`}
+  ${n ? `<button type="button" class="btn wide" data-do="clean">All Clean: ${pieceCount(n)}</button>` : ''}`, { left: '<span></span>', right: '<button type="button" class="text" data-do="close">Done</button>' });
+}
+function setLaundry(patch) { saveMe({ laundry: { ...laundry(), ...patch } }); itemCache = null; rethink(); }
 function nameSheet() {
   openSheet('First Name', `<form id="me" novalidate><div class="field"><label for="m-name">What should Valet call you?</label><input class="in" id="m-name" value="${esc(myName())}" autocomplete="given-name" autocapitalize="words" spellcheck="false" maxlength="30" enterkeyhint="done"></div>
   <p class="quiet small">Valet uses it here and there. Leave it empty to go without.</p>
@@ -1523,7 +1561,9 @@ const DO = {
   },
   async 'clear-samples'() { await swapSamples(false); toast('Samples removed', 'Undo', () => swapSamples(true)); },
   around(b) { S.around = b.dataset.id; const c = byId(S.around); if (c.category === 'layer' && S.layer === 'off') S.layer = 'auto'; refill(); closeSheet(); go('today'); arrive(); },
-  async laundry(b) { const { id, ...it } = byId(b.dataset.id); it.laundry = !it.laundry; b.setAttribute('aria-checked', it.laundry); $('[data-do=around]', sheet).disabled = it.laundry; S.own.set(id, it); itemCache = null; if (!wornNow() && S.outfit?.some(o => o.id === id)) refill(); render(); write(() => store.edit('items', id, now => ({ ...(now || it), laundry: it.laundry }))); },
+  laundry(b) { const { id } = b.dataset, on = !byId(id).laundry; washing([id], on); b.setAttribute('aria-checked', on); $('#wash-line').textContent = washLine(byId(id)); const go = $('.body > .main', sheet); go.dataset.do = 'around'; go.textContent = 'Build an Outfit Around It'; go.disabled = on; if (!wornNow() && S.outfit?.some(o => o.id === id)) refill(); render(); },
+  still(b) { const { id } = b.dataset, { undo } = washing([id], false); if (sheet.open) closeSheet(); render(); toast(`Still clean: ${called(byId(id))}`, 'Undo', () => { undo(); render(); }); },
+  'laundry-sheet': laundrySheet, 'laundry-on'(b) { const off = !laundry().off; b.setAttribute('aria-checked', !off); setLaundry(off ? { off } : { off, since: today() }); laundrySheet(); },
   edit: b => editPiece(b.dataset.id),
   swap(b) { closeSheet(); change(b.dataset.cat, 1); },
   'no-shoes'() { closeSheet(); setShoes('off'); toast('Outfits leave shoes out now', 'Undo', () => setShoes('on')); },
@@ -1548,7 +1588,7 @@ const DO = {
   'swap-day': b => swapDay(+b.dataset.look, b.dataset.id), evening: b => changeDay({ evening: b.getAttribute('aria-checked') !== 'true' }),
   left: b => leftHome(b.dataset.id, b.getAttribute('aria-checked') === 'true'),
   'trip-here'() { tripSheet({ start: today() }); }, 'home-here': () => homeSheet(), 'home-city': () => homeSheet(), 'my-name': nameSheet,
-  clean() { const wash = items().filter(i => i.laundry); for (const { id, ...it } of wash) store.edit('items', id, now => ({ ...(now || it), laundry: false })).catch(console.error); toast(`${wash.length} ${wash.length === 1 ? 'piece' : 'pieces'} back in the closet`, 'Undo', () => wash.forEach(({ id }) => store.edit('items', id, now => now && ({ ...now, laundry: true })).catch(console.error))); },
+  clean() { const ids = items().filter(i => i.laundry).map(i => i.id), { undo } = washing(ids, false); if (sheet.open) closeSheet(); rethink(); render(); toast(`${ids.length} ${ids.length === 1 ? 'piece' : 'pieces'} back in the closet`, 'Undo', () => { undo(); render(); }); },
   'delete-trip'() { const id = S.trip, t = S.trips.get(id); S.trips.delete(id); S.trip = null; render(); write(() => store.remove('trips', id)); toast(`Deleted ${t.place}`, 'Undo', () => { S.trips.set(id, t); render(); write(() => store.set('trips', id, t)); }); },
 };
 function setShoes(v) { S.shoes = v; if (byId(S.around)?.category === 'shoes') S.around = null; const u = trip(viewDay()); if (u?.[1].in) setTrip(u[0], t => ({ ...t, set: { ...t.set, shoes: v } })); refill(); render(); if (!u?.[1].in) saveSettings({ shoes: v }); }
@@ -1612,6 +1652,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'd-temp') dayTemp(+e.target.value);
   if (e.target.id === 't-start' && e.target.value) { T.start = e.target.value; $('#t-back').textContent = backText(); }
+  if (e.target.dataset.after) setLaundry({ after: { ...laundry().after, [e.target.dataset.after]: +e.target.value } });
   if (e.target.id === 'sort') { S.sort = e.target.value; try { localStorage.setItem('valet-sort', S.sort); } catch { /* private mode */ } drawCloset(); }
   if (e.target.id === 'files') { const f = e.target.files; if (f.length) startPhotos(f); setTimeout(() => e.target.value = ''); }
   if (e.target.id === 'backup-file' && e.target.files[0]) { importAll(e.target.files[0]); e.target.value = ''; }
@@ -1708,8 +1749,10 @@ const ready = (async () => {
 })();
 ready.catch(e => { console.error(e); S.loaded = true; reveal(); });
 const upToDate = () => !account() || Date.now() - (S.heard || 0) < 216e5; // read from the account in the last 6 hours. A phone can stay open for days without it
+// The day the counting of wears began, once. A phone with an account waits until it was read, because another one may have begun, or changed the numbers.
+function counting() { if (!S.me.laundry) saveMe({ laundry: { since: today() } }); }
 ready.then(() => {
-  teach();
+  teach(); if (!account()) counting();
   batch = openBatch(store, { onStatus: onBatch, synced: upToDate, onDone({ done, check }) {
     const at = S.at, was = S.queue[at]; refill(true); if (was && S.queue[at] && sameSet(was.pieces, S.queue[at].pieces)) S.at = at; if (!S.outfit) refill(); if (S.tab === 'today' && !sheet.open) captions();
     const tell = () => { if (checks) return; if (toastEl.classList.contains('on') && $('button', toastEl)) return setTimeout(tell, 1000); toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet()); }; tell(); // never in place of an Undo
@@ -1717,7 +1760,7 @@ ready.then(() => {
   batch.start().catch(console.error);
   skiesAhead();
   weatherToday(); addEventListener('online', () => { if (!skyNow()) weatherToday(); });
-  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(), early = !heardToday(); S.heard = Date.now(); if (early) relined(); if (late) { count(); batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } setTimeout(reveal, 20); if (geminiOff() && S.me.gemini === undefined) saveMe({ gemini: false }); }, onStatus(s) {
+  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(), early = !heardToday(); S.heard = Date.now(); if (early) relined(); if (late) { count(); batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } setTimeout(reveal, 20); if (geminiOff() && S.me.gemini === undefined) saveMe({ gemini: false }); counting(); }, onStatus(s) {
     S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
     if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
     if (s.state === 'saved') { setTimeout(askPick); if (!tended) { tended = true; bell.tend(store).then(() => { if (S.tab === 'settings' && !sheet.open) render(); }).catch(console.warn); } }

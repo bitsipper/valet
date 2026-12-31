@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { start, open, POSES, mild } from './helpers.mjs';
+import { start } from './helpers.mjs';
 import { makeCloud } from './cloud.mjs';
 import { from64, readKey, seal, send, service, sound, to64 } from '../supabase/functions/valet/push.ts';
 import { notify } from '../supabase/functions/valet/notify.ts';
 import { ring } from '../supabase/functions/valet/habits.ts';
 import { outfits } from '../js/engine.js';
-import { planSlot, plannedOn } from '../js/pick.js';
+import { planSlot } from '../js/pick.js';
 
 globalThis.addEventListener ||= () => {}; globalThis.document ||= { addEventListener() {} }; // js/bell.js knows the phone by way of js/batch.js, which expects a page
 const { HOURS, rang } = await import('../js/bell.js');
@@ -95,6 +95,7 @@ test('What they chose the evening before goes first, as long as it can still be 
 });
 test('A pick that can’t be worn gives way to the next, and without one it still says good morning', async () => {
   const two = pick([['coat', 'shirt', 'trousers', 'loafers'], ['coat', 'knit', 'trousers', 'loafers']]), washed = { ...CLOSET, shirt: { ...CLOSET.shirt, laundry: true } }; assert.match(await body({ record: two, items: washed }), /^Work: Navy Merino Sweater/); assert.doesNotMatch(await body({ settings: { main: { shoes: 'off' } } }), /Loafers/);
+  const yesterday = { '2027-01-03': { ids: ['shirt', 'jeans'], at: '2027-01-03T15:00:00Z', plan: 'work' } }; assert.match(await body({ record: two, wears: yesterday, settings: { laundry: { since: '2026-12-01' } } }), /^Work: Navy Merino Sweater/, 'the shirt went to the wash by itself'); assert.match(await body({ record: two, wears: yesterday, settings: { laundry: { since: '2026-12-01', off: true } } }), /^Work: White Oxford/);
   for (const o of [{ record: null }, { items: washed }, { record: pick(undefined, { key: 'home 1,1' }) }, { settings: { gemini: false } }, { items: {} }]) { const t = await town(o); await t.go(); assert.deepEqual([t.said().title, t.said().body], ['A chilly day, 38°', 'Open Valet to see what to wear.']); }
   const dark = await town({ sky: null }); await dark.go(); assert.equal(dark.said().title, 'Good morning'); assert.match(dark.said().body, /^Work: /, 'the pick knows the weather it was made for');
   const worn = await town({ wears: { [DAY]: { ids: ['knit', 'jeans'], plan: 'work' } } }); assert.deepEqual(await worn.go(), { skipped: 'dressed' }); assert.equal(worn.sent.length, 0);

@@ -3,6 +3,7 @@
 // Which clothes are at hand is decided by the same code as on the phone. Whether an outfit makes sense for the day is checked there.
 import { inside, lastDay, pool, saneTrip, tempOn, underway, wornIds } from "../../../js/suitcase.js";
 import { addDays, saneCity } from "../../../js/weather.js";
+import { laundered, LOOK as WORN, saneLaundry } from "../../../js/laundry.js";
 import { ENOUGH, FROM_HOUR, OCCASIONS, pickOn, placeKey, smallOf, stands, stretchLater, STYLE_MAX, styleOf, waiting } from "../../../js/pick.js";
 
 // deno-lint-ignore-file no-explicit-any
@@ -47,7 +48,7 @@ export function clockAt(place: any, now: Date): { day: string; hour: number } {
 
 // The closet as the phone sees it.
 export async function closet(deps: Pick<Deps, "now" | "rows">) {
-  const rows = await deps.rows(new Date(deps.now.getTime() - 45 * 864e5).toISOString().slice(0, 10)), of = (kind: string) => rows.filter((r) => r.kind === kind && r.data && typeof r.data === "object");
+  const rows = await deps.rows(new Date(deps.now.getTime() - (WORN + 1) * 864e5).toISOString().slice(0, 10)), of = (kind: string) => rows.filter((r) => r.kind === kind && r.data && typeof r.data === "object");
   const settings = Object.fromEntries(of("settings").map((r) => [r.id, r.data])), said = (k: string) => settings[k]?.value;
   const items = of("items").map((r) => ({ ...r.data, id: r.id })).filter((i) => CATS.includes(i.category) && !i.hidden && !i.sample && !waiting({ mine: list(i.mine), todo: list(i.todo), check: list(i.check) } as any));
   return {
@@ -71,7 +72,7 @@ export async function skyOn(deps: Pick<Deps, "weather">, { home, main }: { home:
 
 /** Makes the pick for a day and saves it, or returns the one that still stands. `day` and `weather` come from the phone, the schedule has neither. */
 export async function morningPick(deps: Deps, { day: wanted, weather, scheduled }: { day?: unknown; weather?: any; scheduled?: boolean } = {}) {
-  const began = performance.now(), { items, main, home, style, record, learned, trips, wears, off } = await closet(deps);
+  const began = performance.now(), { items, main, home, style, record, learned, trips, wears, off, said: told } = await closet(deps);
   if (scheduled && off) return { skipped: "off" }; // "Use Gemini" was turned off, so nothing goes to Google by itself
   // Where the user is decides which day it is. On a trip that is the trip's city.
   let day = "", hour = 0;
@@ -90,7 +91,7 @@ export async function morningPick(deps: Deps, { day: wanted, weather, scheduled 
   const last = pickOn(record, day);
   if (stands(last, { day, key, style: said })) return scheduled ? { skipped: "made" } : last;
 
-  const clean = (pool(items as any, trips as any, wears as any, day) as any[]).filter((i) => !i.laundry), shoes = (t?.set.shoes ?? main.shoes) !== "off", wish = t?.set.layer ?? main.layer, layer = wish === "on" && !clean.some((i) => i.category === "layer") ? "auto" : wish;
+  const clean = (pool(laundered(items as any, trips as any, wears as any, saneLaundry(told("laundry")), day) as any, trips as any, wears as any, day) as any[]).filter((i) => !i.laundry), shoes = (t?.set.shoes ?? main.shoes) !== "off", wish = t?.set.layer ?? main.layer, layer = wish === "on" && !clean.some((i) => i.category === "layer") ? "auto" : wish;
   const clothes = CATS.flatMap((c) => clean.filter((i) => i.category === c)).filter((i) => !(i.category === "shoes" && !shoes || i.category === "layer" && layer === "off"));
   if (!["top", "bottom"].every((c) => clothes.some((i) => i.category === c))) { if (scheduled) return { skipped: "too few" }; throw fail(409, "few", "An outfit needs a clean top and bottom."); }
 
