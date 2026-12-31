@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { outfits, score, reason, packTrip } from '../js/engine.js';
+import { outfits, ranked, score, reason, packTrip } from '../js/engine.js';
 import { SAMPLES } from '../js/samples.js';
 
 const TEMPS = [20, 38, 48, 58, 64, 70, 78, 90], PLANS = ['casual', 'work', 'evening'];
@@ -66,5 +66,16 @@ test('A trip keeps to the pairs of shoes asked for', () => {
   for (const shoes of [1, 2, 3]) {
     const plan = packTrip(SAMPLES, { ...trip, shoes }), n = cats(plan.ids).filter(c => c === 'shoes').length;
     assert.ok(n >= 1 && n <= shoes); assert.ok(plan.looks.every(l => cats(l.ids).includes('shoes')));
+  }
+});
+// outfits() finds the best with a quick sum before score() decides. Here score() judges every outfit, which is what the quick sum must not change.
+test('The quick way ranks the same outfits first as scoring every one', () => {
+  let seed = 11; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647, of = l => l[r() * l.length | 0], hex = () => `#${[0, 0, 0].map(() => (r() * 256 | 0).toString(16).padStart(2, '0')).join('')}`, kinds = { layer: ['coat', 'blazer'], top: ['tee', 'shirt', 'knit'], bottom: ['jeans', 'trousers', 'shorts'], shoes: ['sneakers', 'loafers'] };
+  for (let k = 0; k < 120; k++) {
+    let n = 0; const p = Object.fromEntries(Object.keys(kinds).map(category => [category, Array.from({ length: 2 + (r() * 7 | 0) }, () => ({ id: `i${n++}`, category, kind: of(kinds[category]), color: k % 3 ? hex() : of(['#ffffff', '#253253', '#111111']), pattern: of(['', '', 'striped']), warmth: 1 + (r() * 5 | 0), formality: 1 + (r() * 5 | 0) }))]));
+    if (k % 4 === 1) p.layer = [null]; if (k % 5 === 1) p.shoes = [null]; if (k % 7 === 1) p.layer.push(null);
+    const ctx = { temp: 20 + (r() * 75 | 0), plan: of(PLANS), today: '2026-12-30', lastWorn: { i4: '2026-12-29', i9: '2026-12-24', i0: '2026-12-28' } }, all = [], most = 5 + (r() * 60 | 0);
+    for (const l of p.layer) for (const t of p.top) for (const b of p.bottom) for (const s of p.shoes) { const pieces = [l, t, b, s].filter(Boolean); all.push([ids(pieces), score(pieces, ctx)]); }
+    assert.deepEqual(ranked(p, ctx, most).slice(0, most).map(o => [ids(o.pieces), o.s]), all.sort((a, b) => b[1] - a[1]).slice(0, most), `${k}: ${ctx.plan} at ${ctx.temp}`);
   }
 });
