@@ -13,7 +13,8 @@ import { startSync } from './sync.js';
 import { openBatch, waiting, toCheck, sane, named, fingerprint, phone, NEW } from './batch.js';
 import { account, signIn, createAccount, signOut, onAccount } from './account.js';
 import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, morningPick, draftStyle, studioShot } from './brain.js';
-import { pickOn, placeKey, styleOf, ownStyle, stands, STYLE_MAX, ENOUGH, FROM_HOUR } from './pick.js';
+import { pickOn, placeKey, styleOf, ownStyle, stands, stretchLater, STYLE_MAX, ENOUGH, FROM_HOUR } from './pick.js';
+import * as habits from './habits.js';
 import { still, knock, play, spring, tracker, shiftX } from './motion.js';
 import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio, warmUp } from './cutout.js';
 
@@ -68,12 +69,12 @@ function wearStats() {
 const ctx = () => {
   const { last } = wearStats(), prior = {}, day = viewDay();
   for (const id in last) if (last[id] !== day) prior[id] = last[id];
-  return { temp: S.temp, plan: S.plan, today: day, lastWorn: prior, around: S.around, layer: S.layer === 'auto' ? undefined : S.layer === 'on', shoes: S.shoes === 'off' ? false : undefined };
+  return { temp: S.temp, plan: S.plan, today: day, lastWorn: prior, around: S.around, layer: S.layer === 'auto' ? undefined : S.layer === 'on', shoes: S.shoes === 'off' ? false : undefined, habits: usual() };
 };
 const mat = list => { const p = paperFor(list.map(i => i.color)); return `--mat:light-dark(oklch(${p.l} ${p.c.toFixed(3)} ${p.h.toFixed(0)}),oklch(.4 ${(p.c * .75).toFixed(3)} ${p.h.toFixed(0)}))`; };
 // Who the user is, where they live and how they like to dress. Each is a record of its own, because a record is sent to the account whole. In one record, a phone
 // that hasn't read the account yet would put an old home back along with a new temperature, or a new name.
-const ME = ['name', 'home', 'homeAsked', 'style', 'styleDraft', 'gemini', 'planned', 'blind'];
+const ME = ['name', 'home', 'homeAsked', 'style', 'styleDraft', 'gemini', 'planned', 'blind', 'habits'];
 const saveMe = patch => { S.me = { ...S.me, ...patch }; return write(async () => { for (const k of ME) if (k in patch) await store.set('settings', k, { value: patch[k] }); }); };
 const saveSettings = patch => { S.settings = { ...S.settings, ...patch }; itemCache = null; return write(() => store.set('settings', 'main', S.settings)); };
 async function write(fn) {
@@ -154,18 +155,18 @@ const sameSet = (a, b) => a.length === b.length && a.every(i => b.some(o => o.id
 function morning(best) {
   const p = connected() && !S.ahead && S.pick, now = pickFor(); if (!p || p.day !== now.day || p.key !== now.key) return [];
   const have = new Map(wearable().filter(i => !i.laundry).map(i => [i.id, i])), out = [];
-  for (const { ids, why, styled } of p.picks[S.plan]) {
+  for (const { ids, why, styled, stretch } of p.picks[S.plan]) {
     const all = ids.map(id => have.get(id)); if (!all.every(Boolean)) continue;
     const pieces = ORDER.flatMap(c => all.filter(i => i.category === c)).filter(i => i.id === S.around || !(i.category === 'shoes' && S.shoes === 'off' || i.category === 'layer' && S.layer === 'off'));
     if (S.around && !pieces.some(i => i.id === S.around) || S.layer === 'on' && !pieces.some(i => i.category === 'layer') && best?.some(i => i.category === 'layer')) continue;
-    if (fits(pieces, ctx(), best) && !out.some(o => sameSet(o.pieces, pieces))) out.push({ pieces, why: pieces.length === ids.length ? why : '', styled, n: out.length + 1 });
+    if (fits(pieces, ctx(), best) && !out.some(o => sameSet(o.pieces, pieces))) out.push({ pieces, why: pieces.length === ids.length ? why : '', styled, ...(stretch && { stretch }) });
   }
-  return out;
+  return stretchLater(out).map((o, n) => ({ ...o, n: n + 1 }));
 }
 function refill(keep = false) {
   const day = viewDay(), had = wearable(day), clean = had.filter(i => !i.laundry), off = S.ahead && onNow();
   const rules = [off && had.filter(i => !off.has(i.id) || i.id === S.around), had].reduce((l, from) => l.length || !from ? l : outfits(from, ctx()), []), picks = morning(rules[0]); // a top that is worn today is suggested for tomorrow only when there is no other
-  S.queue = [...picks, ...rules.filter(o => !picks.some(p => sameSet(p.pieces, o))).map(pieces => ({ pieces, r: rules.indexOf(pieces) + 1 }))]; S.picks = picks.length;
+  S.queue = [...picks, ...rules.filter(o => !picks.some(p => sameSet(p.pieces, o))).map(pieces => ({ pieces, r: rules.indexOf(pieces) + 1, ...(pieces.stretch && !picks.some(p => p.stretch) && { stretch: pieces.stretch }) }))]; S.picks = picks.length;
   const t = trip(day)?.[1], plan = t?.in && !S.around && t.looks.find(l => l.date === day && l.plan === S.plan), look = plan && (plan.mine || !picks.length) && plan.ids; // on a trip, what the user put together for the day comes first, and what Valet planned when nothing better came
   const allowed = ids => (S.layer === 'auto' || (S.layer === 'on') === ids.some(i => byId(i)?.category === 'layer')) && (S.shoes === 'on' || !ids.some(i => byId(i)?.category === 'shoes')), first = (list, more) => { S.queue = [{ ...S.queue.find(q => sameSet(q.pieces, list)), pieces: list, ...more }, ...S.queue.filter(q => !sameSet(q.pieces, list))]; };
   if (look && allowed(look) && Math.abs(S.temp - bag.tempOn(t, day)) < 5) { const list = look.map(id => clean.find(i => i.id === id)); if (list.length > 1 && list.every(Boolean)) first(list, plan.mine && { mine: true }); }
@@ -199,11 +200,11 @@ const slot = cat => S.outfit?.find(i => i.category === cat);
 const choices = cat => wearable(viewDay()).filter(i => i.category === cat && !i.laundry);
 // The reason, and where the outfit comes from. The model's own words are about the weather it was told, so after a real change the rules speak.
 const why = () => {
-  const q = S.queue[S.at], same = q && S.outfit && sameSet(q.pieces, S.outfit), pick = same && q.n, worn = S.ahead && S.outfit.find(i => onNow().has(i.id)), plain = esc(reason(S.outfit, { temp: S.temp, plan: S.plan }) + (worn ? ` You’re wearing the ${called(worn)} today.` : ''));
+  const q = S.queue[S.at], same = q && S.outfit && sameSet(q.pieces, S.outfit), pick = same && q.n, worn = S.ahead && S.outfit.find(i => onNow().has(i.id)), told = testNow(), blind = told?.plan === S.plan, odd = same && !blind && q.stretch, plain = esc(reason([...S.outfit], { temp: S.temp, plan: S.plan, habits: blind || odd ? [] : usual() }) + (odd?.line ? ` ${odd.line}` : '') + (worn ? ` You’re wearing the ${called(worn)} today.` : ''));
   if (S.fell && !touched()) return `<b>Not the one you chose</b>${esc(S.fell)} ${plain}`;
   if (same && q.planned) return `${S.ahead ? '' : '<b>You chose this yesterday</b>'}${plain}`;
-  const told = testNow(); if (told?.plan === S.plan) return told[told.chosen] && days.alike(told[told.chosen].ids, S.outfit.map(i => i.id)) ? '<b>Your choice this morning</b>' : plain; // after the side-by-side test nothing gives away whose outfit was whose, not today and so not on the mornings to come. The rules always praise their own
-  const lead = pick ? (q.styled ? 'Picked for your style' : q.n > 1 ? `Pick ${q.n} of ${S.picks}` : 'Today’s pick') : S.asking && !S.ahead && !touched() ? 'Today’s pick is on its way' : '';
+  if (blind) return told[told.chosen] && days.alike(told[told.chosen].ids, S.outfit.map(i => i.id)) ? '<b>Your choice this morning</b>' : plain; // after the side-by-side test nothing gives away whose outfit was whose, not today and so not on the mornings to come. The rules always praise their own, so habits and stretches are left out too
+  const lead = odd ? 'A small stretch' : pick ? (q.styled ? 'Picked for your style' : q.n > 1 ? `Pick ${q.n} of ${S.picks}` : 'Today’s pick') : S.asking && !S.ahead && !touched() ? 'Today’s pick is on its way' : '';
   return `${lead ? `<b>${lead}</b>` : ''}${pick && q.why && Math.abs(S.temp - S.pick.temp) < 8 ? esc(q.why) : plain}`;
 };
 const wornNow = () => { const w = !S.ahead && S.wears.get(today()); return !!w && !!S.outfit && w.ids.length === S.outfit.length && S.outfit.every(i => w.ids.includes(i.id)); };
@@ -299,11 +300,42 @@ function drawToday() {
   fitNames(view); note();
 }
 
+/* What was learned (items 31 and 32) */
+// Worked out from all days on this phone, at a quiet moment, and kept for the next start, so the first outfit is the right one at once. What is
+// found meanwhile counts from the next time outfits are chosen, and never changes the one on screen.
+let known = null, teaching; try { known = JSON.parse(localStorage.getItem('valet-habits')); } catch { /* private mode */ }
+const sinceNow = () => habits.saneHabits(S.me.habits).since, found = () => known?.since === sinceNow() && Array.isArray(known.found) ? known.found : [];
+const usual = () => habits.counts(found(), S.me.habits);
+function teach(wait = 1500) { clearTimeout(teaching); teaching = setTimeout(learnNow, wait); }
+async function learnNow() {
+  if (!S.loaded || pressing) return teach(500); const since = sinceNow(), all = (await store.every('days').catch(() => [])).filter(([id]) => days.dayOf(id) > since), key = [today(), since, all.length, S.wears.size, S.own.size].join(); if (known?.key === key) return;
+  known = { key, since, days: new Set(all.map(([id]) => days.dayOf(id))).size, found: habits.learn(all, [...S.own].map(([id, i]) => ({ ...i, id })), S.wears, today(), since) };
+  try { localStorage.setItem('valet-habits', JSON.stringify(known)); } catch { /* private mode */ } if (S.tab === 'settings' && !sheet.open) render();
+}
+function setHabits(v) { const was = S.me.habits ?? null; saveMe({ habits: v }); teach(100); refill(touched()); render(); return () => { setHabits(was); if (sheet.open) learnedSheet(); }; }
+// How far it is, as long as there is nothing to show.
+const learning = () => { const n = known?.since === sinceNow() ? known.days || 0 : 0; return `${n < habits.SPAN ? `${n ? `Valet has seen ${n} ${n === 1 ? 'day' : 'days'} so far. To learn your habits, it` : 'Valet learns your habits as you go. It'} needs at least two weeks` : `Valet has seen ${n} days, and found no clear habit yet`}. Only what you change counts, like a swap or a shuffle.`; };
+const learned = () => ({ ...habits.shown(found(), S.me.habits), off: habits.saneHabits(S.me.habits).off.length });
+function learnedRow() {
+  const { habits: list, text, by, off } = learned(); if (!text && !off) return ownPieces() ? `<p class="quiet small">${learning()}</p>` : '';
+  return `<div class="list">${row('learned', 'What Valet Learned', by === 'user' ? text : list.length ? `${list.length} ${list.length === 1 ? 'habit' : 'habits'}` : text || 'Nothing Yet')}</div>`;
+}
+function learnedSheet() {
+  const { habits: list, text, by } = learned(), own = by === 'user';
+  openSheet('What Valet Learned', `${text && by !== 'rules' ? `<p>${esc(text)}</p><p class="quiet small">${own ? 'Your own words. The morning pick reads them, and only the habits they name count.' : 'Written by Gemini, from the habits below. The morning pick reads it too.'}</p>` : ''}
+  ${list.length ? `<ul class="list habits">${list.map(h => `<li><span class="who"><span>${esc(h.line)}</span><span class="small quiet">${h.days} of ${h.of} days</span></span><button type="button" class="text" data-do="habit-no" data-id="${esc(h.id)}" aria-label="Not true: ${esc(h.line)}">Not True</button></li>`).join('')}</ul><p class="quiet small">The days that showed it, out of those that could tell. Habits move the suggestions a little, never against the weather or the occasion.</p>` : text ? '' : `<p class="quiet">${learning()}</p>`}
+  ${text ? '<button type="button" class="btn wide" data-do="habit-edit">Edit</button>' : ''}${own ? '<button type="button" class="btn wide" data-do="habit-auto">Use What Valet Sees</button>' : ''}<button type="button" class="btn wide" data-do="habit-clear">Clear and Start Over</button>`);
+}
+function habitForm() {
+  openSheet('In Your Words', `<form id="habit" novalidate><div class="field"><label for="m-habit">What should Valet know about your habits?</label><textarea class="in" id="m-habit" maxlength="600" rows="6">${esc(learned().text)}</textarea></div>
+  <p class="quiet small">Valet won’t change your words. A habit you leave out no longer counts.</p><button type="submit" class="btn main wide">Save</button></form>`, { left: '<button type="button" class="text" data-do="learned">Back</button>' });
+}
+
 /* The side-by-side test (item 29) */
 // For 20 mornings Today first shows the agent's first pick and the rules' first pick, and doesn't say which is which. `score` is how far that is: null until it was counted.
 let score = null;
 const testNow = () => S.test?.day === today() ? S.test : days.tested(days.whole(S.days, today()));
-async function count() { const was = JSON.stringify(score); try { score = days.verdict(await store.every('days'), S.wears); } catch (e) { console.warn('days', e); } if (JSON.stringify(score) !== was) { if (S.tab === 'settings' && !sheet.open) render(); else if (S.tab === 'today') captions(); } }
+async function count() { teach(); const was = JSON.stringify(score); try { score = days.verdict(await store.every('days'), S.wears); } catch (e) { console.warn('days', e); } if (JSON.stringify(score) !== was) { if (S.tab === 'settings' && !sheet.open) render(); else if (S.tab === 'today') captions(); } }
 // Whether this is a morning for it: early in the day, before anything was logged, chosen the evening before, or changed on any phone.
 function comparing() {
   const h = new Date().getHours(), d = days.whole(S.days, today());
@@ -1328,6 +1360,7 @@ function drawSettings() {
   ${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
     : `<div class="offer"><h2>Keep your closet for good</h2><p class="quiet small">Right now it’s only on this phone. With an account, every piece, photo, outfit and trip is saved, and comes back on any phone you sign in to.</p><button type="button" class="btn main wide" data-do="sign-in">${savedCode() ? 'Create Account' : 'Sign In'}</button></div>`}
   <div class="list">${row('my-name', 'First Name', myName())}${row('home-city', 'Home City', homeCity()?.name)}${row('my-style', 'My Style', styleNow().text && (styleNow().own ? styleNow().text : 'Suggested'))}</div>
+  ${learnedRow()}
   ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}
   </div><div class="group"><div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}${score?.mornings < days.MORNINGS && a && connected() ? `<button type="button" role="switch" aria-checked="${S.me.blind !== false}" data-do="blind"><span class="who"><span>Compare Two Outfits</span><span class="small quiet">${score.mornings} of ${days.MORNINGS} mornings so far</span></span><i class="switch"></i></button>` : ''}</div>
   <p class="quiet small">${a || savedCode() ? 'Gemini picks your outfits each morning, finds store photos and makes studio shots. Your photos go to Google when it’s on. On your key, a studio shot costs about 3 cents, and a morning a few cents.' : 'An account also turns on a pick for every morning, store photos, studio shots and automatic details.'}</p>${blindText(a)}</div></div></section>`;
@@ -1420,6 +1453,10 @@ async function importAll(file) {
 const DO = {
   close: () => dismiss(), 'wore-yes': () => answerWorn(true), 'wore-no': () => answerWorn(false), 'wore-look': wornSheet, doubt: b => because(b.dataset.why),
   weather: weatherSheet, locate: () => S.ahead ? skyAhead(true) : locate(), day: () => turn(!S.ahead), prefer, blind(b) { const off = S.me.blind === false; saveMe({ blind: off }); b.setAttribute('aria-checked', off); render(); }, 'blind-end'() { saveMe({ blind: 'seen' }); go('settings'); }, shuffle, wear,
+  learned: learnedSheet, 'habit-edit': habitForm,
+  'habit-no'(b) { const undo = setHabits(habits.refused(S.me.habits, b.dataset.id, found())); learnedSheet(); toast('That no longer counts', 'Undo', undo); },
+  'habit-auto'() { const undo = setHabits(habits.automatic(S.me.habits, found())); learnedSheet(); toast('Back to what Valet sees', 'Undo', undo); },
+  'habit-clear'() { closeSheet(); toast('Cleared. Valet learns anew from tomorrow', 'Undo', setHabits(habits.cleared(S.me.habits, today(), Date.now()))); },
   'my-style': styleSheet, 'style-clear'() { toast('Your style is cleared', 'Undo', setStyle('')); },
   async 'style-guess'(b) {
     const box = $('#m-style'), note = $('#style-note'); b.disabled = true; b.textContent = 'Looking through your closet…';
@@ -1510,7 +1547,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('touchstart', () => {}, { passive: true }); // iPhones only show a button as pressed when something listens for touches
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); if (e.target.id === 'me') { saveMe({ name: $('#m-name').value.replace(/\s+/g, ' ').trim().slice(0, 30) }); closeSheet(); render(); } if (e.target.id === 'taste') setStyle($('#m-style').value.replace(/\s+/g, ' ').trim().slice(0, STYLE_MAX)); });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); if (e.target.id === 'me') { saveMe({ name: $('#m-name').value.replace(/\s+/g, ' ').trim().slice(0, 30) }); closeSheet(); render(); } if (e.target.id === 'habit') { closeSheet(); toast('Saved', 'Undo', setHabits(habits.corrected(S.me.habits, $('#m-habit').value, today(), Date.now()))); } if (e.target.id === 'taste') setStyle($('#m-style').value.replace(/\s+/g, ' ').trim().slice(0, STYLE_MAX)); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'find' && !$('[data-do=find-go]').disabled) { e.preventDefault(); findGo(); } });
 document.addEventListener('error', e => { if (e.target.closest?.('.shots button')) e.target.closest('button').hidden = true; else if (e.target.closest?.('.tile')) e.target.remove(); }, true); // a store picture that won't show
 let edgeTimer;
@@ -1578,7 +1615,7 @@ function redraw() {
   if (S.tab === 'today' && $('.hero') && S.outfit && S.drawn === S.where && $$('.hero .cloth').length === S.outfit.length && S.outfit.every(p => $(`.hero .${p.category}`))) return show(S.outfit, 0); // a layer that comes or goes needs a new page
   render();
 }
-function useSettings() { // at the start, and when another phone changed them
+function useSettings() { // when another phone changed them, and at the start, which chooses the outfits itself
   const s = S.settings, was = [S.temp, S.plan, S.layer, S.shoes].join();
   S.temp = tempNow();
   if (!S.ahead) S.plan = plannedOn(viewDay())?.plan || (PLANS[s.plan] ? s.plan : S.plan);
@@ -1586,12 +1623,12 @@ function useSettings() { // at the start, and when another phone changed them
   if (['on', 'off'].includes(s.shoes)) S.shoes = s.shoes;
   if (trip(viewDay())?.[1].in) S.where = null; // on a trip the suitcase's weather and plan count
   if (was.split(',')[1] !== S.plan) S.drawn = null; // the choice of occasion is drawn anew
-  if (was !== [S.temp, S.plan, S.layer, S.shoes].join() && !wornNow()) { itemCache = null; refill(); }
+  if (S.loaded && was !== [S.temp, S.plan, S.layer, S.shoes].join() && !wornNow()) { itemCache = null; refill(); }
 }
 function onChange(name, map) {
   if (name === 'days') { S.days = map; if (S.loaded && S.tab === 'today' && ($('.say') && caseLine() !== S.line || $('.pair') && !duel())) later(); return; }
   if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, bag.saneTrip);
-  else { const was = homeCity(), main = JSON.stringify(S.settings), plan = JSON.stringify(S.me.planned ?? null); S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value ?? undefined])); S.record = map.get('pick'); if (readPick()) setTimeout(takePick); const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = next = null; weatherToday(true); if (S.ahead) skyAhead(); } if (S.loaded && JSON.stringify(S.me.planned ?? null) !== plan) setTimeout(replanned); if (S.loaded && JSON.stringify(S.settings) !== main) { if (sheet.open) S.missed = true; else useSettings(); } } // a pick or a name that arrives is no reason to start over
+  else { const was = homeCity(), main = JSON.stringify(S.settings), plan = JSON.stringify(S.me.planned ?? null), since = habits.saneHabits(S.me.habits).since; S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value ?? undefined])); S.record = map.get('pick'); if (readPick()) setTimeout(takePick); const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = next = null; weatherToday(true); if (S.ahead) skyAhead(); } if (S.loaded && JSON.stringify(S.me.planned ?? null) !== plan) setTimeout(replanned); if (S.loaded && habits.saneHabits(S.me.habits).since !== since) teach(); if (S.loaded && JSON.stringify(S.settings) !== main) { if (sheet.open) S.missed = true; else useSettings(); } } // a pick or a name that arrives is no reason to start over
   itemCache = null;
   if (S.loaded) later();
 }
@@ -1617,6 +1654,7 @@ const ready = (async () => {
 ready.catch(e => { console.error(e); S.loaded = true; reveal(); });
 const upToDate = () => !account() || Date.now() - (S.heard || 0) < 216e5; // read from the account in the last 6 hours. A phone can stay open for days without it
 ready.then(() => {
+  teach();
   batch = openBatch(store, { onStatus: onBatch, synced: upToDate, onDone({ done, check }) {
     const at = S.at, was = S.queue[at]; refill(true); if (was && S.queue[at] && sameSet(was.pieces, S.queue[at].pieces)) S.at = at; if (!S.outfit) refill(); if (S.tab === 'today' && !sheet.open) captions();
     const tell = () => { if (checks) return; if (toastEl.classList.contains('on') && $('button', toastEl)) return setTimeout(tell, 1000); toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet()); }; tell(); // never in place of an Undo
