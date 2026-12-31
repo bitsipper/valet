@@ -2,7 +2,7 @@ import { icon } from './icons.js';
 import { draw, KINDS } from './art.js';
 import { SAMPLES } from './samples.js';
 import { paperFor, toLch, colorName } from './color.js';
-import { filterCloset, brandOptions, colorOptions } from './filter.js';
+import { filterCloset, brandOptions, colorOptions, warmthOptions, groupByType, searchCloset } from './filter.js';
 import { nameAll, saysBrand, isTyped, corrected, shorter } from './names.js';
 import { outfits, fits, reason, PLANS, dayKey, fromKey } from './engine.js';
 import { findCity, saneCity, cityWeather, dayAhead, dayWords, addDays, daysBetween, apartKm } from './weather.js';
@@ -28,7 +28,7 @@ const today = () => dayKey(new Date());
 const S = {
   tab: 'today', loaded: false, own: new Map(), wears: new Map(), trips: new Map(), days: new Map(), settings: {}, me: {}, slides: 0,
   temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0, pick: null, asking: '', ahead: false, other: null, fell: '', pair: null, test: null,
-  filter: 'all', brands: [], colors: [], sort: 'new', trip: null, sync: { state: 'off', waiting: 0 }, batch: { left: 0, check: 0, bad: [] },
+  filter: 'all', brands: [], colors: [], warmths: [], sort: 'type', query: null, trip: null, sync: { state: 'off', waiting: 0 }, batch: { left: 0, check: 0, bad: [] },
 };
 let store, sync, batch, trouble = 0, urls = new Map();
 
@@ -582,31 +582,44 @@ function rethink() {
 }
 
 /* Closet */
-const picked = () => ({ category: S.filter, brands: S.brands, colors: S.colors });
-const pill = (list, label, on) => `<button type="button" class="pill" data-do="narrow" data-list="${list}" aria-pressed="${!!on.length}" aria-label="${label}${on.length ? ': ' + esc(on.map(o => o.name).join(', ')) : ', all'}"><span>${on.length === 1 ? esc(on[0].name) : on.length ? `${on.length} ${label}s` : label}</span>${icon('down', 12)}</button>`;
+const NARROW = { brands: ['Brand', brandOptions], colors: ['Color', colorOptions], warmths: ['Warmth', warmthOptions] }, SORTS = { type: 'By Type', new: 'Newest', least: 'Least Worn', color: 'By Color' };
+try { const was = localStorage.getItem('valet-sort'); if (Object.hasOwn(SORTS, was)) S.sort = was; } catch { /* private mode */ }
+const picked = () => ({ category: S.filter, brands: S.brands, colors: S.colors, warmths: S.warmths }), narrowed = () => S.brands.length + S.colors.length + S.warmths.length;
+const ticked = list => NARROW[list][1](items(), picked()).filter(o => S[list].includes(o.key ?? o.id));
+const pill = (list, label = NARROW[list][0], on = ticked(list)) => `<button type="button" class="pill" data-do="narrow" data-list="${list}" aria-pressed="${!!on.length}" aria-label="${label}${on.length ? ': ' + esc(on.map(o => o.name).join(', ')) : ', all'}"><span>${on.length === 1 ? esc(on[0].name) : list === 'warmths' && on.length ? esc(on.map(o => o.name.split(' ')[0]).join(', ')) : on.length ? `${on.length} ${label}s` : label}</span>${icon('down', 12)}</button>`;
 const pieceCount = n => `${n} ${n === 1 ? 'Piece' : 'Pieces'}`;
 function narrowSheet(list) {
-  const brand = list === 'brands', options = brand ? brandOptions(items(), picked()) : colorOptions(items(), picked()).filter(o => o.count || S.colors.includes(o.id));
-  const bare = brand && !options.some(o => o.key);
-  openSheet(brand ? 'Brand' : 'Color', `${bare ? '<p class="quiet">None of your pieces has a brand yet. Add it under Edit Details, and it shows up here.</p>' : `<div class="chips">${options.map(o => { const id = brand ? o.key : o.id; return `<button type="button" data-narrow="${esc(id)}" data-list="${list}" aria-pressed="${S[list].includes(id)}">${brand ? '' : `<i class="dot" style="background:${esc(o.swatch)}"></i>`}<span>${esc(o.name)}</span><small>${o.count}</small></button>`; }).join('')}</div>`}
+  const options = NARROW[list][1](items(), picked()).filter(o => list !== 'colors' || o.count || S.colors.includes(o.id)), bare = list === 'brands' && !options.some(o => o.key);
+  openSheet(NARROW[list][0], `${bare ? '<p class="quiet">None of your pieces has a brand yet. Add it under Edit Details, and it shows up here.</p>' : `<div class="chips">${options.map(o => { const id = o.key ?? o.id; return `<button type="button" data-narrow="${esc(id)}" data-list="${list}" aria-pressed="${S[list].includes(id)}">${o.swatch ? `<i class="dot" style="background:${esc(o.swatch)}"></i>` : ''}<span>${esc(o.name)}</span><small>${o.count}</small></button>`; }).join('')}</div>`}
   <button type="button" class="btn main wide" data-do="close">Show ${pieceCount(filterCloset(items(), picked()).length)}</button>`, { left: '<button type="button" class="text" data-do="narrow-none" data-list="' + list + '">Clear</button>', right: '<span></span>' });
 }
+// While something is searched, S.query is a text, also an empty one, and the best matches come first. Otherwise it is null, and the chosen order counts.
 function drawCloset() {
-  const { count, last } = wearStats(), all = items(), narrowed = S.brands.length + S.colors.length, list = filterCloset(all, picked()).filter(i => S.filter === 'all' || !waiting(i)), tiles = new Map($$('.grid > .piece', view).map(e => [e.dataset.item, e]));
-  const time = i => i.added || '';
-  if (S.sort === 'new') list.sort((a, b) => time(b).localeCompare(time(a)));
-  if (S.sort === 'least') list.sort((a, b) => (count[a.id] || 0) - (count[b.id] || 0) || (last[a.id] || '').localeCompare(last[b.id] || ''));
-  if (S.sort === 'color') { const k = i => { const c = toLch(i.color); return c.c < 0.035 ? 1000 - c.l * 100 : c.h; }; list.sort((a, b) => k(a) - k(b)); }
-  const own = all.some(i => !i.sample);
-  view.innerHTML = `<section class="page"><header class="head"><h1>Closet</h1><span class="quiet count">${narrowed ? `${list.length} of ${all.length}` : all.length || ''}</span>${narrowed ? '<button type="button" class="text small" data-do="clear-filters">Clear</button>' : ''}</header>
-  ${busyNote() ? `<div class="note" id="batch">${busyNote()}</div>` : !account() && own || account()?.expired ? `<div class="note"><p class="small">${account() ? 'You’re signed out, so new changes stay on this phone.' : 'Your closet is only on this phone. Sign in to keep it for good.'}</p><button type="button" class="text small" data-do="sign-in">Sign In</button></div>` : account() && S.unsaved ? `<div class="note"><p class="small">${esc(S.sync.message || 'Your latest changes aren’t in your account yet.')}</p><button type="button" class="text small" data-do="sync">Try Again</button></div>` : samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
-  ${all.length ? `<div class="stick">${seg('filter', { all: 'All', ...{ top: 'Tops', layer: 'Layers', bottom: 'Bottoms', shoes: 'Shoes' } }, S.filter, 'Category')}</div>
-  <div class="row"><span class="narrow">${pill('brands', 'Brand', brandOptions(all, picked()).filter(o => S.brands.includes(o.key)))}${pill('colors', 'Color', colorOptions(all, picked()).filter(o => S.colors.includes(o.id)))}</span><select class="pick" id="sort" aria-label="Sort">${Object.entries({ new: 'Recently Added', least: 'Least Worn', color: 'By Color' }).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-  <div class="grid">${list.map(i => `<button type="button" class="piece ${i.laundry ? 'wash' : ''} ${i.photo || !i.original ? '' : 'raw'}" data-item="${esc(i.id)}">${small(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}<span data-name="${esc(called(i))}">${esc(called(i))}</span>${i.todo ? `<small>${i.todo.includes('details') ? 'Reading…' : i.todo.includes('cut') ? 'Cutting out…' : i.todo.includes('shot') ? 'Making the studio shot…' : 'Checking the color…'}</small>` : i.check ? '<small>Needs a look</small>' : i.laundry ? '<small>In the wash</small>' : S.sort === 'least' ? `<small>${count[i.id] ? `Worn ${count[i.id]}×` : 'Never worn'}</small>` : ''}</button>`).join('')}</div>${list.length ? '' : narrowed ? '<div class="empty"><h2>Nothing matches</h2><p class="quiet">No piece has that mix of brand and color here.</p><button type="button" class="btn" data-do="clear-filters">Clear Filters</button></div>' : '<p class="quiet">Nothing here yet.</p>'}` : `<div class="empty"><h2>Start with what you wore this week${you()}</h2><p class="quiet">Five or six pieces are enough for the first outfits. Lay each one flat and take a photo.</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div>`}</section>`;
+  const { count, last } = wearStats(), all = items(), asked = !!S.query?.trim(), time = i => i.added || '', tiles = new Map($$('.grid .piece', view).map(e => [e.dataset.item, e])), aside = $('.narrow', view)?.scrollLeft;
+  const sorted = [...all].sort((a, b) => time(b).localeCompare(time(a))), byType = S.sort === 'type' && !asked;
+  if (S.sort === 'least') sorted.sort((a, b) => (count[a.id] || 0) - (count[b.id] || 0) || (last[a.id] || '').localeCompare(last[b.id] || ''));
+  if (S.sort === 'color') { const k = i => { const c = toLch(i.color); return c.c < 0.035 ? 1000 - c.l * 100 : c.h; }; sorted.sort((a, b) => k(a) - k(b)); }
+  const found = asked ? searchCloset(sorted, S.query, called) : sorted, list = filterCloset(found, picked()).filter(i => S.filter === 'all' || !waiting(i)), own = all.some(i => !i.sample);
+  const tile = i => `<button type="button" class="piece ${i.laundry ? 'wash' : ''} ${i.photo || !i.original ? '' : 'raw'}" data-item="${esc(i.id)}">${small(i, 'loading="lazy"').replace(/alt="[^"]*"/, 'alt=""')}<span data-name="${esc(called(i))}">${esc(called(i))}</span>${i.todo ? `<small>${i.todo.includes('details') ? 'Reading…' : i.todo.includes('cut') ? 'Cutting out…' : i.todo.includes('shot') ? 'Making the studio shot…' : 'Checking the color…'}</small>` : i.check ? '<small>Needs a look</small>' : i.laundry ? '<small>In the wash</small>' : S.sort === 'least' ? `<small>${count[i.id] ? `Worn ${count[i.id]}×` : 'Never worn'}</small>` : ''}</button>`;
+  const empty = (title, text, what, label) => `<div class="empty"><h2>${title}</h2><p class="quiet">${text}</p><button type="button" class="btn" data-do="${what}">${label}</button></div>`;
+  const nothing = asked && found.length ? empty(`${found.length === 1 ? 'One match' : `${found.length} matches`} elsewhere`, 'The category or filters above leave out what fits these words.', 'search-all', 'Search the Whole Closet')
+    : asked ? empty('Nothing matches', `No piece fits “${esc(S.query.trim().slice(0, 40))}”. Try a brand, a color or a type.`, 'search-clear', 'Clear Search')
+    : narrowed() ? empty('Nothing matches', 'No piece has that mix here.', 'clear-filters', 'Clear Filters') : '<p class="quiet">Nothing here yet.</p>';
+  const total = narrowed() || asked ? `${list.length} of ${all.length}` : all.length || '';
+  const rest = `${busyNote() ? `<div class="note" id="batch">${busyNote()}</div>` : !account() && own || account()?.expired ? `<div class="note"><p class="small">${account() ? 'You’re signed out, so new changes stay on this phone.' : 'Your closet is only on this phone. Sign in to keep it for good.'}</p><button type="button" class="text small" data-do="sign-in">Sign In</button></div>` : account() && S.unsaved ? `<div class="note"><p class="small">${esc(S.sync.message || 'Your latest changes aren’t in your account yet.')}</p><button type="button" class="text small" data-do="sync">Try Again</button></div>` : samplesOn() && all.some(i => i.sample) ? `<div class="note"><p class="small">${own ? 'Sample clothes are mixed in with yours.' : 'These are sample clothes, so you can look around.'}</p><button type="button" class="text small" data-do="clear-samples">${own ? 'Remove Samples' : 'Start Empty'}</button></div>` : ''}
+  ${all.length ? `<div class="sift"><div class="stick">${seg('filter', { all: 'All', ...{ top: 'Tops', layer: 'Layers', bottom: 'Bottoms', shoes: 'Shoes' } }, S.filter, 'Category')}</div>
+  <div class="narrow">${narrowed() ? `<button type="button" class="pill" data-do="clear-filters" aria-label="Clear Filters">${icon('x', 14)}</button>` : ''}${Object.keys(NARROW).map(l => pill(l)).join('')}${asked ? '' : `<select class="pick" id="sort" aria-label="Order">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`}</div></div>
+  <div class="grid">${byType ? groupByType(list).map(g => `<section class="kind n${Math.min(3, g.items.length)}"><h2>${esc(g.name)} <span class="quiet">${g.items.length}</span></h2>${g.items.map(tile).join('')}</section>`).join('') : list.map(tile).join('')}</div>${list.length ? '' : nothing}` : `<div class="empty"><h2>Start with what you wore this week${you()}</h2><p class="quiet">Five or six pieces are enough for the first outfits. Lay each one flat and take a photo.</p><button type="button" class="btn main" data-do="add">Add Clothes</button></div>`}`;
+  // The search field stays the same element while it is on screen, or an iPhone would put its keyboard away at every letter.
+  if (S.query != null && $('#seek')) { $('.below').innerHTML = rest; $('.head [role=status]').textContent = asked ? `${total} pieces` : ''; }
+  else view.innerHTML = `<section class="page">${S.query == null ? `<header class="head"><h1>Closet</h1><span class="quiet count">${total}</span>${all.length ? `<button type="button" class="round" data-do="search" aria-label="Search">${icon('search', 20)}</button>` : ''}</header>`
+    : `<header class="head seeking"><h1 class="unseen">Closet</h1><input class="in" id="seek" type="search" value="${esc(S.query)}" placeholder="Brand, color, type…" aria-label="Search the closet" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="60"><button type="button" class="text" data-do="search-end">Cancel</button><span class="unseen" role="status">${asked ? `${total} pieces` : ''}</span></header>`}<div class="below">${rest}</div></section>`;
+  if (aside && $('.narrow')) $('.narrow').scrollLeft = aside;
   // Tiles that didn't change stay as they are, so pictures don't flicker while photos are being added.
-  for (const e of $$('.grid > .piece', view)) { const h = e.outerHTML, old = tiles.get(e.dataset.item); if (old?.made === h) e.replaceWith(old); else e.made = h; }
+  for (const e of $$('.grid .piece', view)) { const h = e.outerHTML, old = tiles.get(e.dataset.item); if (old?.made === h) e.replaceWith(old); else e.made = h; }
   fitNames(view);
 }
+const clearFilters = () => { S.brands = []; S.colors = []; S.warmths = []; };
 
 /* Sheets */
 let onClose = null, checks = null, leaving = null, home = null, flight = null;
@@ -1141,7 +1154,7 @@ async function saveItem() {
   d.saving = false;
   if (!ok) { const b = $('[data-do=save]', sheet); if (b && D === d) b.disabled = false; return; }
   if (S.outfit) S.outfit = S.outfit.map(p => byId(p.id) || p);
-  if (!d.id && !filterCloset([it], picked()).length) { S.filter = 'all'; S.brands = []; S.colors = []; } // never hide what was just added
+  if (!d.id && !filterCloset([it], picked()).length) { S.filter = 'all'; clearFilters(); } if (!d.id) S.query = null; // never hide what was just added
   refill(wornNow()); render();
   if (D !== d) return toast(`Added ${called(byId(id))}`); // the form was closed while this was saving
   if (d.files && d.n < d.files.length - 1) return nextPhoto();
@@ -1492,7 +1505,9 @@ const DO = {
   'check-type'(b) { const c = b.dataset.value; return answer(b, () => store.edit('items', b.dataset.id, now => { if (!now) return null; const kind = Object.keys(KINDS[c])[0], check = (sane(now).check || []).filter(x => x !== 'type'), { check: _, ...i } = now; return { ...i, category: c, kind, mine: [...new Set([...(sane(now).mine || []), 'category'])], name: named({ ...now, category: c, kind }), ...(now.name === NEW && { typed: false }), ...(check.length && { check }) }; }), true); },
   narrow: b => narrowSheet(b.dataset.list),
   'narrow-none'(b) { S[b.dataset.list] = []; closeSheet(); drawCloset(); },
-  'clear-filters'() { S.brands = []; S.colors = []; drawCloset(); },
+  'clear-filters'() { clearFilters(); drawCloset(); },
+  search() { S.query = ''; drawCloset(); $('#seek').focus(); }, 'search-clear'() { S.query = $('#seek').value = ''; drawCloset(); $('#seek').focus(); },
+  'search-end'() { S.query = null; drawCloset(); $('[data-do=search]')?.focus({ preventScroll: true }); }, 'search-all'() { S.filter = 'all'; clearFilters(); drawCloset(); },
   'new-trip': () => tripSheet(), pack, back() { S.trip = null; render(); scrollTo(0, 0); appear(view); },
   'open-trip'(b) { closeSheet(); S.trip = b.dataset.id; go('trips', true); tripWeather(b.dataset.id); },
   'all-in': b => closeBag(b.dataset.id, true), 'ticked-in': b => closeBag(b.dataset.id, false), 'open-bag'(b) { setTrip(b.dataset.id, t => ({ ...t, in: null })); render(); },
@@ -1548,7 +1563,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('touchstart', () => {}, { passive: true }); // iPhones only show a button as pressed when something listens for touches
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); if (e.target.id === 'me') { saveMe({ name: $('#m-name').value.replace(/\s+/g, ' ').trim().slice(0, 30) }); closeSheet(); render(); } if (e.target.id === 'habit') { closeSheet(); toast('Saved', 'Undo', setHabits(habits.corrected(S.me.habits, $('#m-habit').value, today(), Date.now()))); } if (e.target.id === 'taste') setStyle($('#m-style').value.replace(/\s+/g, ' ').trim().slice(0, STYLE_MAX)); });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'find' && !$('[data-do=find-go]').disabled) { e.preventDefault(); findGo(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'seek') e.target.blur(); if (e.key === 'Enter' && e.target.id === 'find' && !$('[data-do=find-go]').disabled) { e.preventDefault(); findGo(); } });
 document.addEventListener('error', e => { if (e.target.closest?.('.shots button')) e.target.closest('button').hidden = true; else if (e.target.closest?.('.tile')) e.target.remove(); }, true); // a store picture that won't show
 let edgeTimer;
 document.addEventListener('input', e => {
@@ -1557,6 +1572,7 @@ document.addEventListener('input', e => {
   if (t.id === 't-temp') { T.temp = +t.value; T.hand = true; $('#tt-out').textContent = t.value; }
   if (t.id === 'd-temp') $('#d-out').textContent = t.value;
   if (t.id === 'm-style') $('[data-do=style-go]').textContent = 'Save';
+  if (t.id === 'seek') { S.query = t.value; drawCloset(); }
   if (t.id === 't-place') lookForCity(t.value);
   if (t.id === 'h-city') lookForHome(t.value);
   if (t.id === 'edge') { D.edge = t.value / 100; clearTimeout(edgeTimer); edgeTimer = setTimeout(() => { if (D) { recut(); paintPreview(); } }, 60); }
@@ -1566,7 +1582,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'd-temp') dayTemp(+e.target.value);
   if (e.target.id === 't-start' && e.target.value) { T.start = e.target.value; $('#t-back').textContent = backText(); }
-  if (e.target.id === 'sort') { S.sort = e.target.value; drawCloset(); }
+  if (e.target.id === 'sort') { S.sort = e.target.value; try { localStorage.setItem('valet-sort', S.sort); } catch { /* private mode */ } drawCloset(); }
   if (e.target.id === 'files') { const f = e.target.files; if (f.length) startPhotos(f); setTimeout(() => e.target.value = ''); }
   if (e.target.id === 'backup-file' && e.target.files[0]) { importAll(e.target.files[0]); e.target.value = ''; }
 });
@@ -1582,7 +1598,14 @@ function fit() {
   document.body.toggleAttribute('data-strip', strip);
   document.body.toggleAttribute('data-book', wide && innerWidth - Math.max(right, 84) >= 480);
 }
-addEventListener('resize', () => { fit(); fitAll(); }); addEventListener('orientationchange', () => setTimeout(() => { fit(); fitAll(); }, 300)); document.fonts?.ready.then(fitAll);
+// Opening or closing the phone lays the closet out anew. The piece that was at the top stays there.
+let atop = null, breadth = innerWidth, scrolled;
+addEventListener('scroll', () => { clearTimeout(scrolled); scrolled = setTimeout(() => { if (S.tab !== 'closet' || innerWidth !== breadth) return; const e = scrollY > 40 && $$('.grid .piece', view).find(x => x.getBoundingClientRect().bottom > 120); atop = e ? [e.dataset.item, e.getBoundingClientRect().top] : null; }, 120); }, { passive: true });
+function turned() {
+  fit(); fitAll(); if (breadth === innerWidth) return; breadth = innerWidth;
+  const e = S.tab === 'closet' && atop && $(`.grid [data-item="${CSS.escape(atop[0])}"]`); if (e) scrollBy({ top: e.getBoundingClientRect().top - atop[1], behavior: 'instant' });
+}
+addEventListener('resize', turned); addEventListener('orientationchange', () => setTimeout(turned, 300)); document.fonts?.ready.then(fitAll);
 function ambient() {
   const now = new Date(), h = now.getHours() + now.getMinutes() / 60, day = h >= 6.5 && h <= 18.5, t = day ? (h - 6.5) / 12 : 0.5;
   const set = (k, v) => root.style.setProperty(k, v);
