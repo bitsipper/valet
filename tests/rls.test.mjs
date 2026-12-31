@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { checkCode, memberFrom, openAccount } from '../supabase/functions/valet/accounts.ts';
+import { admit, checkCode, openAccount } from '../supabase/functions/valet/accounts.ts';
 
 let PGlite;
 try { ({ PGlite } = await import('@electric-sql/pglite')); } catch { /* skipped below */ }
@@ -140,9 +140,35 @@ test('Many wrong codes at once don’t slip through, and no code is not a guess'
   await codes(); const db = gate(), r = await Promise.allSettled(Array.from({ length: 30 }, (_, i) => checkCode(knock(`GUESS${i}`), db))); assert.equal(r.filter(x => x.reason.code === 'code').length, 10); assert.equal(r.filter(x => x.reason.code === 'busy').length, 20);
   db.asked = 0; await turned(checkCode(knock(null), db), 401, 'account'); await turned(checkCode(knock('--'), db, true), 401, 'code'); assert.equal(db.asked, 0);
 });
-test('Being signed in never touches the access code, however many wrong ones there were', options, async () => {
-  await codes(); await pg.exec('insert into private.wrong_codes select now() from generate_series(1, 50)'); const db = { asked: 0, rpc() { this.asked++; }, auth: { getUser: async () => ({ data: { user: { id: OWNER } } }) }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { user_id: OWNER } }) }) }) }) };
-  assert.equal(await memberFrom(new Request('https://x', { headers: { authorization: 'Bearer a.b.c' } }), db), OWNER); assert.equal(db.asked, 0);
+// A request whose body says how much of it was read, and who was asked before that.
+function parcel(body, headers = {}, log = []) {
+  const bytes = new TextEncoder().encode(typeof body === 'string' ? body : JSON.stringify(body)); let at = 0; log.read = 0; log.steps = [];
+  const stream = new ReadableStream({ pull(c) { if (at >= bytes.length) return c.close(); if (!at) log.steps.push('body'); const part = bytes.slice(at, at += 65536); log.read += part.length; c.enqueue(part); }, cancel() { log.steps.push('cancel'); } }, { highWaterMark: 0 });
+  return new Request('https://x', { method: 'POST', headers, body: stream, duplex: 'half' });
+}
+const door = (log, { member = OWNER, code = 'yes', down = false } = {}) => ({ auth: { getUser: async () => { log.steps.push('sign-in'); return down ? { data: null, error: { status: 500 } } : member ? { data: { user: { id: member } } } : { data: null, error: { status: 403 } }; } }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { user_id: member } }) }) }) }), rpc: async () => { log.steps.push('code'); return { data: code, error: null }; } });
+const IN = { authorization: 'Bearer a.b.c' }, WITH = { 'x-valet-code': CODE }, photo = n => ({ action: 'tag', image: 'A'.repeat(n) });
+test('Being signed in never touches the access code, and is checked before the body is read', async () => {
+  let log = [], got = await admit(parcel(photo(6_000_000), IN, log), door(log, { code: 'wait' })); assert.equal(got.user, OWNER); assert.equal(got.body.image.length, 6_000_000, 'the largest photo the function takes'); assert.deepEqual(log.steps, ['sign-in', 'body']);
+  log = []; got = await admit(parcel(photo(900_000), WITH, log), door(log)); assert.equal(got.user, null); assert.equal(got.body.action, 'tag'); assert.deepEqual(log.steps, ['code', 'body']);
+  for (const odd of ['', 'null', 'nonsense', '[']) { log = []; assert.deepEqual((await admit(parcel(odd, IN, log), door(log))).body, {}, odd); }
+});
+test('A stranger’s large body is never kept, and a phone whose sign-in ran out hears so after its photo is through', async () => {
+  for (const [headers, options, status, code, asked] of [[{}, {}, 401, 'account', []], [IN, { member: null }, 401, 'account', ['sign-in']], [WITH, { code: 'no' }, 401, 'code', ['code']], [WITH, { code: 'wait' }, 429, 'busy', ['code']], [IN, { down: true }, 503, 'busy', ['sign-in']]]) {
+    const log = [], blobs = globalThis.Blob; let kept = 0; globalThis.Blob = class extends blobs { constructor(p, o) { super(p, o); kept = Math.max(kept, this.size); } };
+    try { await turned(admit(parcel(photo(1_000_000), headers, log), door(log, options)), status, code); } finally { globalThis.Blob = blobs; }
+    assert.ok(log.read > 1_000_000, 'taken in'); assert.ok(kept <= 4000, `${kept} kept`); assert.deepEqual(log.steps, [...asked, 'body']);
+  }
+});
+test('More than the largest photo is refused without reading on', async () => {
+  let log = []; await turned(admit(parcel(photo(9_000_000), IN, log), door(log)), 413, 'image'); assert.ok(log.read < 6_300_000, `${log.read}`);
+  log = []; await turned(admit(parcel(photo(9_000_000), { ...IN, 'content-length': '9000040' }, log), door(log)), 413, 'image'); assert.equal(log.read, 0, 'when it says so itself');
+  log = []; await turned(admit(parcel(photo(9_000_000), {}, log), door(log)), 401, 'account'); assert.ok(log.read < 6_300_000);
+});
+test('A new account needs the code even when signed in, and the alarm clock needs neither', async () => {
+  const make = { action: 'account', email: 'a@example.com', password: 'x'.repeat(72) }; let log = []; const got = await admit(parcel(make, WITH, log), door(log)); assert.equal(got.user, null); assert.equal(got.body.email, 'a@example.com'); assert.deepEqual(log.steps, ['code', 'body'], 'the code is asked once');
+  for (const headers of [{}, IN]) { log = []; await turned(admit(parcel(make, headers, log), door(log)), 401, 'code'); } log = []; await turned(admit(parcel(make, { ...IN, ...WITH }, log), door(log, { code: 'no' })), 401, 'code');
+  log = []; const ring = await admit(parcel({ action: 'tick', ticket: OWNER }, {}, log), door(log)); assert.deepEqual([ring.user, ring.body.ticket], [null, OWNER]); assert.deepEqual(log.steps, ['body']);
 });
 test('Without migration 0005 the access code works as before, any other trouble lets nobody in, and only the function may ask', options, async t => {
   await codes(); const said = t.mock.method(console, 'error', () => {}), old = gate(true); await checkCode(knock(CODE), old); await turned(checkCode(knock('WRONG'), old), 401, 'code'); assert.match(said.mock.calls[0].arguments[0], /check_code is missing/);

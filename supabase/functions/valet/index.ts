@@ -3,7 +3,7 @@
 // Needs one secret, GEMINI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
-import { checkCode, memberFrom, openAccount } from "./accounts.ts";
+import { admit, openAccount } from "./accounts.ts";
 import { type Deps, draftStyle, morningPick } from "./pick.ts";
 import { dayAhead } from "../../../js/weather.js";
 import { type Ai, Fail, lookUp, type Net, readPage, readPhoto } from "./products.ts";
@@ -177,10 +177,7 @@ Deno.serve(async (req) => {
   let res: Response;
   try {
     if (req.method !== "POST") throw new Fail(405, "method", "Use POST.");
-    const body = await req.json().catch(() => null) ?? {}, opening = body.action === "account", action = Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
-    // An account can do everything but make accounts. That takes the code.
-    const ringing = body.action === "tick", user = opening || ringing ? null : await memberFrom(req, db);
-    if (!user && !ringing) await checkCode(req, db, opening);
+    const { body, user } = await admit(req, db), ringing = body.action === "tick", action = Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
     if (!action && !ringing) throw new Fail(400, "action", "Unknown action.");
     if (action?.kind) {
       const { data: ok, error } = await db.rpc("use_quota", { p_kind: action.kind, p_cap: CAPS[action.kind] });
