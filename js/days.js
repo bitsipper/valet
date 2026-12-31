@@ -9,7 +9,7 @@
 //   temp, rain, hand    how the day was when an outfit was last shown. `hand`: the user set the temperature. `rain` is null when unknown
 //   had      ids that were clean and at hand when the first outfit was shown there
 //   shown    [{ at, by, n, plan, temp, ids, around }]: outfits that were on screen, no repeats in a row. `by` is 'agent' (the morning pick),
-//            'rules', or 'user' for one they put together. `n` is its rank among the agent's or the rules'. `around`: built around this piece
+//            'rules', 'user' for one they put together, or 'planned' for one they had chosen the evening before. `n` is its rank among the agent's or the rules'. `around`: built around this piece
 //   swaps    [{ at, plan, cat, from, to, why }]: swiping past six tops is one swap, from the first to the one that was kept. `why` is
 //            'warm', 'cold', 'dressy' or 'plain', what the first one was too much of, when the user said so
 //   shuffles { work: 2 }: taps on Shuffle, per plan
@@ -21,7 +21,7 @@
 // The database takes 100 KB per record. A busy day is about 5 KB. LIMIT is where the oldest swipes give way.
 export const LIMIT = 60000;
 const MOST = { shown: 60, swaps: 60, had: 400, worn: 4 };
-const DAY = /^\d{4}-\d\d-\d\d$/, PLAN = ['work', 'casual', 'evening'], BY = ['rules', 'agent', 'user'], CATS = ['layer', 'top', 'bottom', 'shoes'];
+const DAY = /^\d{4}-\d\d-\d\d$/, PLAN = ['work', 'casual', 'evening'], BY = ['rules', 'agent', 'user', 'planned'], CATS = ['layer', 'top', 'bottom', 'shoes'];
 export const WHY = { warm: 'Too Warm', cold: 'Too Cold', dressy: 'Too Dressy', plain: 'Too Plain' };
 
 export const partId = (day, phone) => `${day}.${phone}`;

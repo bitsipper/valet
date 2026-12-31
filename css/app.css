@@ -125,6 +125,8 @@ body:not([data-ready]) :is(.hero, .why, .looks) { opacity: 0; } /* until the clo
 .today { position: relative; height: 100dvh; min-height: 520px; max-width: 1200px; margin: 0 auto; padding: var(--top) var(--right) var(--under) var(--left); display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); row-gap: 8px; }
 .lead { grid-area: 1 / 1; align-self: start; justify-self: start; position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, max-content); justify-items: start; }
 .lead h1 { font-family: inherit; font-size: var(--text); font-weight: 600; line-height: 1.5; letter-spacing: 0; } .lead h1 span, .hello span { white-space: nowrap; }
+.day { font: inherit; text-align: start; min-height: 44px; min-width: 44px; margin-block: -10px; position: relative; z-index: 1; border-radius: 22px; transition: scale 0.42s var(--pop), opacity 0.25s; } .day:active { scale: 0.94; opacity: 0.8; }
+.day i { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 11px; margin: -3px 0 -3px 6px; vertical-align: middle; background: var(--fill); } [aria-label^=Tomorrow].day i { background: var(--ink); color: var(--on-ink); }
 .hello { max-width: 100%; font-weight: 600; line-height: 1.25; text-wrap: balance; }
 body:not([data-book]) .today:not(.none) .lead { max-width: 46%; }
 .deg { font: 640 var(--big)/1 "Mona Title", -apple-system, sans-serif; letter-spacing: -0.05em; margin-left: -4px; display: flex; min-width: 48px; min-height: max(var(--big), 48px); font-variant-numeric: tabular-nums; }
@@ -143,6 +145,7 @@ body:not([data-book]) .hero.barefoot.bare .cloth.top { bottom: 20%; }
   body:not([data-book]) .today:not(.none) .lead { grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; max-width: 54%; }
   body:not([data-book]) .today:not(.none) .lead h1 { grid-area: 1 / 2; align-self: center; font-size: var(--small); line-height: 1.25; } body:not([data-book]) .today:not(.none) .lead h1 span { display: block; }
   body:not([data-book]) .hello { grid-column: 1 / 3; }
+  body:not([data-book]) .day { margin-block: -4px; } body:not([data-book]) .day i { width: 18px; height: 18px; margin: -1px 0 -1px 4px; }
 }
 .card { grid-area: 2 / 1; position: relative; z-index: 4; border-radius: 32px; padding: 16px; display: grid; gap: 8px; }
 .why { min-height: 1.5em; padding: 0 4px; } .why b { font-weight: 600; display: block; }

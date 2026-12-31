@@ -2,7 +2,7 @@
 // also without a connection, on two phones, and with a database that doesn't take the new kind of record yet.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, open, POSES, mild } from './helpers.mjs';
+import { start, open, POSES } from './helpers.mjs';
 import { makeCloud } from './cloud.mjs';
 import * as days from '../js/days.js';
 
