@@ -100,7 +100,7 @@ test('Details saved by hand while Gemini is reading are not overwritten', async 
 });
 test('A piece removed while it is being worked on stays removed, and Undo lets it finish', async () => {
   let go; const wait = new Promise(r => { go = r; }), { page, context } = await begin({}, { studio: async (n, b) => { await wait; return Buffer.from(b.image, 'base64'); } }); await choose(page, files(2)); await until(page, c => c.items.length === 2 && c.items.every(i => i.todo?.join() === 'shot'));
-  await page.locator('.grid .piece').first().click(); await page.click('dialog [data-do=delete]'); await page.waitForTimeout(200); go(); await until(page, c => c.items.length === 1 && settled(c)); await page.click('#toast button'); const c = await until(page, c => c.items.length === 2 && settled(c)); whole(c); await context.close();
+  await page.locator('.grid .piece:has-text("Blue Jeans"):has-text("studio shot")').first().click(); await page.click('dialog [data-do=delete]'); await page.waitForTimeout(200); go(); await until(page, c => c.items.length === 1 && settled(c)); await page.click('#toast button'); const c = await until(page, c => c.items.length === 2 && settled(c)); whole(c); await context.close();
 });
 test('A photo that stops the app twice is set aside instead of stopping it forever', async () => {
   const { page, context } = await begin(); await page.evaluate(() => { const set = localStorage.setItem.bind(localStorage); window.keepDoing = set; });
