@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { openAccount } from '../supabase/functions/valet/accounts.ts';
+import { admit, checkCode, openAccount } from '../supabase/functions/valet/accounts.ts';
 
 let PGlite;
 try { ({ PGlite } = await import('@electric-sql/pglite')); } catch { /* skipped below */ }
@@ -47,7 +47,7 @@ const PHOTO = `insert into storage.objects (bucket_id, name) values ($1, $2) on 
 before(async () => {
   if (!PGlite) return;
   pg = new PGlite(); await pg.exec(PLATFORM);
-  for (const f of ['0001_access_and_daily_caps', '0002_accounts_and_cloud_copy', '0003_morning_pick']) await pg.exec((await readFile(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')).replace(/^create extension .*$/gm, ''));
+  for (const f of ['0001_access_and_daily_caps', '0002_accounts_and_cloud_copy', '0003_morning_pick', '0005_wrong_codes']) await pg.exec((await readFile(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')).replace(/^create extension .*$/gm, ''));
   await pg.query(`insert into auth.users (id, email) values ($1, 'owner@example.com'), ($2, 'stranger@example.com')`, [OWNER, STRANGER]);
   await as('service_role', '', 'insert into public.members (user_id) values ($1)', [OWNER]);
   // The kind `days` comes to a database that is in use. Twice, because running it again must change nothing.
@@ -115,12 +115,70 @@ test('Three picks a day at most, never two at once, and only the server function
   assert.equal((await as('service_role', '', `select public.use_quota('text', 1) as v`)).rows[0].v, true, 'the other limits still work'); assert.equal((await as('service_role', '', `select public.use_quota('text', 1) as v`)).rows[0].v, false);
   for (const [role, sub] of [['authenticated', OWNER], ['authenticated', STRANGER], ['anon', '']]) { await denied(role, sub, `select public.claim_pick('2027-01-04', 9)`); await denied(role, sub, `select public.use_ticket(gen_random_uuid())`); await denied(role, sub, 'select private.ring()'); await denied(role, sub, 'select * from private.tickets'); }
 });
+test('A call that ends frees its claim at once, one that was cut off after 150 seconds, long before the next ring', options, async () => {
+  const claim = async (day, most) => (await as('service_role', '', 'select public.claim_pick($1, $2) as v', [day, most])).rows[0].v, over = day => as('service_role', '', `update public.daily_usage set at = null where day = $1 and kind = 'pick'`, [day]), ago = (day, s) => pg.query(`update public.daily_usage set at = now() - $2 * interval '1 second' where day = $1 and kind = 'pick'`, [day, s]);
+  assert.equal(await claim('2027-02-01', 2), 'yes'); await over('2027-02-01'); assert.equal(await claim('2027-02-01', 2), 'yes', 'the next ring'); await over('2027-02-01'); assert.equal(await claim('2027-02-01', 2), 'spent'); assert.equal(await claim('2027-02-01', 3), 'yes');
+  assert.equal(await claim('2027-02-02', 2), 'yes'); await ago('2027-02-02', 140); assert.equal(await claim('2027-02-02', 2), 'busy'); await ago('2027-02-02', 155); assert.equal(await claim('2027-02-02', 2), 'yes', 'the function was stopped and never said it was over');
+});
 test('The alarm clock leaves a ticket that works once', options, async () => {
   const job = (await pg.query('select * from cron.jobs')).rows; assert.equal(job.length, 1); const rings = async () => { await pg.exec(job[0].command); const n = (await pg.query('select count(*)::int as n from net.calls')).rows[0].n; await pg.exec('delete from net.calls; delete from private.tickets'); return n; };
   assert.equal(await rings(), 0, 'no phone is signed in'); await pg.query('insert into auth.sessions (user_id) values ($1)', [STRANGER]); assert.equal(await rings(), 0, 'only a stranger is'); await pg.query(`insert into auth.sessions (user_id, created_at, updated_at, refreshed_at) values ($1, now() - interval '40 days', now() - interval '20 days', now() - interval '20 days')`, [OWNER]); assert.equal(await rings(), 0, 'nobody has opened Valet for weeks'); await pg.exec(`update auth.sessions set refreshed_at = now() at time zone 'utc'`); assert.equal(await rings(), 1);
   await pg.exec(job[0].command); const [call] = (await pg.query('select * from net.calls')).rows, use = async id => (await as('service_role', '', 'select public.use_ticket($1) as v', [id])).rows[0].v;
   assert.equal(call.body.action, 'tick'); assert.ok(call.wait >= 130000, 'long enough for the model'); assert.equal(await use(OWNER), false); assert.equal(await use(call.body.ticket), true); assert.equal(await use(call.body.ticket), false);
   await pg.exec(job[0].command); await pg.exec(`update private.tickets set at = at - interval '20 minutes'`); assert.equal(await use((await pg.query('select id from private.tickets')).rows[0].id), false, 'too old');
+});
+// The access code. The database is real, only the way to it is a stand-in, and `old` is a database without migration 0005.
+const CODE = 'ABCD-EFGH-1234', sha = async s => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex'), knock = code => new Request('https://x', { method: 'POST', headers: code == null ? {} : { 'x-valet-code': code } });
+const gate = (old = false) => ({ asked: 0,
+  rpc(name, args) { this.asked++; return old ? Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }) : as('service_role', '', `select public.${name}($1) as v`, Object.values(args)).then(r => ({ data: r.rows[0].v, error: null }), error => ({ data: null, error })); },
+  from: () => ({ select: () => ({ eq: (_, hash) => ({ maybeSingle: async () => ({ data: (await as('service_role', '', 'select hash from public.access_codes where hash = $1', [hash])).rows[0] || null, error: null }) }) }) }) });
+const turned = (p, status, code) => assert.rejects(p, e => e.name === 'Fail' && e.status === status && e.code === code);
+const codes = async () => { await pg.exec('delete from private.wrong_codes; delete from public.access_codes'); await pg.query(`insert into public.access_codes (hash, label) values ($1, 'test')`, [await sha('ABCDEFGH1234')]); };
+test('After ten wrong access codes in an hour every code waits, also the right one, and then it works again', options, async () => {
+  await codes(); const db = gate(); for (let i = 0; i < 9; i++) await turned(checkCode(knock(`WRONG${i}`), db), 401, 'code'); await checkCode(knock(' abcd efgh-1234 '), db); await checkCode(knock(CODE), db, true); await turned(checkCode(knock('WRONG9'), db), 401, 'code');
+  await assert.rejects(checkCode(knock(CODE), db, true), e => e.status === 429 && e.code === 'busy' && /Wait an hour/.test(e.message)); for (let i = 0; i < 5; i++) await turned(checkCode(knock('MORE'), db), 429, 'busy');
+  assert.equal((await pg.query('select count(*)::int as n from private.wrong_codes')).rows[0].n, 10, 'tries during the wait don’t make it longer'); await pg.exec(`update private.wrong_codes set at = at - interval '61 minutes'`); await checkCode(knock(CODE), db);
+  assert.equal((await pg.query('select count(*)::int as n from private.wrong_codes')).rows[0].n, 0, 'nothing is kept');
+});
+test('Many wrong codes at once don’t slip through, and no code is not a guess', options, async () => {
+  await codes(); const db = gate(), r = await Promise.allSettled(Array.from({ length: 30 }, (_, i) => checkCode(knock(`GUESS${i}`), db))); assert.equal(r.filter(x => x.reason.code === 'code').length, 10); assert.equal(r.filter(x => x.reason.code === 'busy').length, 20);
+  db.asked = 0; await turned(checkCode(knock(null), db), 401, 'account'); await turned(checkCode(knock('--'), db, true), 401, 'code'); assert.equal(db.asked, 0);
+});
+// A request whose body says how much of it was read, and who was asked before that.
+function parcel(body, headers = {}, log = []) {
+  const bytes = new TextEncoder().encode(typeof body === 'string' ? body : JSON.stringify(body)); let at = 0; log.read = 0; log.steps = [];
+  const stream = new ReadableStream({ pull(c) { if (at >= bytes.length) return c.close(); if (!at) log.steps.push('body'); const part = bytes.slice(at, at += 65536); log.read += part.length; c.enqueue(part); }, cancel() { log.steps.push('cancel'); } }, { highWaterMark: 0 });
+  return new Request('https://x', { method: 'POST', headers, body: stream, duplex: 'half' });
+}
+const door = (log, { member = OWNER, code = 'yes', down = false } = {}) => ({ auth: { getUser: async () => { log.steps.push('sign-in'); return down ? { data: null, error: { status: 500 } } : member ? { data: { user: { id: member } } } : { data: null, error: { status: 403 } }; } }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { user_id: member } }) }) }) }), rpc: async () => { log.steps.push('code'); return { data: code, error: null }; } });
+const IN = { authorization: 'Bearer a.b.c' }, WITH = { 'x-valet-code': CODE }, photo = n => ({ action: 'tag', image: 'A'.repeat(n) });
+test('Being signed in never touches the access code, and is checked before the body is read', async () => {
+  let log = [], got = await admit(parcel(photo(6_000_000), IN, log), door(log, { code: 'wait' })); assert.equal(got.user, OWNER); assert.equal(got.body.image.length, 6_000_000, 'the largest photo the function takes'); assert.deepEqual(log.steps, ['sign-in', 'body']);
+  log = []; got = await admit(parcel(photo(900_000), WITH, log), door(log)); assert.equal(got.user, null); assert.equal(got.body.action, 'tag'); assert.deepEqual(log.steps, ['code', 'body']);
+  for (const odd of ['', 'null', 'nonsense', '[']) { log = []; assert.deepEqual((await admit(parcel(odd, IN, log), door(log))).body, {}, odd); }
+});
+test('A stranger’s large body is never kept, and a phone whose sign-in ran out hears so after its photo is through', async () => {
+  for (const [headers, options, status, code, asked] of [[{}, {}, 401, 'account', []], [IN, { member: null }, 401, 'account', ['sign-in']], [WITH, { code: 'no' }, 401, 'code', ['code']], [WITH, { code: 'wait' }, 429, 'busy', ['code']], [IN, { down: true }, 503, 'busy', ['sign-in']]]) {
+    const log = [], blobs = globalThis.Blob; let kept = 0; globalThis.Blob = class extends blobs { constructor(p, o) { super(p, o); kept = Math.max(kept, this.size); } };
+    try { await turned(admit(parcel(photo(1_000_000), headers, log), door(log, options)), status, code); } finally { globalThis.Blob = blobs; }
+    assert.ok(log.read > 1_000_000, 'taken in'); assert.ok(kept <= 4000, `${kept} kept`); assert.deepEqual(log.steps, [...asked, 'body']);
+  }
+});
+test('More than the largest photo is refused without reading on', async () => {
+  let log = []; await turned(admit(parcel(photo(9_000_000), IN, log), door(log)), 413, 'image'); assert.ok(log.read < 6_300_000, `${log.read}`);
+  log = []; await turned(admit(parcel(photo(9_000_000), { ...IN, 'content-length': '9000040' }, log), door(log)), 413, 'image'); assert.equal(log.read, 0, 'when it says so itself');
+  log = []; await turned(admit(parcel(photo(9_000_000), {}, log), door(log)), 401, 'account'); assert.ok(log.read < 6_300_000);
+});
+test('A new account needs the code even when signed in, and the alarm clock needs neither', async () => {
+  const make = { action: 'account', email: 'a@example.com', password: 'x'.repeat(72) }; let log = []; const got = await admit(parcel(make, WITH, log), door(log)); assert.equal(got.user, null); assert.equal(got.body.email, 'a@example.com'); assert.deepEqual(log.steps, ['code', 'body'], 'the code is asked once');
+  for (const headers of [{}, IN]) { log = []; await turned(admit(parcel(make, headers, log), door(log)), 401, 'code'); } log = []; await turned(admit(parcel(make, { ...IN, ...WITH }, log), door(log, { code: 'no' })), 401, 'code');
+  log = []; const ring = await admit(parcel({ action: 'tick', ticket: OWNER }, {}, log), door(log)); assert.deepEqual([ring.user, ring.body.ticket], [null, OWNER]); assert.deepEqual(log.steps, ['body']);
+});
+test('Without migration 0005 the access code works as before, any other trouble lets nobody in, and only the function may ask', options, async t => {
+  await codes(); const said = t.mock.method(console, 'error', () => {}), old = gate(true); await checkCode(knock(CODE), old); await turned(checkCode(knock('WRONG'), old), 401, 'code'); assert.match(said.mock.calls[0].arguments[0], /check_code is missing/);
+  await assert.rejects(checkCode(knock(CODE), { rpc: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }), { code: '57014' });
+  for (const [role, sub] of [['authenticated', OWNER], ['authenticated', STRANGER], ['anon', '']]) { await denied(role, sub, `select public.check_code('x')`); await denied(role, sub, 'select * from private.wrong_codes'); await denied(role, sub, 'delete from private.wrong_codes'); } await denied('service_role', '', 'select * from private.wrong_codes');
+  await turned(checkCode(knock('WRONG'), gate()), 401, 'code'); await pg.exec(await readFile(new URL('../supabase/migrations/0005_wrong_codes.sql', import.meta.url), 'utf8')); assert.equal((await pg.query('select count(*)::int as n from private.wrong_codes')).rows[0].n, 1, 'running it twice loses nothing'); await denied('anon', '', `select public.check_code('x')`);
 });
 test('The server function reads the closet and saves the pick, and the owner gets it', options, async () => {
   await as('service_role', '', `insert into public.records (user_id, kind, id, data, deleted) values ($1, 'settings', 'pick', '{"value": 1}', false) on conflict (user_id, kind, id) do update set data = excluded.data`, [OWNER]);

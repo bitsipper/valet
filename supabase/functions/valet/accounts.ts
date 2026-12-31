@@ -71,3 +71,47 @@ export async function memberFrom(req: Request, db: any): Promise<string | null> 
   if (broken) throw broken;
   return row?.user_id ?? null;
 }
+
+/** Lets a right access code pass, and throws for any other. After ten wrong ones within an hour, every code has to wait. See migration 0005. */
+// deno-lint-ignore no-explicit-any
+export async function checkCode(req: Request, db: any, opening = false) {
+  const code = (req.headers.get("x-valet-code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!code) throw opening ? fail(401, "code", "That access code isn't right.") : fail(401, "account", "Sign in again to use this.");
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((v) => v.toString(16).padStart(2, "0")).join("");
+  let { data: said, error } = await db.rpc("check_code", { p_hash: hash });
+  if (error?.code === "PGRST202" || error?.code === "42883") { // the database doesn't have migration 0005 yet
+    console.error("check_code is missing, so wrong codes aren't counted");
+    ({ data: said, error } = await db.from("access_codes").select("hash").eq("hash", hash).maybeSingle()); said = said ? "yes" : "no";
+  }
+  if (error) throw error;
+  if (said === "wait") throw fail(429, "busy", "Too many wrong codes. Wait an hour, then try again. Your email and password still work.");
+  if (said !== "yes") throw fail(401, "code", "That access code isn't right.");
+}
+
+// The largest request is a photo for tag or studio: 1100 pixels as JPEG, well under a megabyte. index.ts takes up to 6,000,000 letters of one.
+// Without a sign-in or a code only two small ones are possible: a new account, and the alarm clock with its ticket.
+const MOST = 6_100_000, LITTLE = 4_000;
+// The body as JSON, {} when it isn't any, null when it is larger than `keep`. What is too large isn't kept in memory, but still taken in up to
+// MOST: a phone whose sign-in ran out is still sending its photo, and must hear "sign in again" instead of a broken connection.
+// deno-lint-ignore no-explicit-any
+async function read(req: Request, keep: number): Promise<any> {
+  if (!req.body) return {};
+  if (Number(req.headers.get("content-length")) > MOST) { await req.body.cancel().catch(() => {}); return null; }
+  let size = 0, parts: Uint8Array<ArrayBuffer>[] = [];
+  for await (const part of req.body) { size += part.length; if (size > MOST) return null; if (size > keep) parts = []; else parts.push(part); }
+  return size > keep ? null : await new Response(new Blob(parts)).json().catch(() => null) ?? {};
+}
+
+/** Who is asking, and what. Everything that is in the headers is checked before a large body is read. `user` is null for the access code, a new account and the alarm clock. */
+// deno-lint-ignore no-explicit-any
+export async function admit(req: Request, db: any): Promise<{ body: any; user: string | null }> {
+  let user: string | null = null, known = false; // `known` means by the access code
+  try { user = await memberFrom(req, db); if (!user && req.headers.get("x-valet-code")) { await checkCode(req, db); known = true; } }
+  catch (e) { await read(req, 0).catch(() => {}); throw e; }
+  const body = await read(req, user || known ? MOST : LITTLE), action = body?.action;
+  if (action === "account") { if (!known) await checkCode(req, db, true); return { body, user: null }; } // an account can do everything but make accounts. That takes the code
+  if (action === "tick") return { body, user: null }; // its ticket is checked by tick()
+  if (!user && !known) throw fail(401, "account", "Sign in again to use this.");
+  if (!body) throw fail(413, "image", "That's too large to send."); // only a photo can be, so it is told apart from trouble that passes
+  return { body, user };
+}

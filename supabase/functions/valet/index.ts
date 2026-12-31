@@ -3,7 +3,7 @@
 // Needs one secret, GEMINI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
-import { memberFrom, openAccount } from "./accounts.ts";
+import { admit, openAccount } from "./accounts.ts";
 import { type Deps, draftStyle, morningPick } from "./pick.ts";
 import { dayAhead } from "../../../js/weather.js";
 import { type Ai, Fail, lookUp, type Net, readPage, readPhoto } from "./products.ts";
@@ -40,13 +40,13 @@ async function gemini(model: string, body: unknown, ms = 110_000) {
   if (!key) throw new Fail(503, "no_key", "The Gemini key hasn't been added yet.");
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms),
-  });
+  }).catch((e) => { throw Object.assign(e, { again: true }); }); // `again`: trouble that may be gone a moment later
   if (res.ok) return await res.json();
   const detail = text((await res.json().catch(() => null))?.error?.message, 300);
   console.error("gemini", model, res.status, detail);
   if (res.status === 400 && /api key/i.test(detail) || res.status === 401 || res.status === 403) throw new Fail(502, "bad_key", "Google didn't accept the Gemini key. Check the key and that billing is on.");
   if (res.status === 429) throw new Fail(429, "busy", "Gemini is at its limit. Check billing on the key, or try again in a minute.");
-  throw new Fail(502, res.status === 400 ? "bad_request" : "gemini", `Gemini couldn't do that (${res.status}). ${detail}`);
+  throw Object.assign(new Fail(502, res.status === 400 ? "bad_request" : "gemini", `Gemini couldn't do that (${res.status}). ${detail}`), { again: res.status >= 500 });
 }
 const partsOf = (r: any) => (r?.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought);
 function readJson(r: any) {
@@ -119,7 +119,7 @@ Return only JSON: {"kind": "product" if the page is about one product, "list" if
 
 /* The stylist. pick.ts does the thinking, this supplies the closet, the pictures, the forecast and the model. */
 const owner = (user: string | null) => { if (!user) throw new Fail(401, "account", "Sign in to use this."); return user; }; // the access code opens no closet
-const stylist = (user: string): Deps => ({
+const stylist = (user: string): Deps => { const used = { in: 0, thought: 0, out: 0 }; return {
   now: new Date(),
   rows: async (since) => {
     const all: any[] = [];
@@ -133,16 +133,22 @@ const stylist = (user: string): Deps => ({
   weather: (place, day) => dayAhead(place, day),
   claim: async (day, most) => { const { data, error } = await db.rpc("claim_pick", { p_day: day, p_most: most }); if (error) throw error; return data; },
   done: async (day) => { const { error } = await db.from("daily_usage").update({ at: null }).eq("day", day).eq("kind", "pick"); if (error) throw error; },
-  ask: (parts) => json(STYLE_MODEL, parts, { mediaResolution: "MEDIA_RESOLUTION_LOW" }),
+  // Thinking is most of the wait and is billed like the answer. "low" is the least this model takes, the default is "medium". See ai.google.dev/gemini-api/docs/generate-content/thinking
+  ask: async (parts, ms) => {
+    const r = await gemini(STYLE_MODEL, { contents: [{ role: "user", parts }], generationConfig: { responseMimeType: "application/json", mediaResolution: "MEDIA_RESOLUTION_LOW", thinkingConfig: { thinkingLevel: "low" } } }, ms), u = r?.usageMetadata;
+    used.in += u?.promptTokenCount ?? 0; used.thought += u?.thoughtsTokenCount ?? 0; used.out += u?.candidatesTokenCount ?? 0;
+    return readJson(r);
+  },
+  log: (line) => console.log("pick", JSON.stringify({ ...line, model: STYLE_MODEL, ...used })), // tokens of answers that came. What a try that was cut off cost, nobody says
   save: async (record) => { const { error } = await db.from("records").upsert({ user_id: user, kind: "settings", id: "pick", data: record, deleted: false }, { onConflict: "user_id,kind,id" }); if (error) throw error; },
-});
+}; };
 // The alarm clock in the database rings every hour, with a ticket that works once. See migration 0003.
 async function tick(ticket: unknown) {
   const { data: good } = /^[0-9a-f-]{36}$/.test(String(ticket)) ? await db.rpc("use_ticket", { p_id: ticket }) : { data: false };
   if (!good) throw new Fail(401, "account", "Sign in again to use this.");
   const { data, error } = await db.from("members").select("user_id").maybeSingle();
   if (error) throw error;
-  const said = data ? await morningPick(stylist(data.user_id), { scheduled: true }) : { skipped: "nobody" };
+  const said = data ? await morningPick(stylist(data.user_id), { scheduled: true }).catch((e) => { console.log("tick", JSON.stringify({ failed: e?.code ?? e?.name })); throw e; }) : { skipped: "nobody" };
   console.log("tick", JSON.stringify(said));
   return said;
 }
@@ -162,15 +168,6 @@ const ACTIONS: Record<string, { kind: string; run: (b: any, user: string | null)
   taste: { kind: "text", run: (_, user) => draftStyle(stylist(owner(user))) },
 };
 
-async function checkCode(req: Request, opening: boolean) {
-  const code = (req.headers.get("x-valet-code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (!code && !opening) throw new Fail(401, "account", "Sign in again to use this.");
-  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((v) => v.toString(16).padStart(2, "0")).join("");
-  const { data: known, error } = await db.from("access_codes").select("hash").eq("hash", hash).maybeSingle();
-  if (error) throw error;
-  if (!known) throw new Fail(401, "code", "That access code isn't right.");
-}
-
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin") ?? "", cors: Record<string, string> = {
     "access-control-allow-origin": ORIGINS.includes(origin) ? origin : ORIGINS[0], "vary": "origin",
@@ -180,10 +177,7 @@ Deno.serve(async (req) => {
   let res: Response;
   try {
     if (req.method !== "POST") throw new Fail(405, "method", "Use POST.");
-    const body = await req.json().catch(() => ({})), opening = body.action === "account", action = Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
-    // An account can do everything but make accounts. That takes the code.
-    const ringing = body.action === "tick", user = opening || ringing ? null : await memberFrom(req, db);
-    if (!user && !ringing) await checkCode(req, opening);
+    const { body, user } = await admit(req, db), ringing = body.action === "tick", action = Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
     if (!action && !ringing) throw new Fail(400, "action", "Unknown action.");
     if (action?.kind) {
       const { data: ok, error } = await db.rpc("use_quota", { p_kind: action.kind, p_cap: CAPS[action.kind] });
