@@ -436,7 +436,7 @@ function closeSheet(y = 0, v = 0) {
   leaving = () => { leaving = null; out.cancel(); dim.cancel(); shade.remove(); sheet.classList.remove('leaving'); sheet.inert = false; if (!sheet.open) sheet.innerHTML = ''; };
   out.finished.then(() => leaving?.(), () => {});
 }
-sheet.addEventListener('close', () => { document.body.append(toastEl); const f = onClose; onClose = null; if (!sheet.open) checks = null; f?.(); if (!leaving && !sheet.open) sheet.innerHTML = ''; if (S.tab === 'settings') render(); }); // the closet may have opened behind the sheet
+sheet.addEventListener('close', () => { document.body.append(toastEl); const f = onClose; onClose = null; if (!sheet.open) checks = null; f?.(); if (S.missed && !sheet.open) { S.missed = false; useSettings(); later(); } if (!leaving && !sheet.open) sheet.innerHTML = ''; if (S.tab === 'settings') render(); }); // the closet may have opened behind the sheet
 sheet.addEventListener('cancel', e => { if (e.target === sheet) { e.preventDefault(); dismiss(); } });
 sheet.addEventListener('click', e => { // on the page behind. Letting go of the bar also counts as a click on the sheet itself, so the place decides
   const r = sheet.getBoundingClientRect();
@@ -572,7 +572,7 @@ async function askPick() {
     sync.now(); // so it is on this phone the next time, also offline
   } catch (e) {
     console.warn('pick', e?.code || e); if (tried.id !== id) return;
-    const wait = e?.code === 'cap' ? 864e5 : e?.code === 'busy' ? 3e4 : 6e5; tried.next = Date.now() + wait; if (wait < 864e5) setTimeout(() => sync.now(), wait + 500);
+    const wait = e?.code === 'cap' ? 864e5 : e?.code === 'busy' ? 3e4 : e?.code === 'limit' ? 36e5 : 6e5; tried.next = Date.now() + wait; if (wait < 864e5) setTimeout(() => sync.now(), wait + 500);
   } finally { if (S.asking === id) { S.asking = ''; captions(); } }
 }
 const newer = pick => S.pick?.day !== pick.day || pick.at >= S.pick.at;
@@ -1383,11 +1383,12 @@ function useSettings() { // at the start, and when another phone changed them
   if (['auto', 'on', 'off'].includes(s.layer)) S.layer = s.layer;
   if (['on', 'off'].includes(s.shoes)) S.shoes = s.shoes;
   if (trip()?.[1].in) S.where = null; // on a trip the suitcase's weather and plan count
+  if (was.split(',')[1] !== S.plan) S.drawn = null; // the choice of occasion is drawn anew
   if (was !== [S.temp, S.plan, S.layer, S.shoes].join() && !wornNow()) { itemCache = null; refill(); }
 }
 function onChange(name, map) {
   if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, bag.saneTrip);
-  else { const was = homeCity(), main = JSON.stringify(S.settings); S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value ?? undefined])); S.record = map.get('pick'); if (readPick()) setTimeout(takePick); const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = null; weatherToday(true); } if (S.loaded && !sheet.open && JSON.stringify(S.settings) !== main) useSettings(); } // a pick or a name that arrives is no reason to start over
+  else { const was = homeCity(), main = JSON.stringify(S.settings); S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value ?? undefined])); S.record = map.get('pick'); if (readPick()) setTimeout(takePick); const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = null; weatherToday(true); } if (S.loaded && JSON.stringify(S.settings) !== main) { if (sheet.open) S.missed = true; else useSettings(); } } // a pick or a name that arrives is no reason to start over
   itemCache = null;
   if (S.loaded) later();
 }

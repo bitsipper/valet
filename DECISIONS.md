@@ -22,6 +22,8 @@ Newest first. Each entry says what supports it. "Reason not recorded" means the 
   - Signing out didn't stop the schedule. It now rings only while a phone is signed in and one has opened Valet in the last two weeks.
   - A reason named the coat when layers were switched off. When a piece is left out, the rules give the reason, and the model is told about the switch.
   - Clearing the style and taking it back spent two of the three calls. Now nothing is asked for 8 seconds, as long as Undo shows.
+- The second review (8161c4d passed) found four smaller things, fixed after it: Google's own limit was retried every 30 seconds and used up the day, tee and shorts were refused as too cold between 62 and 71 degrees, a setting from another phone was missed while a sheet was open, and two calls that overlapped by a second could both be paid.
+- Known: signing out without a connection leaves the session on the server, so the schedule can go on for up to two weeks. Turning "Use Gemini" off first stops it. An old backup that holds a style puts that style back.
 - "Use Gemini" stays a switch per phone. The last one used decides for the schedule.
 - Tests that changed with Style Me: the check of labels and of the message in a sheet now use My Style and New Trip, the one on Gemini being on uses Find It in a Store, the one about a batch leaving the picks alone uses a morning pick, and the one on Style Me's answers became one on `morningPick` and `draftStyle`.
 

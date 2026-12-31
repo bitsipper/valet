@@ -74,7 +74,7 @@ export async function morningPick(deps: Deps, { day: wanted, weather, scheduled 
   const last = pickOn(record, day);
   if (stands(last, { day, key, style: said })) return scheduled ? { skipped: "made" } : last;
 
-  const clean = (pool(items as any, trips as any, wears as any, day) as any[]).filter((i) => !i.laundry), shoes = (t?.set.shoes ?? main.shoes) !== "off", layer = t?.set.layer ?? main.layer;
+  const clean = (pool(items as any, trips as any, wears as any, day) as any[]).filter((i) => !i.laundry), shoes = (t?.set.shoes ?? main.shoes) !== "off", wish = t?.set.layer ?? main.layer, layer = wish === "on" && !clean.some((i) => i.category === "layer") ? "auto" : wish;
   const clothes = CATS.flatMap((c) => clean.filter((i) => i.category === c)).filter((i) => !(i.category === "shoes" && !shoes || i.category === "layer" && layer === "off"));
   if (!["top", "bottom"].every((c) => clothes.some((i) => i.category === c))) { if (scheduled) return { skipped: "too few" }; throw fail(409, "few", "An outfit needs a clean top and bottom."); }
 
@@ -89,7 +89,11 @@ export async function morningPick(deps: Deps, { day: wanted, weather, scheduled 
 
   const free = await deps.claim(day, scheduled ? BY_ITSELF : A_DAY);
   if (free !== "yes") { if (scheduled) return { skipped: free }; throw free === "busy" ? fail(429, "busy", "The pick is being made. One moment.") : fail(429, "cap", "Today's picks are used up."); }
-  let raw: any; try { raw = await deps.ask(prompt({ day, sky, clothes, pictures, style, trip: t, wears, shoes, layer })); } finally { await deps.done(day).catch(console.error); }
+  let raw: any;
+  try {
+    const now = pickOn((await closet(deps)).record, day); if (stands(now, { day, key, style: said })) return scheduled ? { skipped: "made" } : now; // finished by another call while this one got ready
+    raw = await deps.ask(prompt({ day, sky, clothes, pictures, style, trip: t, wears, shoes, layer })).catch((e) => { throw e?.code === "busy" ? fail(429, "limit", e.message) : e; }); // Google's limit takes longer than a pick that is being made
+  } finally { await deps.done(day).catch(console.error); }
   const picks = Object.fromEntries(OCCASIONS.map((o) => [o, read(raw?.[o], clothes, style.own && !!style.text)]));
   if (!OCCASIONS.some((o) => picks[o].length)) throw fail(502, "unreadable", "No outfit came back. Try again.");
   const value = { day, at: deps.now.getTime(), key, style: said, temp: sky.temp, rain: sky.rain, picks };

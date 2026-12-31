@@ -44,7 +44,7 @@ export function score(pieces, ctx) {
 const gapOf = (pieces, temp) => { const by = Object.fromEntries(pieces.map(p => [p.category, p])); return by.top.warmth * 1.4 + by.bottom.warmth + (by.layer?.warmth || 0) * 1.6 + (by.shoes?.warmth ?? 2) * 0.4 - target(temp); };
 function faults(pieces, { temp, plan }) {
   const gap = gapOf(pieces, temp), any = test => pieces.some(test), out = [];
-  if (gap < -3) out.push('cold');
+  if (gap < (temp >= 62 ? -4 : -3)) out.push('cold');
   if (gap > (temp >= 72 ? 4.5 : 6) || temp > 75 && any(p => p.warmth > 2 && ['top', 'layer'].includes(p.category))) out.push('warm');
   if (temp < 58 && any(p => p.kind === 'shorts')) out.push('shorts');
   if (plan !== 'casual' && any(p => p.formality < 2 || p.kind === 'shorts')) out.push('sloppy');
