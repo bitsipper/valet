@@ -1,8 +1,8 @@
 // Works offline, and keeps every version whole. A version is downloaded completely before any of it is used, and the
 // phone then runs only from that copy, so files from two versions can never meet. Meeting is what left a blank screen once.
 // VERSION is a fingerprint of the files. `npm run stamp` writes it, and a test fails when it is out of date.
-const VERSION = 'ac7d25311fbf', CACHE = `valet-${VERSION}`, MODEL = 'valet-model-1';
-const SHELL = ['./', 'css/app.css', 'fonts/mona-title.woff2', 'manifest.webmanifest', 'icons/icon-180.png', ...['account', 'app', 'art', 'batch', 'brain', 'color', 'cutout', 'cutout.worker', 'days', 'engine', 'filter', 'habits', 'icons', 'motion', 'names', 'pick', 'samples', 'store', 'suitcase', 'sync', 'weather'].map(n => `js/${n}.js`)];
+const VERSION = '29e5e14c82e1', CACHE = `valet-${VERSION}`, MODEL = 'valet-model-1';
+const SHELL = ['./', 'css/app.css', 'fonts/mona-title.woff2', 'manifest.webmanifest', 'icons/icon-180.png', ...['account', 'app', 'art', 'batch', 'bell', 'brain', 'color', 'cutout', 'cutout.worker', 'days', 'engine', 'filter', 'habits', 'icons', 'motion', 'names', 'pick', 'samples', 'store', 'suitcase', 'sync', 'weather'].map(n => `js/${n}.js`)];
 // The version in the address gets past copies that the browser or the host kept from before.
 async function download() {
   const cache = await caches.open(CACHE);
@@ -25,5 +25,20 @@ self.addEventListener('fetch', e => {
     const res = await fetch(e.request);
     if (model && res.ok) e.waitUntil(cache.put(e.request, res.clone()));
     return res;
+  })());
+});
+
+// The morning notification (js/bell.js). iOS 18.4 and later should show it without this file. Older ones, other browsers, and a message that isn't understood there
+// end up here. Something is always shown, because Safari takes the permission away from an app that receives a message in silence.
+self.addEventListener('push', e => {
+  let n; try { n = e.data.json().notification; } catch { /* shown without details */ }
+  e.waitUntil(self.registration.showNotification(String(n?.title || 'Good morning'), { body: String(n?.body || 'Open Valet to see what to wear.'), tag: 'morning', lang: 'en', icon: 'icons/icon-192.png', data: String(n?.navigate || '') }));
+});
+// Opens Today with the occasion. Only the part after the "?" is used, so a message can never lead anywhere else.
+self.addEventListener('notificationclick', e => {
+  let search = ''; try { search = new URL(e.notification.data).search; } catch { /* just Today */ }
+  e.notification.close(); e.waitUntil((async () => {
+    const [open] = await self.clients.matchAll({ type: 'window' }); if (!open) return self.clients.openWindow(`./${search}`);
+    open.postMessage({ rang: search }); await open.focus().catch(() => {});
   })());
 });

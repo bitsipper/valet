@@ -4,6 +4,7 @@
 import { dayOf } from "../../../js/days.js";
 import { DAYS, learn, LOOK_BACK, saneHabits, waits, written } from "../../../js/habits.js";
 import { type Deps, morningPick } from "./pick.ts";
+import { type BellDeps, notify } from "./notify.ts";
 
 // deno-lint-ignore-file no-explicit-any
 export type HabitDeps = Pick<Deps, "now" | "ask" | "log"> & {
@@ -36,8 +37,10 @@ ${found.map((h, n) => `${n + 1}: ${h.line}`).join("\n")}
 Return only JSON: {"sentences": [{"about": [numbers of the habits it is about], "text": "the sentence, to the person as you"}]}` }];
 }
 
-/** The alarm clock rang. One ring does one thing: the morning pick comes first, and the summary waits for a ring on which there is nothing to do or to ask for it. */
-export async function ring(deps: Deps & HabitDeps) {
-  const pick: any = await morningPick(deps, { scheduled: true }); if (!pick.skipped || ["off", "busy"].includes(pick.skipped)) return pick;
+/** The alarm clock rang. The morning pick comes first, then the notification, so it can tell about a pick made just now and still goes out when that failed. The summary waits for a ring on which there is no pick to make. */
+export async function ring(deps: Deps & HabitDeps & Partial<BellDeps>) {
+  let pick: any, broke: unknown; try { pick = await morningPick(deps, { scheduled: true }); } catch (e) { broke = e ?? new Error("pick"); }
+  const bell = deps.bells && await notify(deps as Deps & HabitDeps & BellDeps).catch((e) => { console.error("bell", e); return { skipped: "failed" }; }); if (bell) console.log("bell", JSON.stringify(bell));
+  if (broke) throw broke; if (!pick.skipped || ["off", "busy"].includes(pick.skipped)) return pick;
   return { ...pick, habits: await refreshHabits(deps).catch((e) => { console.error("habits", e); return { skipped: "failed" }; }) };
 }

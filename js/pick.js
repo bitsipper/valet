@@ -14,6 +14,11 @@ export const waiting = i => !i.mine?.includes('category') && (!!i.todo?.includes
 
 // `trip` is [id, trip] as js/suitcase.js gives it, `home` a city or null.
 export const placeKey = (trip, home) => trip?.[1].in ? `trip ${trip[0]}` : home ? `home ${home.lat},${home.lon}` : 'here';
+// The outfit that was chosen for a day on the evening before: { day, plan, ids, temp (what was expected then), at }. There are two records, `planned0` and `planned1`,
+// used in turns, so today's stays when tomorrow's is chosen, also on another phone, and nothing has to be cleaned up. `planned` is the single one there was at first.
+// `said` gives the value of a settings record by its name.
+export const planSlot = day => `planned${Math.round(Date.parse(`${day}T00:00:00Z`) / 864e5) % 2}`;
+export function plannedOn(day, said) { const p = [said(planSlot(day)), said('planned')].find(p => p?.day === day); return p && OCCASIONS.includes(p.plan) && Array.isArray(p.ids) && p.ids.length > 1 && Number.isFinite(p.temp) ? p : null; }
 // The style that counts. What the user wrote always wins, also when they cleared it. A guess from the closet is only a guess.
 export function styleOf({ style, styleDraft } = {}) {
   return typeof style === 'string' ? { text: line(style, STYLE_MAX), own: true } : { text: line(styleDraft, STYLE_MAX), own: false };

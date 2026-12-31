@@ -5,6 +5,7 @@ import { paperFor, toLch, colorName } from './color.js';
 import { filterCloset, brandOptions, colorOptions, warmthOptions, groupByType, searchCloset } from './filter.js';
 import { nameAll, saysBrand, isTyped, corrected, shorter } from './names.js';
 import { outfits, fits, reason, PLANS, dayKey, fromKey } from './engine.js';
+import * as bell from './bell.js';
 import { findCity, saneCity, cityWeather, dayAhead, dayWords, addDays, daysBetween, apartKm } from './weather.js';
 import * as bag from './suitcase.js';
 import * as days from './days.js';
@@ -13,7 +14,7 @@ import { startSync } from './sync.js';
 import { openBatch, waiting, toCheck, sane, named, fingerprint, phone, NEW } from './batch.js';
 import { account, signIn, createAccount, signOut, onAccount } from './account.js';
 import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, morningPick, draftStyle, studioShot } from './brain.js';
-import { pickOn, placeKey, styleOf, ownStyle, stands, stretchLater, STYLE_MAX, ENOUGH, FROM_HOUR } from './pick.js';
+import { pickOn, placeKey, planSlot, plannedOn as plannedFrom, styleOf, ownStyle, stands, stretchLater, STYLE_MAX, ENOUGH, FROM_HOUR } from './pick.js';
 import * as habits from './habits.js';
 import { still, knock, play, spring, tracker, shiftX } from './motion.js';
 import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio, warmUp } from './cutout.js';
@@ -181,10 +182,8 @@ function refill(keep = false) {
   S.at = 0; if (!keep) trail = {};
   if (!keep) S.outfit = S.queue[0]?.pieces || null;
 }
-// The outfit that was chosen for a day on the evening before: { day, plan, ids, temp (what was expected then), at }. There are two records, `planned0` and `planned1`,
-// used in turns, so today's stays when tomorrow's is chosen, also on another phone, and nothing has to be cleaned up. `planned` is the single one there was at first.
-const planSlot = day => `planned${Math.abs(daysBetween('2026-01-01', day)) % 2}`, plans = () => JSON.stringify([S.me.planned0 ?? null, S.me.planned1 ?? null, S.me.planned ?? null]);
-function plannedOn(day) { const p = [S.me[planSlot(day)], S.me.planned].find(p => p?.day === day); return p && Object.hasOwn(PLANS, p.plan) && Array.isArray(p.ids) && p.ids.length > 1 && Number.isFinite(p.temp) ? p : null; }
+// The outfit chosen for a day on the evening before, see js/pick.js.
+const plannedOn = day => plannedFrom(day, k => S.me[k]), plans = () => JSON.stringify([S.me.planned0 ?? null, S.me.planned1 ?? null, S.me.planned ?? null]);
 // Why that outfit can't be shown any more, or nothing. The user may choose what the rules call absurd, so only weather that moved counts against it.
 function lost({ ids, temp }, clean, best, t) {
   for (const id of ids) if (!clean.some(i => i.id === id)) {
@@ -1397,9 +1396,16 @@ function drawSettings() {
   <div class="list">${row('my-name', 'First Name', myName())}${row('home-city', 'Home City', homeCity()?.name)}${row('my-style', 'My Style', styleNow().text && (styleNow().own ? styleNow().text : 'Suggested'))}</div>
   ${learnedRow()}
   ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}
-  </div><div class="group"><div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}${score?.mornings < days.MORNINGS && a && connected() ? `<button type="button" role="switch" aria-checked="${S.me.blind !== false}" data-do="blind"><span class="who"><span>Compare Two Outfits</span><span class="small quiet">${score.mornings} of ${days.MORNINGS} mornings so far</span></span><i class="switch"></i></button>` : ''}</div>
+  </div><div class="group"><div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}${score?.mornings < days.MORNINGS && a && connected() ? `<button type="button" role="switch" aria-checked="${S.me.blind !== false}" data-do="blind"><span class="who"><span>Compare Two Outfits</span><span class="small quiet">${score.mornings} of ${days.MORNINGS} mornings so far</span></span><i class="switch"></i></button>` : ''}${a && !a.expired && stored ? row('bell', 'Morning Notification', bell.hourNow(store) ? `${bell.hourNow(store)} AM` : 'Off') : ''}</div>
   <p class="quiet small">${a || savedCode() ? 'Gemini picks your outfits each morning, finds store photos and makes studio shots. Your photos go to Google when it’s on. On your key, a studio shot costs about 3 cents, and a morning a few cents.' : 'An account also turns on a pick for every morning, store photos, studio shots and automatic details.'}</p>${blindText(a)}</div></div></section>`;
   if (view.innerHTML !== page.innerHTML) view.replaceChildren(page.content); // left alone when nothing changed, so a switch can finish moving
+}
+// What to wear, sent to this phone at an hour of their choice. Everything is made ready before the switch is there, because iOS asks only right after the tap.
+const BELL = { install: 'Add Valet to your Home Screen first. An iPhone allows notifications only from there.', never: 'This browser has no notifications.', blocked: 'Notifications are off for Valet. You can allow them in your phone’s Settings.', absent: 'Notifications aren’t available yet.', offline: 'Valet can’t check this right now. Try again when you have a connection.' };
+async function bellSheet() {
+  if (!$('#bell')) openSheet('Morning Notification', '<div id="bell"><p class="quiet">Checking this phone…</p></div>');
+  const { state, hour } = homeCity() ? await bell.look(store) : { state: 'home' }, box = $('#bell'); if (!box) return; const on = state === 'on';
+  box.innerHTML = state === 'home' ? '<p class="quiet">Set your home city first, so Valet knows when it’s morning.</p>' : BELL[state] ? `<p class="quiet">${BELL[state]}</p>` : `<div class="list"><button type="button" role="switch" aria-checked="${on}" data-do="bell-on"><span>Tell Me What to Wear</span><i class="switch"></i></button></div><div class="field"><label>Hour in the morning</label>${seg('bell', Object.fromEntries(bell.HOURS.map(h => [h, h])), hour, 'Hour in the morning')}</div><p class="quiet small">The weather and your outfit, a few minutes after that hour. On a trip, by the clock of that city.${S.me.blind !== false && score?.mornings < days.MORNINGS && connected() ? ' While Compare Two Outfits is on, it only says that your outfit is ready, so the answer stays yours.' : ''}</p>`;
 }
 function nameSheet() {
   openSheet('First Name', `<form id="me" novalidate><div class="field"><label for="m-name">What should Valet call you?</label><input class="in" id="m-name" value="${esc(myName())}" autocomplete="given-name" autocapitalize="words" spellcheck="false" maxlength="30" enterkeyhint="done"></div>
@@ -1508,7 +1514,8 @@ const DO = {
   settings() { closeSheet(); go('settings'); }, export: exportAll, import: () => $('#backup-file').click(),
   async samples(b) { const on = !samplesOn(); b.setAttribute('aria-checked', on); await swapSamples(on); },
   'sign-in': () => signSheet(), sync() { sync?.now(); toast('Trying again…'); },
-  async 'sign-out'() { await signOut(); render(); toast('Signed out. Your clothes are still on this phone.'); },
+  bell: bellSheet, async 'bell-on'(b) { const on = b.getAttribute('aria-checked') === 'true', hour = +$('[data-seg=bell][aria-pressed=true]').dataset.value; b.setAttribute('aria-checked', !on); if (on) await bell.turnOff(store); else await bell.turnOn(store, hour); render(); bellSheet(); },
+  async 'sign-out'() { await bell.turnOff(store).catch(console.error); await signOut(); render(); toast('Signed out. Your clothes are still on this phone.'); },
   gemini(b) { setGemini(!connected()); saveMe({ gemini: connected() }); refill(touched()); batch?.wake(); b.setAttribute('aria-checked', connected()); render(); },
   async restudio(b) { // give a saved piece a new studio shot from its original photo
     const it = byId(b.dataset.id), blob = await store.photoBlob(it.original); if (!blob) return toast('The original photo isn’t on this phone.');
@@ -1574,6 +1581,7 @@ document.addEventListener('click', e => {
     if (d.seg === 'plan') { S.plan = v; refill(); show(S.outfit); if (!S.ahead && !trip()?.[1].in) saveSettings({ plan: v }); }
     if (d.seg === 'type') setType(v);
     if (d.seg === 'day') changeDay({ plan: v });
+    if (d.seg === 'bell' && bell.hourNow(store)) bell.setHour(store, +v).then(render);
     if (d.seg === 'filter') { S.filter = v; flight?.(); drawCloset(); appear($('.grid')); }
     if (d.seg === 'layer') S.layer = v;
     if (d.seg === 'shoes') S.shoes = v;
@@ -1689,7 +1697,9 @@ window.valetStarted = true; // index.html steps in when this line is never reach
 const ready = (async () => {
   store = await openStore(onChange, { onBlocked: () => toast('Close other Valet tabs so it can finish updating.') });
   await learn([...S.own.values()]);
-  score = days.verdict(await store.every('days').catch(() => []), S.wears, id => S.own.get(id)?.category); useSettings();
+  score = days.verdict(await store.every('days').catch(() => []), S.wears, id => S.own.get(id)?.category);
+  const p = bell.rang(location.search, today()); if (location.search) history.replaceState(null, '', location.pathname); if (p && p !== S.settings.plan && !trip()?.[1].in) saveSettings({ plan: p }); // opened from the morning notification. On a trip the day's own plan counts
+  useSettings();
   itemCache = null; refill();
   const w = S.wears.get(today()), on = w && w.ids.map(byId).filter(Boolean);
   if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) { S.outfit = on; if (PLANS[w.plan]) S.plan = w.plan; }
@@ -1710,11 +1720,13 @@ ready.then(() => {
   if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(), early = !heardToday(); S.heard = Date.now(); if (early) relined(); if (late) { count(); batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } setTimeout(reveal, 20); if (geminiOff() && S.me.gemini === undefined) saveMe({ gemini: false }); }, onStatus(s) {
     S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
     if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
-    if (s.state === 'saved') setTimeout(askPick);
+    if (s.state === 'saved') { setTimeout(askPick); if (!tended) { tended = true; bell.tend(store).then(() => { if (S.tab === 'settings' && !sheet.open) render(); }).catch(console.warn); } }
     if (s.state === 'saved' || s.state === 'off') { clearTimeout(trouble); trouble = 0; if (S.unsaved) { S.unsaved = false; render(); } }
     else if (s.state === 'error' && !trouble) trouble = setTimeout(() => { S.unsaved = true; if (S.tab === 'closet') render(); }, 15000); // short hiccups sort themselves out
   } });
 });
+let tended = false;
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (typeof e.data?.rang !== 'string' || sheet.open) return; const p = bell.rang(e.data.rang, today()); if (S.ahead) turn(false); go('today'); if (p) $(`[data-seg=plan][data-value=${p}][aria-pressed=false]`)?.click(); });
 onAccount(() => { if (S.loaded) render(); batch?.wake(); });
 // A new version is downloaded in the background. It takes over the next time Valet is opened or returned to, never while something is open.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || window.valetOffline)) {

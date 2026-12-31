@@ -96,6 +96,8 @@ export async function studioShot(jpeg, about) {
 /* The stylist. The server reads the closet from the account, so only what it can't know is sent. */
 // `weather` is what this phone knows about today, for when the server can't reach the forecast.
 export const morningPick = async (day, weather) => sanePick(await (await call('pick', { day, weather }, 130000)).json());
+// The key that this phone's notifications are tied to, or '' when the server has none or is from before there were any.
+export const bellKey = async () => { try { const { key } = await (await call('bell', {}, 15000)).json(); return typeof key === 'string' && /^[\w-]{87}$/.test(key) ? key : ''; } catch (e) { if (e.code === 'action') return ''; throw e; } };
 export async function draftStyle() {
   const text = words((await (await call('taste', {}, 60000)).json())?.style, STYLE_MAX); if (!text) throw fail('unreadable', 'No suggestion came back. Try again.');
   return text;
