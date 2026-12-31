@@ -53,7 +53,7 @@ Last full run, 2026-12-31 on the released state: 681 of 681. 626 in one run, and
 
 ## For the next session
 
-- **Waiting for clearance: notes only** (SPEC.md, PROGRESS.md, DECISIONS.md), the commit after 7ddd4b1 on `agent/work`. No code. Start from `agent/work` for these files, and merge with the user's yes.
+- Nothing waits for clearance. `main` and `agent/work` are the same commit.
 - **Start with item 48**, then 49. The user approved both on 2026-12-31 and agreed to a pause of about two weeks after them. Releasing each needs their yes.
 - Item 48: merge `origin/agent/notification` into `agent/work`. A trial merge on 2026-12-31 conflicts in `js/app.js` and `sw.js` only. In `pick.ts` its version is live already. **Known fault to fix there:** `notify.ts` line 52 still reads the old record `planned`, but the app now writes `planned0` and `planned1`, so an outfit chosen the evening before would be missed. Read it the way `plannedOn()` does, with a test. The deploy grows from 12 to 17 files, listed in the imports, and the references stay at 64 KB per call. Then the reviewer, pictures and the user's yes, and only then the key: `node supabase/push-key.mjs`, set as `VALET_PUSH_KEY`, never shown in chat or the repo.
 - Item 49: `laundry` on a piece is the flag, the switch and `clean()` in `js/app.js` exist, and `pool()` in `js/suitcase.js` and the server respect it. No counting exists. A late "Worn yesterday?" after unpacking already sends the top and bottom to the wash, see `wash` in `answerWorn`: make both agree.
