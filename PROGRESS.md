@@ -45,19 +45,20 @@ Already fails:
 | Items 44 and 47: home city and what clothes are called. Item 45 as it first was | d197b77, b106b4b, db9b7fa | `tests/names.test.mjs` (15) and `tests/personal.test.mjs` (26) are new, with every pose. The reviewer failed the first two and passed db9b7fa. `npm test` on db9b7fa: 387 of 388. The one failure, the quick flick in `tests/motion.test.mjs`, also fails here on 7501d00, before this work. Live since 2026-12-30 |
 | Item 45 as changed by the user on 2026-12-30: a greeting on Today, with the date and the day's forecast | c4aa17e, f86a030, 3b3dad5 and the commit after it | `tests/personal.test.mjs` (now 35), every pose. The reviewer failed the first two and passed 3b3dad5, and its last two small findings are fixed in the commit after it. `npm test`: see the line below the table. Live since 2026-12-30 |
 
-Last full run: 396 of 397 on ec2c5ed. The one failure is the quick flick, see below.
+| Items 46, 27 and 28: My Style, the morning pick, and the rules that check it. Style Me is gone | dad7327, 8161c4d, 98ad13e | `tests/pick.test.mjs` (32) is new, with every pose, and `tests/rls.test.mjs` runs migration 0003 with small copies of pg_cron and pg_net. The real function ran in Deno with everything outside faked. The reviewer failed dad7327 on items 27 and 28 and passed all three on 8161c4d. Its last findings are fixed in 98ad13e, which it hasn't seen. **Stand-ins only: no real Gemini, schedule or forecast yet. Not live** |
+
+Last full run: 432 of 432 on 98ad13e. The quick flick, which failed on an earlier build machine, passes here, also on b3b8eb9 (397 of 397).
 
 ## For the next session
 
-- Items 44, 45 and 47, with the greeting, went live on 2026-12-30 after the user's yes. App files only, the function and the database didn't change. Nothing is waiting for clearance. Ask how the greeting, the temperature, the home city search and the names look on the phone.
-- Next: items 46, 27 and 28. No code is written for them.
-- For item 27, reuse what the greeting built in `js/app.js`: `settle()` already knows when an outfit is the user's own and must stay, `tempNow()` and `skyNow()` give the day's temperature and rain, and `whereabouts()` runs when home or the suitcase changes. A pick that arrives late has the same traps that the reviews found there: an outdated answer, a request that hangs overnight, and two phones.
+- **Waiting for clearance: items 46, 27 and 28, on `agent/work`.** Three things need the user's yes, in this order: migration 0003 (turns on pg_cron and pg_net, adds the hourly clock), the function (nine files, see CLAUDE.md), then `main`. If `main` went first, Today would ask a function that doesn't know picks, and fall back to the rules.
+- Right after the deploy, check: `ping`; one real pick from the phone; `daily_usage` has a row of kind `pick`; the pictures were seen (the small copies are in the bucket as `<photo>-s`); the next morning `cron.job_run_details` and the function's log line `tick`. Then measure what one pick costs, the estimate is 4 cents.
+- Then item 29, the 20 mornings test. Not built.
+- Items 44, 45 and 47, with the greeting, went live on 2026-12-30 after the user's yes. Ask how the greeting, the temperature, the home city search and the names look on the phone.
 - Publishing: on 2026-12-30 GitHub's queue held a release back for hours. Restarting the job didn't help. A new empty commit on `main`, with the user's yes, ran at once. Check `VERSION` in the live `sw.js` before saying that something is live.
 - Ask the user whether any of their pieces reads badly. The names were never tried on their real closet, only on made-up ones.
-- The quick flick test fails on this build machine every time, also on older commits. It passed on 2026-12-30 elsewhere. Look into it before trusting it either way.
 - Adding many photos, the suitcase and function version 8 went live on 2026-12-30. The user is trying them and hasn't reported yet. Ask what went wrong, how many photos were added at once, how long it took, and whether anything stutters.
 - Seen in the live database on 2026-12-30, 07:40 Central: 13 pieces, all with a profile, none unfinished and none on the check list. 1 trip and 2 wears have arrived. So items 15 and 26 work with the real account and the real Gemini. Whether the 5 new pieces came as one batch is not known.
-- For item 27: the home city is in the settings record `home`, as `{ value: { name, region, lat, lon, zone } }`, and the first name in `name`. Items without a home need a question or no pick. The function has no schedule, doesn't read photos from the bucket and doesn't ask for weather yet. Forecast code to share: `js/weather.js`. Whether the function can reach Open-Meteo is untested.
 - Item 30's migration needs the user's yes before it goes live.
 - Feedback round 1 and the blank screen fix are live since 2026-12-29. The user's account exists, and the live project holds all 8 pieces and 16 photos (counted 2026-12-29, 16:28 Central).
 - Ask the user how these went, nobody has reported on them: one real style number, one product link, one listing page, signing in after adding the app again for the new icon. `daily_usage` shows no store look-up yet.
@@ -66,7 +67,7 @@ Last full run: 396 of 397 on ec2c5ed. The one failure is the quick flick, see be
 
 ## In progress
 
-- Items 24 and 25: built and live, no real store tried yet. Items 44, 45 and 47: live, nobody has reported yet. Items 27 to 32 and 46: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
+- Items 24 and 25: built and live, no real store tried yet. Items 44, 45 and 47: live, nobody has reported yet. Items 27, 28 and 46: built, waiting for clearance. Items 29 to 32: not started. Item 43 needs a real trip. Item 34: every pose, light and dark, was looked at in a simulated phone. The user's phone and their eye against Apple Wallet are missing.
 - Item 1: `npm test` covers layout, Today, adding, the account, sync and database rules. Still missing: `npm run lint`, and tests for trips, offline reload and dark.
 - Item 2: F1 and F2 are fixed with tests. F3 is open.
 - Item 7: built. Its color rule is looser than SPEC says, see Blocked.
@@ -74,12 +75,14 @@ Last full run: 396 of 397 on ec2c5ed. The one failure is the quick flick, see be
 - Items 12 and 13: weather per day and city exists for trips. The Today and Tomorrow choice doesn't.
 - Item 9: color works. Grouping by type and the warmth filter are not built. Item 10 (search) is not built.
 - Items 15 to 17: live. Pieces, photos and settings reached the real account, and outsiders are refused. Wears and a trip arrived too. Not yet seen live: offline changes sent later, and a restore on a fresh phone.
-- Item 3: tag and studio work live. Style and lookup have not been tried.
+- Item 3: tag and studio work live. Lookup has not been tried. Style is replaced by `pick` and `taste`.
 - Items 18 and 19: pass in a resized browser. Not yet confirmed on the phone.
 - Item 20: open sideways has even columns and nothing on the fold on Today, the Closet grid, the trip bag and trip cards. Still open: open upright (the fold runs across the middle), the Also pack rows, Delete Trip, the empty Trips drawing, and a piece opening beside the grid.
 - Item 21: outfit, open sheet and typed text are kept. Scroll position and photos in progress are not tested.
 
 Small leftovers from the reviews:
+- After three picks in a day, a changed style counts from the next morning, and nothing says so.
+- "Picked for your style" takes room from the reason when closed sideways, where it scrolls.
 - A trip's city, dates and length can't be changed after it is made, except by staying longer. Not in SPEC, worth proposing.
 - A saved name with a pattern and two color words, like "Navy Blue Striped Shirt", stays as it is when the color is corrected. The form shows it, so it can be retyped.
 - At 150% text, closed sideways, the plan labels touch.
@@ -92,7 +95,7 @@ Small leftovers from the reviews:
 
 ## Next
 
-Items 46, 27 and 28. They can be built and tested with stand-ins. The schedule, the stored pick and the function need the user's yes to go live.
+After the release of items 46, 27 and 28: item 29, then items 12 to 14 and 30.
 
 ## Blocked
 
@@ -102,8 +105,12 @@ Items 46, 27 and 28. They can be built and tested with stand-ins. The schedule, 
 
 ## Unverified
 
+- The morning pick with the real model: how good the picks are, whether it keeps to one top and one bottom, how long it takes, what it costs. Only the user can judge the outfits.
+- pg_cron, pg_net, reading `auth.sessions` from the clock, and whether the function can reach Open-Meteo. If it can't, the phone's own forecast is used, but then the early pick isn't made.
+- Whether a deploy accepts files outside the function's folder (`js/`). The previous one had three files side by side.
+- The small copies on an iPhone.
 - The redesign on the user's iPhone Duo. Two screenshots of the old version confirm the phone and its strip. Insets were only simulated here.
-- Live `style` and `lookup`.
+- Live `lookup`.
 - Studio shots beyond one piece. The gray sweatshirt came back transparent, whole, front view, no hanger, with its contrast panels kept. The other 6 test photos have not been run.
 - Anything in Safari or on an iPhone: the worker, the model, file picking, storage limits, and saving a backup file from a Home Screen app. WebKit could not be installed in the build environment.
 - Backup size and memory with 100 or more photographed pieces.
