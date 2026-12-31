@@ -1204,7 +1204,7 @@ function tripNote(id, t) {
 }
 function drawTrip(id, t) {
   const p = pieces(t.ids), open = !t.in && !over(t), moved = t.moved.filter(d => d >= today()), blind = !over(t) && !Object.keys(t.weather.days).length, usual = Object.values(t.weather.days).some(w => w.usual), tops = p.filter(i => i.category === 'top').length, short = open ? bag.lacking(owned(), S.trips, id, today()) : [], where = short.length && bag.elsewhere(S.trips, id, short);
-  view.innerHTML = `<section class="page"><header class="head"><button type="button" class="round" data-do="back" aria-label="All Trips">${icon('left', 20)}</button>${open ? `<button type="button" class="btn" style="min-height:44px" data-do="repack" data-id="${esc(id)}">${icon('shuffle', 18)}Repack</button>` : ''}</header>
+  view.innerHTML = `<section class="page"><header class="head"><button type="button" class="round" data-do="back" aria-label="All Trips">${icon('left', 20)}</button>${over(t) ? '' : `<span class="ways"><button type="button" class="btn" data-do="change-trip" data-id="${esc(id)}">Change</button>${open ? `<button type="button" class="btn" data-do="repack" data-id="${esc(id)}">${icon('shuffle', 18)}Repack</button>` : ''}</span>`}</header>
   <div><h1>${esc(t.place)}</h1><p class="quiet" style="margin-top:4px">${[t.city?.region, span(t), t.type === 'business' ? 'business' : 'leisure'].filter(Boolean).map(esc).join(', ')}</p></div>
   ${tripNote(id, t)}
   ${open && moved.length ? `<div class="note"><p class="small">The forecast for ${moved.map(dayName).join(' and ')} changed since this was planned.</p><button type="button" class="text small" data-do="repack" data-id="${esc(id)}">Repack</button></div>` : ''}
@@ -1223,17 +1223,19 @@ function drawTrip(id, t) {
 let T = null, cityTimer;
 const backText = () => T.days === 1 ? 'Back the same day' : `Back on ${fromKey(addDays(T.start, T.days - 1)).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}`;
 const past = () => [...S.trips.values()].sort((a, b) => b.start.localeCompare(a.start)), usualDays = type => past().find(t => t.type === type && !t.off && type === 'leisure')?.days || bag.TYPES[type].days;
-function tripSheet({ start } = {}) {
+// A new trip, or with an id one that is there already, to change its city, days or type.
+function tripSheet({ start, id } = {}) {
+  const old = S.trips.get(id), worn = old && bag.wornDays(old, S.wears);
   const have = new Set(owned().map(i => i.category)); if (!have.has('top') || !have.has('bottom')) return toast('Add at least one top and one bottom first.');
-  const type = past()[0]?.type || 'business', been = [...new Map(past().filter(t => t.city).map(t => [cityName(t.city), t])).values()].slice(0, 3), twin = t => been.some(x => x !== t && x.place === t.place);
-  T = { place: '', city: null, start: start || addDays(today(), 1), type, days: usualDays(type), temp: S.temp, found: [], own: false, hand: false, been };
-  openSheet('New Trip', `<label class="field"><span>Where</span><input class="in" id="t-place" placeholder="Denver" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done"></label>
+  const type = old?.type || past()[0]?.type || 'business', been = old ? [] : [...new Map(past().filter(t => t.city).map(t => [cityName(t.city), t])).values()].slice(0, 3), twin = t => been.some(x => x !== t && x.place === t.place);
+  T = { place: '', city: null, start: start || addDays(today(), 1), type, days: usualDays(type), temp: S.temp, found: [], own: false, hand: false, been, ...(old && { id, typed: old.city ? cityName(old.city) : old.place, city: old.city, start: old.start, days: old.days, temp: old.temp, own: true }) };
+  openSheet(old ? 'Change Trip' : 'New Trip', `<label class="field"><span>Where</span><input class="in" id="t-place" value="${esc(T.typed || '')}" placeholder="Denver" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="done"></label>
   <div class="chips" id="t-cities">${been.map((t, n) => `<button type="button" data-repeat="${n}">${n ? '' : 'Repeat '}${esc(twin(t) ? cityName(t.city) : t.place)}</button>`).join('')}</div>
   ${seg('type', { business: 'Business', leisure: 'Leisure' }, type, 'Kind of trip')}
-  <label class="field"><span>Leaving</span><input class="in" type="date" id="t-start" min="${today()}" value="${T.start}"></label>
+  <label class="field"><span>Leaving</span><input class="in" type="date" id="t-start" min="${old && old.start < today() ? old.start : today()}" ${worn ? `max="${worn.first}"` : ''} value="${T.start}"></label>${worn ? `<p class="small quiet">You wore something from this suitcase ${worn.first === worn.last ? `on ${longDate(worn.first)}` : `from ${longDate(worn.first)} to ${longDate(worn.last)}`}, so the trip keeps ${worn.first === worn.last ? 'that day' : 'those days'}.</p>` : ''}
   <div class="list"><div><span>Days<span class="small quiet" id="t-back" style="display:block">${backText()}</span></span><span class="step"><button type="button" class="round" data-step="days" data-by="-1" aria-label="Fewer days">${icon('minus', 16)}</button><output id="s-days">${T.days}</output><button type="button" class="round" data-step="days" data-by="1" aria-label="More days">${icon('plus', 16)}</button></span></div></div>
   <div class="field" id="t-hand" hidden><p class="small" role="status">Valet can’t look up the weather there right now, so set it yourself.</p><span>Daytime feels like <output id="tt-out">${T.temp}</output>°F</span><input type="range" id="t-temp" min="0" max="105" value="${T.temp}" aria-label="Expected temperature"></div>
-  <button type="button" class="btn main wide" data-do="pack">Pack My Bag</button>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { T = null; clearTimeout(cityTimer); } });
+  <button type="button" class="btn main wide" data-do="pack">${old ? 'Change Trip' : 'Pack My Bag'}</button>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>', closed: () => { T = null; clearTimeout(cityTimer); } });
 }
 const cityName = c => [c.name, c.region].filter(Boolean).join(', ');
 function lookForCity(text) {
@@ -1251,15 +1253,25 @@ function repeatTrip(n) {
   $$('[data-seg=type]', sheet).forEach(x => x.setAttribute('aria-pressed', x.dataset.value === t.type));
 }
 async function pack() {
-  const mine = T, btn = $('[data-do=pack]', sheet), typed = $('#t-place').value.trim(); T.start = $('#t-start').value || T.start; if (addDays(T.start, T.days - 1) < today()) return toast('Those days have passed. Pick another leaving date.'); if (!typed) { $('#t-place').focus(); return toast('Say where you’re going first.'); }
+  const mine = T, btn = $('[data-do=pack]', sheet), label = btn.textContent, typed = $('#t-place').value.trim(); T.start = $('#t-start').value || T.start; if (!T.id && addDays(T.start, T.days - 1) < today()) return toast(GONE); if (!typed) { $('#t-place').focus(); return toast('Say where you’re going first.'); }
   const lock = on => { btn.disabled = on; $('.body', sheet).inert = on; }; lock(true); btn.textContent = 'Checking the weather…'; // so what is asked for is what gets packed
-  const city = T.city || (T.hand ? null : (await findCity(typed).catch(() => []))[0]) || null, weather = city && await cityWeather(city, T.start, T.days, today()).catch(() => null);
-  if (T !== mine) return; lock(false); btn.textContent = 'Pack My Bag';
-  if (city && !T.city && typed.length < 3) { T.found = [city]; $('#t-cities').innerHTML = `<button type="button" data-city="0">${esc(cityName(city))}</button>`; return toast('Two letters fit many cities. Tap yours, or type more.'); }
-  if (!weather && !T.hand) { T.city = city; T.hand = true; $('#t-hand').hidden = false; $('#t-hand').scrollIntoView({ block: 'center' }); return; } // the next tap goes on with the slider
+  const kept = T.id && typed === T.typed, city = kept ? S.trips.get(T.id)?.city : T.city || (T.hand ? null : (await findCity(typed).catch(() => []))[0]) || null, weather = city && await cityWeather(city, T.start, T.days, today()).catch(() => null);
+  if (T !== mine) return; lock(false); btn.textContent = label;
+  if (city && !T.city && !kept && typed.length < 3) { T.found = [city]; $('#t-cities').innerHTML = `<button type="button" data-city="0">${esc(cityName(city))}</button>`; return toast('Two letters fit many cities. Tap yours, or type more.'); }
+  if (kept || weather || T.hand) { if (T.id) return changeTrip(kept ? {} : { city, place: city?.name || typed }, weather); } else { T.city = city; T.hand = true; $('#t-hand').hidden = false; $('#t-hand').scrollIntoView({ block: 'center' }); return; } // the next tap goes on with the slider
   const id = 't-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), plans = T.plans?.length === T.days && past().find(t => t.plans === T.plans)?.type === T.type ? T.plans : bag.plansFor(T.type, T.days), base = bag.saneTrip({ place: city?.name || typed, city, start: T.start, days: T.days, type: T.type, plans, temp: weather ? Object.values(weather)[0].temp : T.temp, shoes: S.shoes === 'off' ? 0 : 2, weather: { at: weather ? Date.now() : 0, days: weather || {} } });
   const made = planBag(id, base); if (!made) return toast('Not enough clean clothes for this trip.');
   S.trips.set(id, made); S.trip = id; closeSheet(); go('trips', true); appear(view); write(() => store.set('trips', id, made));
+}
+
+const GONE = 'Those days have passed. Pick another leaving date.';
+function changeTrip(where, weather) {
+  const { id, start, days: n, type, hand, temp } = T, was = S.trips.get(id); if (!was) return closeSheet();
+  if (!('place' in where) && start === was.start && n === was.days && type === was.type) return closeSheet();
+  const got = bag.change(owned(), S.trips, id, { ...where, start, days: n, type, ...(weather ? { weather, temp: Object.values(weather)[0].temp } : hand && { temp }) }, { wears: S.wears, today: today() });
+  if (got.why) return toast({ worn: 'The trip has to keep the days you wore something from this suitcase.', past: GONE, clothes: 'Not enough clean clothes for this trip.' }[got.why]);
+  setTrip(id, () => got.fresh && planBag(id, got.trip, got.trip.seed) || got.trip); S.where = null; closeSheet(); redrawTrip(); if (!weather) tripWeather(id, true);
+  toast(!got.lost.length ? 'Trip changed' : got.lost.length === 1 ? `Trip changed. Your outfit for ${longDate(got.lost[0])} didn’t fit any more.` : `Trip changed. ${got.lost.length} of your outfits didn’t fit any more.`, 'Undo', () => { setTrip(id, () => was); S.where = null; redrawTrip(); });
 }
 
 /* The bag */
@@ -1514,7 +1526,7 @@ const DO = {
   'not-gone'(b) { const id = b.dataset.id; setTrip(id, t => ({ ...t, off: new Date().toISOString() })); render(); toast('Today dresses you from home', 'Undo', () => { setTrip(id, t => ({ ...t, off: null })); render(); }); },
   again() { setTrip(trip(viewDay())[0], t => ({ ...t, again: viewDay() })); render(); arrive(); },
   unpack: b => unpackTrip(b.dataset.id), stay: b => stayOn(b.dataset.id),
-  repack: b => repackTrip(b.dataset.id), 'fill-bag': () => fillSheet(),
+  repack: b => repackTrip(b.dataset.id), 'change-trip': b => tripSheet({ id: b.dataset.id }), 'fill-bag': () => fillSheet(),
   'trip-weather': async b => { b.disabled = true; closeSheet(); if (await tripWeather(b.dataset.id, true) === false) toast('Couldn’t get the forecast. Check your connection.'); },
   'swap-day': b => swapDay(+b.dataset.look, b.dataset.id), evening: b => changeDay({ evening: b.getAttribute('aria-checked') !== 'true' }),
   left: b => leftHome(b.dataset.id, b.getAttribute('aria-checked') === 'true'),
