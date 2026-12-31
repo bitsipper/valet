@@ -23,7 +23,7 @@ const A_DAY = 3, BY_ITSELF = 2; // calls a day, and how many of them the schedul
 const UNTIL = 10; // later in the morning the schedule gives up, and leaves it to the phone
 const PICTURES = 80, EACH = 3; // small copies in one call, and outfits per occasion
 // Supabase stops a function after 150 seconds, the phone waits 130, and a claim holds for 150. So everything together ends before that.
-const WHOLE = 115_000, TRY = 60_000, LEAST = 20_000, LOOK = 10_000;
+const WHOLE = 115_000, TRY = 75_000, LEAST = 20_000, LOOK = 10_000;
 const LEARNED_MAX = 600; // letters
 // Trouble that may be gone a moment later, so asking again makes sense. index.ts marks what Google calls its own fault.
 const passing = (e: any) => e?.name === "TimeoutError" || e?.again === true;
