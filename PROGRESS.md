@@ -59,7 +59,7 @@ Before that, 2026-12-31 on the released state: 681 of 681. 626 in one run, and t
 
 ## For the next session
 
-- **Waiting for clearance on `agent/work`:** the fix for the tabs that sometimes stay at the bottom on a closed iPhone Duo (items 18 and 19). App only, no deploy of the function.
+- Nothing waits for clearance. The fix for the tabs that sometimes stayed at the bottom on a closed iPhone Duo (items 18 and 19) was released on 2026-12-31 after the user's yes. Ask whether it ever happened again, and whether the greeting is always there.
 - Items 48 and 49 were released on 2026-12-31 after the user's yes: function version 11, then `main`.
 - The secret `VALET_PUSH_KEY` is set (that made it function version 12), and the user's phone is registered with Apple's push service. The first notification is due on 2027-01-01. Look for the `bell` line in the function's log.
 - Item 48 is done when it came on three mornings in a row on the locked iPhone and a tap opened the right outfit. During the side-by-side test it doesn't name the outfit. That was put to the user, and the test stays on until they say otherwise.
