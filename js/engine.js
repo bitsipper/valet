@@ -1,5 +1,5 @@
 // Outfit logic and trip packing. Plain rules, instant, no network.
-import { toLch, isNeutral, colorName } from './color.js';
+import { toLch, isNeutral, colorName, colorFamily } from './color.js';
 
 export const PLANS = { casual: 'Casual', work: 'Work', evening: 'Evening' };
 const FORMAL = { casual: 1.8, work: 3.5, evening: 4 };
@@ -60,7 +60,35 @@ export function fits(pieces, ctx, best) {
   return faults(pieces, ctx).every(f => theirs.includes(f) && !(worse && ['cold', 'warm'].includes(f)));
 }
 
-const single = (p, ctx) => -Math.abs(p.formality - FORMAL[ctx.plan]) - (ctx.lastWorn?.[p.id] === ctx.today ? 1 : 0);
+/* Habits: what js/habits.js learned, as ctx.habits. They change the order a little, by NUDGE at most, and never what `fits` allows. Without any, nothing here does anything. */
+const NUDGE = 1.8, SIZE = { warmth: 0.9, dress: 0.9, layer: 1.2, kind: 0.9, color: 0.5, pair: 0.8 }, within = (v, m) => Math.max(-m, Math.min(m, v));
+export const inForce = ({ habits, temp, plan }) => (habits || []).filter(h => h.group === (plan === 'work' ? 'work' : 'leisure') && temp >= h.lo && temp <= h.hi);
+// Whether an outfit goes along with a habit: 1 fully, -1 against it, 0 when it has nothing to do with it.
+export function follows(h, pieces, { temp, plan }) {
+  const has = (cat, v, of) => pieces.some(p => p.category === cat && (of === 'color' ? colorFamily(p.color) : p.kind) === v), one = pieces.find(p => p.category === h.cat);
+  if (h.what === 'warmth') return within(gapOf(pieces, temp) / 2.5, 1) * h.dir;
+  if (h.what === 'dress') return within((pieces.reduce((n, p) => n + p.formality, 0) / pieces.length - FORMAL[plan]) / 0.8, 1) * h.dir;
+  if (h.what === 'layer') return pieces.some(p => p.category === 'layer') ? h.dir : -h.dir;
+  if (h.what === 'pair') return ['top', 'bottom', 'shoes'].some((a, n, all) => all[n + 1] && has(a, h.value[0], h.cat) && has(all[n + 1], h.value[1], h.cat)) ? h.dir : 0;
+  if (h.what === 'kind') return !one ? 0 : one.kind === h.value ? h.dir : Math.min(0, -h.dir);
+  return pieces.some(p => colorFamily(p.color) === h.value) ? h.dir : Math.min(0, -h.dir);
+}
+const lean = (habits, pieces, ctx) => within(habits.reduce((n, h) => n + SIZE[h.what] * follows(h, pieces, ctx), 0), NUDGE);
+const liked = (p, ctx) => ctx.habits?.length ? inForce(ctx).reduce((n, h) => n + (h.what === 'kind' && h.cat === p.category && h.value === p.kind || h.what === 'color' && h.value === colorFamily(p.color) ? h.dir * SIZE[h.what] : 0), 0) : 0;
+// The order with the nudges. What doesn't fit the day is pushed down as far as a nudge goes, so it can never pass anything that does.
+function nudge(all, habits, ctx) {
+  const near = all.slice(0, 3000), best = near.find(o => ctx.layer != null || o.pieces.some(p => p.category === 'layer') === wantsLayer(ctx.temp)) || near[0];
+  for (const o of near) { o.ok = fits(o.pieces, ctx, best.pieces); o.raw = o.s; o.s += o.ok ? lean(habits, o.pieces, ctx) : -NUDGE; }
+  return near;
+}
+// The deliberate stretch: the best outfit that is one step away from the habits, and still right for the day. `stretch` on it is the habit it leaves, or true. Never the first.
+function withStretch(picked, near, habits, ctx) {
+  const same = (a, b) => a.length === b.length && a.every(p => b.includes(p)), off = o => habits.filter(h => follows(h, o.pieces, ctx) < -0.3), can = near.filter(o => o.ok && !same(o.pieces, picked[0])).sort((a, b) => b.raw - a.raw), fresh = o => o.pieces.filter(p => !picked[0].includes(p)).length;
+  const o = can.find(o => off(o).length === 1) || can.find(o => off(o).length) || can.find(o => fresh(o) > 1) || can[0]; if (!o) return picked;
+  const rest = picked.filter(p => !same(p, o.pieces)); rest.splice(Math.min(2, rest.length), 0, Object.assign([...o.pieces], { stretch: off(o)[0] || true })); return rest.slice(0, Math.max(2, picked.length));
+}
+
+const single = (p, ctx) => -Math.abs(p.formality - FORMAL[ctx.plan]) - (ctx.lastWorn?.[p.id] === ctx.today ? 1 : 0) + liked(p, ctx);
 function pools(items, ctx, layer) {
   const out = {}, must = ctx.around && items.find(i => i.id === ctx.around);
   for (const cat of ['layer', 'top', 'bottom', 'shoes']) {
@@ -75,13 +103,15 @@ function pools(items, ctx, layer) {
 
 // Shoes are optional: ctx.shoes false leaves them out, and a closet with no clean pair still gets outfits.
 export function outfits(items, ctx, count = 12) {
-  const p = pools(items, ctx, ctx.layer ?? wantsLayer(ctx.temp)), all = [];
+  const habits = inForce(ctx), either = ctx.layer == null && Math.abs(ctx.temp - 66) <= 8 && habits.some(h => h.what === 'layer'), p = pools(items, ctx, ctx.layer ?? (either || wantsLayer(ctx.temp))), all = [];
+  if (either && !p.layer.includes(null) && !p.layer.some(l => l.id === ctx.around)) p.layer.push(null); // close to where a layer starts to make sense, the habit decides
   if (!p.top.length || !p.bottom.length) return [];
   for (const l of p.layer) for (const t of p.top) for (const b of p.bottom) for (const s of p.shoes) {
     const pieces = [l, t, b, s].filter(Boolean);
     all.push({ pieces, s: score(pieces, ctx) });
   }
   all.sort((a, b) => b.s - a.s);
+  const near = habits.length && nudge(all, habits, ctx); if (near) all.sort((a, b) => b.s - a.s);
   const picked = [], used = {}, pool = all.slice(0, 600);
   while (picked.length < count && pool.length) { // spread: each repeat of a piece costs a little
     let best = 0, bs = -Infinity;
@@ -89,17 +119,22 @@ export function outfits(items, ctx, count = 12) {
     const [o] = pool.splice(best, 1);
     picked.push(o.pieces); o.pieces.forEach(q => used[q.id] = (used[q.id] || 0) + 1);
   }
-  return picked;
+  return near ? withStretch(picked, near, habits, ctx) : picked;
 }
 
-export function reason(pieces, { temp, plan }) {
+export function reason(pieces, { temp, plan, habits }) {
   const by = Object.fromEntries(pieces.map(p => [p.category, p]));
   const names = [...new Set([by.layer, by.top, by.bottom].filter(Boolean).map(p => colorName(p.color)))];
   const colors = cap(names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : 'all ' + names[0]);
   const warmth = by.top.warmth * 1.4 + by.bottom.warmth + (by.layer?.warmth || 0) * 1.6 + (by.shoes?.warmth ?? 2) * 0.4, gap = warmth - target(temp);
   const feel = gap > 2.6 ? `On the warm side for ${temp}°` : gap < -2.6 ? `Light for ${temp}°, so add a layer` : `Right for ${temp}°`;
   const off = pieces.filter(p => Math.abs(p.formality - FORMAL[plan]) > 1.8);
-  return `${colors}. ${feel}.` + (off.length ? ` The ${colorName(off[0].color)} ${{ top: 'top', layer: 'layer', bottom: 'pair of bottoms', shoes: 'pair of shoes' }[off[0].category]} is a stretch for ${PLANS[plan].toLowerCase()}.` : '');
+  return `${colors}. ${feel}.` + (off.length ? ` The ${colorName(off[0].color)} ${{ top: 'top', layer: 'layer', bottom: 'pair of bottoms', shoes: 'pair of shoes' }[off[0].category]} is a stretch for ${PLANS[plan].toLowerCase()}.` : '') + usual(pieces, { temp, plan, habits });
+}
+// The habit behind an outfit, the clearest one, or the one that a stretch leaves.
+function usual(pieces, ctx) {
+  if (pieces.stretch) return pieces.stretch.line ? ` A small stretch: ${pieces.stretch.line.replace('You', 'you')}` : ' A small stretch from your usual.';
+  const h = inForce(ctx).find(h => follows(h, pieces, ctx) > 0.3); return h ? ` ${h.line}` : '';
 }
 
 export const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

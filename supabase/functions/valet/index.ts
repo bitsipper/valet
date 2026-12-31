@@ -5,6 +5,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { admit, openAccount } from "./accounts.ts";
 import { type Deps, draftStyle, morningPick } from "./pick.ts";
+import { type HabitDeps, ring } from "./habits.ts";
 import { dayAhead } from "../../../js/weather.js";
 import { type Ai, Fail, lookUp, type Net, readPage, readPhoto } from "./products.ts";
 
@@ -118,17 +119,19 @@ Return only JSON: {"kind": "product" if the page is about one product, "list" if
 };
 
 /* The stylist. pick.ts does the thinking, this supplies the closet, the pictures, the forecast and the model. */
+async function records(user: string, kinds: string[], since: string) {
+  const all: any[] = [];
+  for (let from = 0;; from += 1000) {
+    const { data, error } = await db.from("records").select("kind,id,data").eq("user_id", user).eq("deleted", false).in("kind", kinds).or(`kind.in.(items,trips,settings),id.gte.${since}`).order("kind").order("id").range(from, from + 999);
+    if (error) throw error;
+    all.push(...data); if (data.length < 1000) return all;
+  }
+}
 const owner = (user: string | null) => { if (!user) throw new Fail(401, "account", "Sign in to use this."); return user; }; // the access code opens no closet
-const stylist = (user: string): Deps => { const used = { in: 0, thought: 0, out: 0 }; return {
+const stylist = (user: string): Deps & HabitDeps => { const used = { in: 0, thought: 0, out: 0 }; return {
   now: new Date(),
-  rows: async (since) => {
-    const all: any[] = [];
-    for (let from = 0;; from += 1000) {
-      const { data, error } = await db.from("records").select("kind,id,data").eq("user_id", user).eq("deleted", false).or(`kind.neq.wears,id.gte.${since}`).order("kind").order("id").range(from, from + 999);
-      if (error) throw error;
-      all.push(...data); if (data.length < 1000) return all;
-    }
-  },
+  rows: (since) => records(user, ["items", "wears", "trips", "settings"], since), // never the days: they are many, and the pick has no use for them
+  days: (since) => records(user, ["items", "wears", "days"], since),
   picture: async (id) => { const { data } = await db.storage.from("photos").download(`${user}/${id}`); return data && data.size < 400_000 ? encodeBase64(await data.arrayBuffer()) : null; },
   weather: (place, day) => dayAhead(place, day),
   claim: async (day, most) => { const { data, error } = await db.rpc("claim_pick", { p_day: day, p_most: most }); if (error) throw error; return data; },
@@ -141,6 +144,26 @@ const stylist = (user: string): Deps => { const used = { in: 0, thought: 0, out:
   },
   log: (line) => console.log("pick", JSON.stringify({ ...line, model: STYLE_MODEL, ...used })), // tokens of answers that came. What a try that was cut off cost, nobody says
   save: async (record) => { const { error } = await db.from("records").upsert({ user_id: user, kind: "settings", id: "pick", data: record, deleted: false }, { onConflict: "user_id,kind,id" }); if (error) throw error; },
+  known: async () => {
+    const mine = () => db.from("records"), [said, days] = await Promise.all([
+      mine().select("id,data,seq,deleted").eq("user_id", user).eq("kind", "settings").in("id", ["habits", "gemini"]),
+      mine().select("id").eq("user_id", user).eq("kind", "days").eq("deleted", false).order("id", { ascending: false }).limit(500),
+    ]);
+    if (said.error || days.error) throw said.error ?? days.error;
+    const of = (id: string) => said.data!.find((r: any) => r.id === id), h = of("habits");
+    return { record: h?.data ?? null, seq: h?.seq ?? null, off: of("gemini")?.data?.value === false, days: days.data!.map((r: any) => r.id) };
+  },
+  // Seven days, counted by Chicago's date like every other cap. The row is written before the call, so one that fails counts too.
+  weekly: async () => {
+    const { data, error } = await db.from("daily_usage").select("day").eq("kind", "habits").gt("day", new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)).limit(1); if (error) throw error;
+    if (data.length) return false;
+    const { data: ok, error: e } = await db.rpc("use_quota", { p_kind: "habits", p_cap: 1 }); if (e) throw e; return !!ok;
+  },
+  // Only over the version that was read, because the user may have corrected or cleared it while the model was writing.
+  keep: async (record, seq) => {
+    const { data, error } = seq === null ? await db.from("records").insert({ user_id: user, kind: "settings", id: "habits", data: record, deleted: false }).select("id") : await db.from("records").update({ data: record, deleted: false }).eq("user_id", user).eq("kind", "settings").eq("id", "habits").eq("seq", seq).select("id");
+    if (error && error.code !== "23505") throw error; return !!data?.length;
+  },
 }; };
 // The alarm clock in the database rings every hour, with a ticket that works once. See migration 0003.
 async function tick(ticket: unknown) {
@@ -148,7 +171,7 @@ async function tick(ticket: unknown) {
   if (!good) throw new Fail(401, "account", "Sign in again to use this.");
   const { data, error } = await db.from("members").select("user_id").maybeSingle();
   if (error) throw error;
-  const said = data ? await morningPick(stylist(data.user_id), { scheduled: true }).catch((e) => { console.log("tick", JSON.stringify({ failed: e?.code ?? e?.name })); throw e; }) : { skipped: "nobody" };
+  const said = data ? await ring(stylist(data.user_id)).catch((e) => { console.log("tick", JSON.stringify({ failed: e?.code ?? e?.name })); throw e; }) : { skipped: "nobody" };
   console.log("tick", JSON.stringify(said));
   return said;
 }
