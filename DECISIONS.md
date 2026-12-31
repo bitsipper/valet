@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-31: How the push key was entered
+- The user enters secrets in Supabase themselves. To keep the key out of chat, it was made on their phone by a small private page with the same code as `supabase/push-key.mjs`, and pasted from there. The function accepted it, and the phone's address reached the account.
+
 ## 2026-12-31: The tabs were sometimes at the bottom on a closed iPhone Duo
 - Seen by the user, with two screenshots of the same minute: tabs in the strip once, at the bottom once. In the second the card kept clear of the strip, so the styles knew the inset, but `fit()` had measured before it was there. It ran at the start and on resize only, and iOS sends no resize when only the insets change. Reproduced in Chromium with the inset arriving 50 ms after the start.
 - The other screenshot had no greeting. That happens here when the first measurement is made in a very narrow window and the real size comes without a resize. Whether it was that on the phone is likely, not proven.

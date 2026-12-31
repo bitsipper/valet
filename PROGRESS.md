@@ -48,7 +48,8 @@ Already fails:
 | Item 30: one daily record. Items 31 and 32: learning. Items 12 to 14: tomorrow. Item 29: the side-by-side test. Items 9 and 10: groups, warmth, search. F3. A trip can be changed (proposed 53) | 22c0a3c to 1c1e06f | New: `tests/days`, `habits`, `learned`, `tomorrow`, `blind`, `closet`, `keep`, `grids`. The reviewer failed item 30 once, and items 14 and 29 once, and passed all of them on 2ca22e4. Full run: see below the table. Released on 2026-12-31 after the user's yes: migration 0004, function version 10 (all twelve files compared with the repo, no difference), then `main` |
 | Item 1: `npm run lint`, and tests for every line of "Must keep working" | 1300c8c | `tests/keep.test.mjs` |
 | Speed: small copies for grids, the engine up to ten times faster with 150 pieces, one start instead of two, a faster and safer morning pick | ab84d0c, f96abd3, beabe2b, 654a939 | Numbers in DECISIONS.md. 10,500 random closets give the same outfits as before |
-| Item 48: the morning notification, brought up to the release. Live since 2026-12-31, needs its secret | cedb5ef, b932142, e5483f6 and the commits after it | `tests/bell` (18), `tests/bell-screen` (6). The reviewer compared its text with what Today showed on 28 random closets: always the same outfit. A real push service and an iPhone were never tried |
+| Item 48: the morning notification, brought up to the release. Live since 2026-12-31, secret set, first morning still to come | cedb5ef, b932142, e5483f6 and the commits after it | `tests/bell` (18), `tests/bell-screen` (6). The reviewer compared its text with what Today showed on 28 random closets: always the same outfit. A real push service and an iPhone were never tried |
+| The tabs follow the camera strip whenever it becomes known | 18aa74a | New test in `tests/layout.test.mjs`, fails without the fix. The user's screenshot was recreated in Chromium. Live since 2026-12-31 |
 | Item 49: laundry by itself. Live since 2026-12-31 | the commits after e5483f6 | `tests/laundry` (19): 150 made-up stretches of 45 days against a count kept by hand, Undo, a late answer, two outfits a day, two phones, a trip, offline, no account, five poses. The reviewer failed the first version on two points and passed the second |
 
 Last full run, 2026-12-31 on the fix for the tabs: 726 of 726, the 55 of `tests/batch.test.mjs` apart. The new test in `tests/layout.test.mjs` fails without the fix.
@@ -59,18 +60,23 @@ Before that, 2026-12-31 on the released state: 681 of 681. 626 in one run, and t
 
 ## For the next session
 
-- Nothing waits for clearance. The fix for the tabs that sometimes stayed at the bottom on a closed iPhone Duo (items 18 and 19) was released on 2026-12-31 after the user's yes. Ask whether it ever happened again, and whether the greeting is always there.
-- Items 48 and 49 were released on 2026-12-31 after the user's yes: function version 11, then `main`.
-- The secret `VALET_PUSH_KEY` is set (that made it function version 12), and the user's phone is registered with Apple's push service. The first notification is due on 2027-01-01. Look for the `bell` line in the function's log.
-- Item 48 is done when it came on three mornings in a row on the locked iPhone and a tap opened the right outfit. During the side-by-side test it doesn't name the outfit. That was put to the user, and the test stays on until they say otherwise.
-- The pause has begun, until mid January 2027. Only faults are fixed.
-- Released on 2026-12-31, around 7:45 Central: items 9, 10, 12 to 14, 29 to 32, F3, speed, and changing a trip. Nobody has seen any of it on an iPhone yet.
-- **Look at this first:** the first pick made by the function of 2026-12-31, expected on 2027-01-02 (version 11). Read the `pick` line in the function's log: `ms`, `thought`, `attempts`. Thinking is now "low". Compare the outfits with the one of 2026-12-31 (92 s, tokens not logged yet then).
+Live since 2026-12-31: app version `d63a1ccbeb65` (code of 18aa74a), function version 12 (code of 3832630, one version later than its deploy because of the new secret), migrations up to 0004. **The pause has begun, until mid January 2027. Only faults are fixed.** If `agent/work` is ahead of `main`, then only by notes of 2026-12-31 that wait for the user's yes.
+
+Look at these first, in this order:
+1. **The notification** (item 48), due every morning at the user's hour, first on 2027-01-01. Ask whether it came on the locked iPhone, and whether a tap opened the right outfit. In the function's log, the `bell` line says `told`, `gone` or `failed`. It is done after three mornings in a row. "Open Valet to see what to wear" is right on a day without a pick.
+2. **The first pick by the new function**, expected on 2027-01-02. In the log, the `pick` line has `ms`, `waited`, `attempts` and the tokens `in`, `thought`, `out`. Cost: $1.50 per million in, $7.50 out, thinking counts as out. Compare with 2026-12-31: about 90 s, one outfit per occasion, tokens not logged yet. A check for that morning is scheduled in the chat of 2026-12-31, so it may have been reported there.
+3. **The tabs on the closed iPhone Duo** (items 18 and 19): did they ever land at the bottom again, and is the greeting always there? The fix is proven only in Chromium.
+4. **Laundry** (item 49): counting began on 2026-12-31. Is it right about what is in the wash, and does the user remember All Clean?
+5. Do the questions in the morning (worn yesterday, which would you wear) annoy?
+
+Good to know:
+- During the side-by-side test the notification doesn't name the outfit, unless the user chose one the evening before. They were told both, and left the test on.
+- Tomorrow is only shown when the user taps the date. The rules suggest there, not Gemini, and there is no notification in the evening. The user asked about this on 2026-12-31.
+- The branch `agent/notification` is merged and no longer needed. Deleting it needs the user's yes.
 - Sample Clothes is off in the account (checked 2026-12-31), so days will be recorded.
-- Then ask: do the questions in the morning (worn yesterday, which would you wear) annoy?
 - To stop the schedule of the pick: `select cron.unschedule('valet-morning-pick')`, with the user's yes.
 - Publishing: on 2026-12-30 GitHub's queue held a release back for hours. A new empty commit on `main`, with the user's yes, ran at once. Check `VERSION` in the live `sw.js` before saying that something is live.
-- Still nobody has reported on: names of the real pieces, the greeting, adding many photos at once, the suitcase, a real style number, a product link, a listing page.
+- Still nobody has reported on: names of the real pieces, adding many photos at once, a real style number, a product link, a listing page. The user has dressed from a suitcase, so ask what was wrong with it (item 43).
 - Not in the repo on purpose: the 7 test photos and the access code.
 - Tests: with two cores, `tests/batch.test.mjs` alone takes 14 minutes. Run it by itself.
 
@@ -80,7 +86,7 @@ Before that, 2026-12-31 on the released state: 681 of 681. 626 in one run, and t
 - Item 7: built. Its color rule is looser than SPEC says, see Blocked.
 - Items 15 to 17: live. Not yet seen live: offline changes sent later, and a restore on a fresh phone.
 - Item 3: tag, studio, pick and taste work live. Lookup has not been tried.
-- Items 18 and 19: pass in a resized browser. Not yet confirmed on the phone.
+- Items 18 and 19: pass in a resized browser. On the phone, Today when closed was seen on 2026-12-31 and looks right with the tabs on the side. The other poses and screens weren't reported.
 - Item 20: still open: open upright (the fold runs across the middle), the Also pack rows, Delete Trip, the empty Trips drawing, and a piece opening beside the grid (way in DECISIONS.md).
 - Item 21: the search and the place in the Closet are kept now. Photos in progress while the phone opens or closes are not tested.
 - Item 32: when no habit is in force and the model marks no stretch, there is none. SPEC says always.
@@ -113,7 +119,8 @@ The pause. Item 11 with more real pieces, and what the first mornings show.
 - The morning pick with the real model: how good the picks are, whether it keeps to one top and one bottom, how long it takes, what it costs. Only the user can judge the outfits.
 - Whether the function can reach Open-Meteo. If it can't, the phone's own forecast is used, but then the early pick isn't made.
 - The small copies on an iPhone.
-- The redesign on the user's iPhone Duo. Two screenshots of the old version confirm the phone and its strip. Insets were only simulated here.
+- The redesign on the user's iPhone Duo beyond Today when closed, which two screenshots of 2026-12-31 show working, with real photos, the greeting and a suitcase. Insets are only simulated here.
+- Whether a notification arrives. Apple's push service has registered the phone, nothing was sent yet.
 - Live `lookup`.
 - Studio shots beyond one piece. The gray sweatshirt came back transparent, whole, front view, no hanger, with its contrast panels kept. The other 6 test photos have not been run.
 - Anything in Safari or on an iPhone: the worker, the model, file picking, storage limits, and saving a backup file from a Home Screen app. WebKit could not be installed in the build environment.

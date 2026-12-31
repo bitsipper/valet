@@ -17,13 +17,16 @@ The app is static files with no build step. One small server function talks to G
 - **A pick for every morning, optional.** Before you are up, Gemini looks at your clothes, the forecast, what you wore lately and how you like to dress, and picks outfits for work, casual and evening. The rules check every one.
 - **Store photos.** Paste a product link, or type a brand and style number, and the piece arrives with the store's own picture. A link to a listing page shows everything on it, to tick what you own.
 - **Outfits.** Rules score every combination on warmth, dressiness, color, pattern and what you wore recently. Swipe any piece to change it. Shoes are optional.
-- **Closet.** Narrow it by category, brand and color, alone or together.
-- **Trips.** Finds the fewest pieces that cover every work day, casual day and evening.
+- **Tomorrow.** Tap the date to choose the evening before. What you chose comes first the next day.
+- **A notification in the morning, optional.** At an hour you set, the weather and your outfit are on the lock screen.
+- **Closet.** Grouped by type. Search it, or narrow it by category, brand, color and warmth, alone or together.
+- **Laundry by itself.** Pieces go to the wash after a number of wears that fits their type, and one tap brings them back.
+- **Trips.** Finds the fewest pieces that cover every work day, casual day and evening, for the weather there. While you are away, outfits come from the suitcase.
 - **Works offline** after the first visit.
 
 ## Where your data lives
 
-Everything is on the phone first, so the app works offline. After signing in under **Closet, Settings**, every piece, photo, worn outfit and trip is also saved to the owner's account and comes back on any phone that signs in. Without an account the closet is only on the phone, and deleting the app deletes it. No photos are stored in this repo.
+Everything is on the phone first, so the app works offline. After signing in under **Settings**, every piece, photo, worn outfit and trip is also saved to the owner's account and comes back on any phone that signs in. Without an account the closet is only on the phone, and deleting the app deletes it. No photos are stored in this repo.
 
 There is one owner. Making the account takes the access code once, which a phone that already had Gemini on supplies by itself. The code is also how a forgotten password is replaced.
 
@@ -31,7 +34,9 @@ There is one owner. Making the account takes the access code once, which a phone
 
 1. Create a key in Google AI Studio with billing on.
 2. In Supabase, project **valet**, add it as an Edge Function secret named `GEMINI_API_KEY`.
-3. In the app: **Closet, Settings**, sign in.
+3. In the app: **Settings**, sign in.
+
+The morning notification needs a second secret, `VALET_PUSH_KEY`, made by `supabase/push-key.mjs`. Then turn it on in the app under **Settings, Morning Notification**.
 
 The function answers the owner's account, or a phone with the access code (stored as a hash in `access_codes`). It stops at 150 studio shots, 400 text requests, 600 store pictures and 3 morning picks a day.
 
@@ -43,15 +48,19 @@ The function answers the owner's account, or a phone with the access code (store
 | `js/engine.js` | Outfit scoring and trip packing |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup |
 | `js/art.js` | Drawn garments, used for samples and pieces without photos |
-| `js/filter.js` | Brand and color filters |
+| `js/filter.js` | Search, filters and groups in the closet |
 | `js/pick.js` | The morning pick, as the phone and the server see it |
+| `js/suitcase.js`, `js/weather.js` | Trips, and forecasts |
+| `js/laundry.js` | What is in the wash |
+| `js/days.js`, `js/habits.js` | What happened each day, and what it says about your habits |
+| `js/bell.js` | The morning notification on the phone |
 | `js/store.js` | Saving on the phone |
 | `js/account.js`, `js/sync.js` | Sign-in, and the copy in the account |
 | `js/brain.js` | Calls to the server function |
-| `supabase/functions/valet/` | The server function: Gemini, the morning pick, store pages, the account, daily caps |
+| `supabase/functions/valet/` | The server function: Gemini, the morning pick, the notification, store pages, the account, daily caps |
 | `supabase/migrations/` | Tables, the photo bucket and who may read them |
 
-Run it locally with `python3 -m http.server`.
+Run it locally with `python3 -m http.server`. The full list of files, and how to test and release, is in [CLAUDE.md](CLAUDE.md).
 
 ## Not built yet
 

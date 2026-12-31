@@ -11,12 +11,10 @@ After that, the suggestions come from something that understands the clothes, th
 ## Order of work
 
 Live since 2026-12-30: items 33 to 36, 5 to 8 with 26, 37 to 42, 44, 45 and 47, and 46 with 27 and 28.
-Live since 2026-12-31: items 30, 12 to 14, 9 and 10, 31 and 32, 53, and the side-by-side test of 29, which now needs 20 mornings.
+Live since 2026-12-31: items 30, 12 to 14, 9 and 10, 31 and 32, 53, and the side-by-side test of 29, which now needs 20 mornings. Later that day items 48 (done after three mornings on the user's iPhone) and 49.
 
-1. Item 48: the morning notification. It brings the outfit to the user without opening Valet.
-2. Item 49: laundry by itself. Every pick depends on knowing what is clean.
-3. Then a pause of about two weeks, until mid January 2027. The user lives with this version, and what the mornings, the side-by-side test and the daily records show decides what comes next. More features at once would hide which change helped. Only faults are fixed in that time.
-4. After it, items 50 to 54, each only if its condition is met.
+1. Now: a pause of about two weeks, until mid January 2027. The user lives with this version, and what the mornings, the side-by-side test and the daily records show decides what comes next. More features at once would hide which change helped. Only faults are fixed in that time.
+2. After it, items 50 to 54, each only if its condition is met.
 
 What is left of items 1 to 4, 11, 15 to 25, 34 and 43 fits in alongside, but not in parallel with other work on `css/app.css` or `js/app.js`.
 
@@ -128,12 +126,12 @@ Personal
 46. My Style, in Settings. The user: "user should define their styling preference and AI should use that to recommend, or AI should pick up on it based on closet". One short text the user can write or change. When it is empty and there are at least 10 pieces, Gemini drafts it from the closet, marked as a suggestion that the user can keep, edit or clear. What the user wrote is never overwritten. The morning pick follows it, and says so when it decided the outfit. Later the habits of item 31 are shown under it, apart from it. Test: two opposite styles with the same closet and day are both passed on, and give different picks from a stand-in. The user judges the real ones.
 47. Clothes are called what a person would call them. The user: "the name of clothes should be more easy to identify for humans like 'Levi's dark navy jean'". Brand, then color or wash, then type, as in "Levi's Dark Navy Jeans". Without a known brand, the rest. No two pieces share a name: what tells them apart is added (fit, fabric or wash). The brand is not repeated on the piece's own sheet. Pieces already in the closet get this too, with no new photo and no lost edits. A name the user typed is never changed. Long names wrap to two lines in every pose and are never cut off in a way that hides the type. Test: brand known, unknown, already in the name, spelled with and without accents, and two pieces that would get the same name.
 
-Next. Approved by the user on 2026-12-31: "let's update our spec with this", after a talk about the ideas of the night before.
+Live since 2026-12-31. Approved by the user that day: "let's update our spec with this", after a talk about the ideas of the night before.
 48. The morning notification. At an hour the user sets, the weather and the outfit appear on the lock screen. Tapping it opens Today with the right occasion.
     - Off until it is turned on in Settings, where iOS asks for permission after that tap. Hours 5 to 10, by the clock of the home city, or of the trip's city on a trip.
     - The outfit planned the evening before goes first, then the morning pick. Without either it gives the weather and asks to open Valet. Once a day at most, and none when the day is already logged.
     - On a morning with the side-by-side test it never tells which outfits there are, or whose.
-    - Built and tested against stand-ins on the branch `agent/notification`, from an older state. It has to be brought onto `agent/work` and reviewed again. Needs a new secret in Supabase, a deploy and a try on the user's iPhone. Releasing it needs the user's yes, like everything.
+    - Released with the user's yes. The secret `VALET_PUSH_KEY` is set in Supabase, and the user's iPhone is registered.
     - Done when the user has received it on the locked iPhone on three mornings in a row, and a tap opened the right outfit.
 49. Laundry by itself. A piece goes to the wash after a number of logged wears that fits its type: tops 1, sweaters and hoodies 3, trousers, jeans and shorts 5, coats, jackets, blazers and shoes never.
     - It goes the day after its last wear, so an outfit logged today stays on screen. One tap says "Still Clean", and the count starts again. Undo of a wear takes it back too.

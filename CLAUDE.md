@@ -27,7 +27,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `js/names.js` | What a piece is called on screen: brand, color, type, no two alike. Pure functions |
 | `js/filter.js` | Closet filters by category, brand, color and warmth, groups by type, and search. Pure functions |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup. The model runs in a worker |
-| `js/brain.js` | Calls to the server function: tag, studio, lookup, page, photo, pick, taste |
+| `js/brain.js` | Calls to the server function: tag, studio, lookup, page, photo, pick, taste, bell |
 | `js/batch.js` | Adding many photos: saves them first, then details, cutout and studio shot, each step saved with its piece |
 | `js/store.js` | IndexedDB: `items`, `wears`, `trips`, `settings`, `photos`, plus `outbox` (changes not in the cloud yet) and `meta` |
 | `js/account.js` | The owner's sign-in, through Supabase Auth with plain fetch |
@@ -71,7 +71,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - Movement goes through `spring()` in `js/motion.js`, with the finger's speed when there is one. In CSS use only `--move` and `--pop`. No `linear()` easing: Safari before 27.3 drops frames with it. `still()` means reduced motion, so change things at once.
 - `closeSheet()` closes the sheet at once and lets its picture slide out as `.leaving`. Check `sheet.open`, not whether an element of the sheet exists.
 - Spacing sits on an 8px grid. Type has four sizes (`--big`, `--title`, `--text`, `--small`), plus 11px for tab labels.
-- Pad with `--top`, `--right`, `--under` and `--left`, never a single side value for both sides. iPhone Duo keeps its clock and camera in an 84px strip on the right. `fit()` in `js/app.js` sets `data-side`, `data-strip` and `data-book` from the space available.
+- Pad with `--top`, `--right`, `--under` and `--left`, never a single side value for both sides. iPhone Duo keeps its clock and camera in an 84px strip on the right. `fit()` in `js/app.js` sets `data-side`, `data-strip` and `data-book` from the space available. A ResizeObserver on `.probe` runs it again, because an iPhone can report the strip late and without a resize.
 - An outfit is drawn with `flat()`. The large one on Today is `.hero`, where pieces are swiped.
 - Light and dark follow the system through `light-dark()`. Reduced motion, transparency and contrast are handled in `css/app.css`.
 - A new app file must also be added to `SHELL` in `sw.js`, and to the list in `index.html` that repairs a failed start.
@@ -82,7 +82,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - Run: `python3 -m http.server 8123`, then open `http://localhost:8123/`. Port 8123 is one of the two origins the server function allows.
 - Syntax check: `for f in js/*.js sw.js; do node --check $f; done`
 - Function type check: `deno check supabase/functions/valet/index.ts`. The npm package `deno` works when Deno isn't installed. Run it on a copy of `js/` and `supabase/` outside the repo, or it trips over `package.json`.
-- Tests: `npm install`, `npx playwright install chromium`, then `npm test`. If Playwright can't download a browser, set `CHROMIUM_PATH` to one.
+- Tests: `npm install`, `npx playwright install chromium`, then `npm test`. If Playwright can't download a browser, set `CHROMIUM_PATH` to one, such as `/usr/bin/google-chrome`. For a long run, copy the repo and run it there, because the tests read the files as they are at that moment. `tests/batch.test.mjs` takes about 14 minutes and goes last, alone.
 - Pictures of every iPhone Duo pose, strip included: `npm run shots -- today` (or `closet`, `trips`, then `dark`, then part of a pose name). Look at them after any layout change.
 - Lint: `npm run lint` (ESLint, correctness only).
 
@@ -92,7 +92,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. It is made of its seven files (`index`, `pick`, `habits`, `notify`, `push`, `products`, `accounts`) and the eleven from `js/` that it uses, so changing one of those eleven needs a deploy too. Since version 11 they aren't uploaded: the deployed function is one line that imports `supabase/functions/valet/index.ts` from raw.githubusercontent.com at a full commit id. Push that commit first, compare the 18 files there with the reviewed ones by hash, then deploy that one file as `supabase/functions/valet/index.ts` with `verify_jwt` off. Then ask it something (a plain GET answers 405) and see the new version in the log. Going back is the same with an older commit. Never rewrite the history of a commit that is live. Why: DECISIONS.md.
 - Order for the morning pick: migration 0003, then the function, then `main`.
 - Order for the daily record and learning: migration 0004, then the function, then `main`. Other orders lose nothing, days then wait on the phone.
-- Order for the notification and laundry: the function, then `main`, then the secret `VALET_PUSH_KEY` (`node supabase/push-key.mjs`, never shown). No migration. Without the secret nothing is sent and Settings says so.
+- Order for the notification and laundry: the function, then `main`, then the secret `VALET_PUSH_KEY` (`node supabase/push-key.mjs`, never shown). No migration. Without the secret nothing is sent and Settings says so. Secrets are entered by the user in the Supabase dashboard, not through the connector, and each change makes a new version of the function.
 - Order for the account release: migration 0002, then the function, then `main`. After it, never put an older `js/store.js` back: it can't open the upgraded phone database and would show an empty closet.
 
 ## WORKING RULES
