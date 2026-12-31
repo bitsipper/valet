@@ -1,6 +1,10 @@
 // What Valet learns from the days (items 31 and 32): the counting, the nudges, the stretch, the record, and the server's weekly summary.
 //
-// The bars in js/habits.js were chosen with the people in histories.mjs. `SIM=400 node --test tests/habits.test.mjs` asks more of them.
+// The bars in js/habits.js were chosen with the people in histories.mjs. `SIM=400 node --test tests/habits.test.mjs` asks more of them. Measured on
+// 2026-12-31, looking every week: of people who choose at random, 0 to 1.3% have a false habit after a month, and 4.5% of those who change three
+// pieces every day. Over half a year that is 0.2% a month, and about 5% for those who always shuffle or change everything. A preference that wins
+// every time, with a choice every day, is found within 4 weeks for 65 to 95%. One that wins three times in four takes 4 to 6 weeks at best (sweaters
+// 88 to 98%, loafers 43 to 73%), and longer for warmth, which 23% show by week 6: when half the closet qualifies, fewer choices can't prove it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -63,6 +67,10 @@ test('A piece that was packed and never worn counts too, once the trip is over',
 test('A reason that was given decides what a swap was about', () => {
   const warm = Array.from({ length: 16 }, (_, k) => day(addDays(START, k * 2), 'home', ALL, ['knit0', 'trousers0', 'loafers0'], [k % 2 ? 'shirt1' : 'tee1', 'trousers0', 'loafers0'], 'casual', 'warm')), h = of(warm); assert.deepEqual(h.map(x => [x.what, x.dir, x.group]), [['warmth', -1, 'leisure']]); assert.match(h[0].line, /^You usually keep it lighter outside work/);
   const silent = of(warm.map(([id, d]) => [id, { ...d, swaps: d.swaps.map(({ why, ...s }) => s) }])); assert.ok(silent.some(x => x.what !== 'warmth'), 'without one it could be about more');
+});
+test('What was shuffled past counts, against what else was on screen', () => {
+  const past = Array.from({ length: 18 }, (_, k) => { const at = Date.parse(`${addDays(START, k * 2)}T07:00:00Z`), look = (b, n) => ({ at: at + n, by: 'rules', n: n + 1, plan: 'casual', ids: ['shirt0', b, 'loafers0'] }), end = `jeans${k % 2}`; return [`${addDays(START, k * 2)}.p`, { day: addDays(START, k * 2), place: 'home', temp: 68, had: ALL, shown: [look('trousers0', 0), look('trousers1', 1), look(end, 2)], shuffles: { casual: 2 }, swaps: [], worn: [{ at: at + 9, plan: 'casual', ids: ['shirt0', end, 'loafers0'] }], wornAt: at + 9 }]; });
+  const h = of(past); assert.ok(h.some(x => x.value === 'jeans' && x.dir > 0), JSON.stringify(h)); assert.deepEqual(of(past.map(([id, d]) => [id, { ...d, shown: d.shown.slice(2) }])), [], 'the same clothes as the first suggestion would teach nothing');
 });
 test('Following a habit doesn’t make Valet forget it', () => {
   const l = live(CLOSET, 21, 120, { ...SNEAKERS, only: 'work', habits: (r, w, d) => learn(r, CLOSET, w, d) }); assert.ok(shoes(seen(l, CLOSET, addDays(START, 40)))); assert.ok(shoes(seen(l, CLOSET)), 'still there after four months');

@@ -32,13 +32,13 @@ function choices(all, items, wears) {
     const swaps = d.swaps.filter(mine), end = log || !d.notWorn && !d.worn.length && swaps.length && d.shown.findLast(mine); if (!end) continue;
     const app = d.shown.filter(o => o.plan === end.plan && ['agent', 'rules'].includes(o.by) && !o.around), first = app[0], temp = first?.temp ?? d.temp; if (!first || temp == null) continue;
     const look = ids => ids.map(id => by.get(id)).filter(Boolean), was = look(first.ids), on = look(end.ids); if (![was, on].every(l => ['top', 'bottom'].every(c => l.some(i => i.category === c)))) continue;
-    const at = { temp, plan: end.plan }, around = d.shown.find(o => o.around && sameOn(o.ids, end.ids))?.around, had = look(d.had), place = {};
+    const at = { temp, plan: end.plan }, around = d.shown.find(o => o.around && sameOn(o.ids, end.ids))?.around, had = look(d.had), place = {}, turned = !sameOn(app.at(-1).ids, first.ids) && !sameOn(end.ids, first.ids); // `turned`: went on with Shuffle
     for (const cat of CATS) {
-      const from = was.find(i => i.category === cat), to = on.find(i => i.category === cat); if (!from || !to) continue;
+      const to = on.find(i => i.category === cat), swap = swaps.findLast(s => s.cat === cat && s.plan === end.plan && s.to === to?.id), from = by.get(swap?.from) || was.find(i => i.category === cat); if (!from || !to) continue;
       const rest = on.filter(i => i !== to), can = had.filter(i => i.category === cat && (i === from || fits([...rest, i], at, was)));
-      const swap = swaps.findLast(s => s.cat === cat && s.plan === end.plan && s.to === to.id), seen = look([...new Set(app.flatMap(o => o.ids))]).filter(i => i.category === cat);
+      const seen = look([...new Set(app.flatMap(o => o.ids))]).filter(i => i.category === cat);
       const own = swap || around === to.id || !seen.includes(to), others = (own ? can : seen).filter(i => i !== from); // shuffled to: against what was shuffled past
-      place[cat] = { from, to, moved: from !== to, at: swap?.at || 0, why: swap?.why, can, others: others.includes(to) || from === to ? others : [...others, to], odd: from !== to && own && !can.includes(to), own };
+      place[cat] = { from, to, moved: from !== to, at: swap?.at || 0, why: swap?.why, can, others: others.includes(to) || from === to ? others : [...others, to], odd: from !== to && own && !can.includes(to), own, passed: turned && !own };
     }
     out.push({ day: d.day, group, temp, trip: d.place?.id, weight: log ? 1 : 0.5, place, was, on }); // put on screen but never logged is worth half
   }
@@ -75,12 +75,12 @@ function ask(made, left, cats, val, feel) {
   const terms = [], from = new Set(), to = new Set();
   for (const cat of cats) {
     const list = made.filter(m => { const p = m.place[cat]; return p && (p.can.length > 1 || p.why) && (!p.why || (['warm', 'cold'].includes(p.why) ? 'warmth' : 'dress') === feel) && !(p.odd && !(feel && m.weight === 1)); }); if (!list.length) continue; // a reason that was given says what the swap was not about
-    const open = list.filter(m => !m.place[cat].why), often = open.length && sum(open.map(m => m.place[cat].moved * m.weight)) / sum(open.map(m => m.weight));
+    const open = list.filter(m => !m.place[cat].why && !m.place[cat].passed), often = open.length && sum(open.map(m => m.place[cat].moved * m.weight)) / sum(open.map(m => m.weight));
     for (const m of list) {
       if (m.place[cat].why) { const got = ['warm', 'dressy'].includes(m.place[cat].why) ? -0.7 : 0.7; terms.push({ day: m.day, temp: m.temp, got: got * m.weight, ways: [0.7 * m.weight, -0.7 * m.weight], odds: [0.5, 0.5] }); continue; } // they said it, so it is not read from the piece they took
-      const p = m.place[cat], others = p.can.filter(i => i !== p.from).map(val), was = val(p.from) - mean(others), leave = Math.min(often, 1 - 1 / p.can.length); // someone without a preference stays at least as often as they'd draw the same piece again
+      const p = m.place[cat], others = p.can.filter(i => i !== p.from).map(val), was = val(p.from) - mean(others), leave = others.every(v => v === others[0]) ? Math.min(often, 1 - 1 / p.can.length) : often; // when all the rest is alike, that they left is all there is to go by, and then nobody without a preference leaves more often than by drawing again
       if (p.moved && p.others.length > 1) terms.push(taken(m, p.others.map(val), val(p.to)));
-      if (was && leave) terms.push({ day: m.day, temp: m.temp, got: -m.weight * (p.moved - leave) * was, ways: [-m.weight * (1 - leave) * was, m.weight * leave * was], odds: [leave, 1 - leave] });
+      if (was && leave && !p.passed) terms.push({ day: m.day, temp: m.temp, got: -m.weight * (p.moved - leave) * was, ways: [-m.weight * (1 - leave) * was, m.weight * leave * was], odds: [leave, 1 - leave] }); // not after Shuffle, where a piece that is in many outfits would look as if it had been kept
       if (p.moved && val(p.from) !== val(p.to)) { from.add(p.from); to.add(p.to); }
     }
   }
