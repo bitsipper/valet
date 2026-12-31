@@ -51,7 +51,7 @@ Already fails:
 | Item 48: the morning notification, brought up to the release. Built and reviewed, not live | cedb5ef, b932142, e5483f6 and the commits after it | `tests/bell` (18), `tests/bell-screen` (6). The reviewer compared its text with what Today showed on 28 random closets: always the same outfit. A real push service and an iPhone were never tried |
 | Item 49: laundry by itself. Built and reviewed, not live | the commits after e5483f6 | `tests/laundry` (19): 150 made-up stretches of 45 days against a count kept by hand, Undo, a late answer, two outfits a day, two phones, a trip, offline, no account, five poses. The reviewer failed the first version on two points and passed the second |
 
-RUNLINE
+Last full run, 2026-12-31 on items 48 and 49: 724 of 725, the 55 of `tests/batch.test.mjs` apart. The one that failed, "A token near its end is renewed once" in `tests/account.test.mjs`, passed 12 of 12 times when run again, here and on `main`, and `js/account.js` is unchanged. Two token requests went out instead of one, on a busy machine: look at it if it shows again. After that run only tests and notes changed. `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
 
 Before that, 2026-12-31 on the released state: 681 of 681. 626 in one run, and the 55 of `tests/batch.test.mjs` apart. Two of those 55 only passed when run alone, because this build machine is slow (they take 1 to 3 minutes each). `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
 
