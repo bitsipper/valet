@@ -50,6 +50,11 @@ test('Only what two pieces make plausible is asked', () => {
   const p = (warmth, formality) => ({ warmth, formality }); assert.deepEqual([[p(3, 3), p(1, 2)], [p(1, 2), p(3, 2)], [p(2, 2), p(2, 4)], [p(2, 4), p(2, 4)]].map(x => days.doubts(...x)), [['warm', 'dressy'], ['cold'], ['plain'], []]);
 });
 
+test('Undo brings back who had suggested the outfit, and the log in `wears` has the last word', () => {
+  let d = days.saw(fresh(), look(1, ['a', 'b'], { n: 2 }), now()); d = days.wore(d, { ids: ['a', 'b'], plan: 'work' }, { at: 2, by: 'rules', n: 2 }); d = days.wore(d, { ids: ['c', 'b'], plan: 'work' }, { at: 3, by: 'user' }); d = days.wore(d, { ids: ['a', 'b'], plan: 'work' }, { at: 4 }); assert.deepEqual([d.worn[0].by, d.worn[0].n], ['rules', 2]);
+  const bare = { ...d, worn: [] }; assert.deepEqual(days.wornOf(bare, { ids: ['a', 'b'], plan: 'work', also: ['c', 'd'] }).map(w => [w.ids.join(''), w.plan, w.by]), [['cd', 'evening', undefined], ['ab', 'work', 'rules']]); assert.deepEqual(days.wornOf(d, undefined), d.worn); assert.deepEqual(days.wornOf(d, { ids: ['c', 'd'], plan: 'work' }).map(w => w.ids), [['c', 'd']], 'also over what this phone believed');
+});
+
 /* In the app */
 let app; before(async () => { app = await start(); }); after(() => app.stop());
 const until = async (fn, what) => { for (let i = 0; i < 120; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(what); };
@@ -99,6 +104,25 @@ test('The agent’s pick is told from the rules’ outfits', async () => {
   assert.deepEqual(await worn(b.page), mine); await b.page.click('[data-do=wear]'); const w = (await one(b.page)).worn[0]; assert.deepEqual([w.by, w.n], ['rules', 2], 'what was on screen before it is still the rules’'); await again(b.page); await b.page.click('[data-do=wear]'); await b.page.click('[data-do=wear]'); assert.equal((await one(b.page)).worn[0].by, 'rules', 'also after opening Valet again'); await b.context.close();
 });
 
+test('An outfit that only flashed is no suggestion', async () => {
+  const { page, context } = await wardrobe({ main: { hand: null, temp: 85 } }); await page.evaluate(async () => { const { openStore } = await import('./js/store.js'), s = await openStore(() => {}); await s.set('settings', 'home', { value: { name: 'Denver', region: 'Colorado', lat: 39.74, lon: -104.98 } }); localStorage.removeItem('valet-sky'); });
+  await context.route(/open-meteo\.com/, async r => { await new Promise(ok => setTimeout(ok, 900)); const time = [DAY, NEXT, '2027-01-06'].flatMap(day => Array.from({ length: 24 }, (_, h) => `${day}T${String(h).padStart(2, '0')}:00`)); await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ hourly: { time, apparent_temperature: time.map(() => 30), precipitation_probability: time.map(() => 0) } }) }); });
+  await at(page, `${NEXT}T08:00:00`); await page.waitForFunction(() => /30/.test(document.querySelector('.deg').textContent), null, { timeout: 8000 }); await page.waitForTimeout(300); const d = await one(page, NEXT); assert.deepEqual([d.shown.length, d.shown[0].temp, d.temp], [1, 30, 30]); assert.ok(d.shown[0].ids.includes('coat')); await context.close();
+  const b = await wardrobe(); await b.page.waitForTimeout(3300); await b.page.click('[data-tab-to=closet]'); assert.equal((await one(b.page)).shown.length, 1, 'one that stood is'); await b.context.close();
+});
+test('A piece that comes back is no swap, whatever happened in between', async () => {
+  const boots = { ...CLOSET.loafers, name: 'Black Boots', kind: 'boots', color: '#222222', warmth: 4, formality: 3 }, { page, context } = await wardrobe({ items: { ...CLOSET, boots } }), first = await worn(page); await swipe(page); await swipe(page, 'shoes'); await swipe(page, 'top', 'ArrowLeft'); let d = await one(page); assert.deepEqual(d.swaps.map(s => s.cat), ['shoes']); assert.deepEqual(d.shown.at(-1).ids, await worn(page)); assert.deepEqual(d.shown.map(o => o.at), d.shown.map(o => o.at).toSorted((a, b) => a - b)); await swipe(page, 'shoes'); d = await one(page); assert.deepEqual([await worn(page), d.swaps], [first, []]);
+  const start = first.find(i => CLOSET[i]?.category === 'top'), order = []; while (await topIs(page) !== 'tee') { await swipe(page); order.push(1); } await row(page).first().waitFor({ timeout: 3000 }); await page.click('.doubts [data-why=warm]'); assert.equal((await one(page)).swaps[0].why, 'warm'); for (let i = 0; i < order.length; i++) await swipe(page, 'top', 'ArrowLeft'); assert.equal(await topIs(page), start); assert.deepEqual((await one(page)).swaps, [], 'also after an answer');
+  await swipe(page); const to = await topIs(page); await swipe(page, 'shoes'); await swipe(page); d = await one(page); assert.deepEqual(d.swaps.map(s => [s.cat, s.from]).sort(), [['shoes', first.find(i => ['loafers', 'boots'].includes(i))], ['top', start]], 'going on later is still one'); assert.notEqual(d.swaps.find(s => s.cat === 'top').to, to); await context.close();
+});
+test('Undo of a second log gives the first one back as the rules’', async () => {
+  const { page, context } = await wardrobe(); await page.click('[data-do=wear]'); const first = await worn(page); await swipe(page); await page.click('[data-do=wear]'); await page.click('#toast button:has-text("Undo")'); assert.deepEqual((await one(page)).worn.map(w => [w.ids, w.by, w.n]), [[first, 'rules', 1]]); await context.close();
+});
+test('Just after midnight what is on screen still belongs to the day that is drawn, and the question comes in the morning by itself', async () => {
+  const { page, context } = await wardrobe({ now: `${DAY}T23:58:00` }), look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await context.clock.setFixedTime(new Date(`${NEXT}T00:00:20`)); await swipe(page); await page.click('[data-do=shuffle]'); assert.deepEqual((await saved(page)).map(([k, d]) => [k.slice(0, 10), d.swaps.length, d.shuffles.work]), [[DAY, 1, 1]]);
+  await look(); await page.waitForSelector('h1:has-text("Tue")'); assert.equal(await asks(page), 0); await context.clock.setFixedTime(new Date(`${NEXT}T08:00:00`)); await look(); await page.waitForSelector('.wore'); await context.close();
+});
+
 /* The reason */
 test('After a swap it asks why, once, and goes away by itself', async () => {
   const { page, context, errors } = await wardrobe(); const start = await topIs(page), size = () => page.$eval('.card', e => e.offsetHeight); while (await topIs(page) !== 'tee') await swipe(page); const was = await size(); assert.equal(await row(page).count(), 0, 'not while swiping'); await row(page).first().waitFor({ timeout: 3000 });
@@ -141,7 +165,17 @@ test('Unpacking comes first, and what was worn on that trip then goes to the was
   await page.click('[data-do=wore-yes]'); await page.waitForTimeout(300); const gone = last.filter(i => ['top', 'bottom'].includes(CLOSET[i].category)).sort(); assert.deepEqual(await wash(), gone); for (const i of gone) assert.ok(!(await worn(page)).includes(i)); await page.click('#toast button'); await page.waitForTimeout(300); assert.deepEqual(await wash(), []); await context.close();
 });
 
+test('Dressed from home after unpacking on the last day, nothing goes to the wash', async () => {
+  const { page, context } = await forgot({ now: `${DAY}T19:00:00`, trips: { t: { ...TRIP, days: 2, home: `${DAY}T12:00:00Z` } } }); await page.click('[data-do=wore-yes]'); await page.waitForTimeout(300); assert.deepEqual((await read(page, 'items')).filter(([, i]) => i.laundry), []); assert.equal((await read(page, 'wears')).length, 1); await context.close();
+});
+
 /* The account */
+test('A late Yes never replaces what was logged on another phone', async () => {
+  const cloud = world(), a = await account(cloud), b = await account(cloud); await saved(b.page); await until(() => cloud.live('days').size, 'sent'); await b.page.waitForTimeout(1200); await a.page.click('[data-do=shuffle]'); await a.page.click('[data-do=wear]'); await until(() => cloud.live('wears').size, 'logged'); const real = cloud.live('wears').get(DAY).ids; cloud.fail('offline');
+  await b.context.clock.setFixedTime(new Date(`${NEXT}T08:00:00`)); await b.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await b.page.waitForSelector('h1:has-text("Tue")'); await b.page.waitForTimeout(800); assert.equal(await asks(b.page), 0, 'not before the account was read today');
+  const other = real.map(i => i === 'jeans' ? 'trousers' : 'jeans').slice(0, 2); await b.page.evaluate(async ([day, ids]) => { const { openStore } = await import('./js/store.js'), s = await openStore(() => {}); await s.set('wears', day, { ids, plan: 'work', at: 'x', late: true }); }, [DAY, other]); // an answer that was given all the same, before the other phone's log was known
+  cloud.fix(); await b.page.evaluate(() => dispatchEvent(new Event('online'))); await until(async () => (await read(b.page, 'wears'))[0][1].ids.join() === real.join(), 'the real one wins here'); await b.page.waitForTimeout(1500); assert.deepEqual(cloud.live('wears').get(DAY).ids, real); assert.equal(await asks(b.page), 0); await a.context.close(); await b.context.close();
+});
 test('Two phones on the same day keep both sides, whoever sends last', async () => {
   const cloud = world(), a = await account(cloud), b = await account(cloud); cloud.fail('offline');
   await a.page.click('[data-do=shuffle]'); await b.page.click('[data-do=shuffle]'); await b.page.click('[data-do=shuffle]'); await b.page.click('[data-do=wear]'); for (const x of [a, b]) await saved(x.page); cloud.fix(); for (const x of [a, b]) await x.page.evaluate(() => dispatchEvent(new Event('online')));

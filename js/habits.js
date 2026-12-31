@@ -12,7 +12,7 @@
 //   lo, hi the temperatures it was seen at, a little widened. It counts only there
 //   days   distinct days that showed it, out of `of` that could have
 //   line   the habit as a sentence
-import { dayOf, whole } from './days.js';
+import { dayOf, whole, wornOf } from './days.js';
 import { fits } from './engine.js';
 import { colorFamily } from './color.js';
 
@@ -25,10 +25,10 @@ const sum = l => l.reduce((a, b) => a + b, 0), mean = l => sum(l) / l.length, sa
 const ahead = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10), gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
 // What the user did on each day, one entry for work and one for the rest: what was suggested first, what it ended with, and for each place in the outfit what else there was.
-function choices(all, items, wears) {
+function choices(all, items) {
   const by = new Map(items.map(i => [i.id, i])), out = [];
   for (const d of all) for (const group of ['work', 'leisure']) {
-    const mine = o => groupOf(o.plan) === group, w = wears.get(d.day), log = d.worn.findLast(mine) || (!d.worn.length && w?.ids && mine(w) ? w : null);
+    const mine = o => groupOf(o.plan) === group, log = d.worn.findLast(mine);
     const swaps = d.swaps.filter(mine), end = log || !d.notWorn && !d.worn.length && swaps.length && d.shown.findLast(mine); if (!end) continue;
     const app = d.shown.filter(o => o.plan === end.plan && ['agent', 'rules'].includes(o.by) && !o.around), first = app[0], temp = first?.temp ?? d.temp; if (!first || temp == null) continue;
     const look = ids => ids.map(id => by.get(id)).filter(Boolean), was = look(first.ids), on = look(end.ids); if (![was, on].every(l => ['top', 'bottom'].every(c => l.some(i => i.category === c)))) continue;
@@ -106,9 +106,9 @@ function lineOf({ group, what, value, dir, lo, hi }) {
 
 /** Every habit that the days show, the clearest first. `records` are the `days` records of all phones, `since` the day of the last Clear: only days after it count. */
 export function learn(records, items, wears, today, since = '') {
-  const from = [ahead(today, -LOOK_BACK), since].sort().at(-1), parts = new Map(), out = [];
+  const from = [ahead(today, -LOOK_BACK), since].sort().at(-1), logs = new Map(wears), parts = new Map(), out = [];
   for (const [id, r] of records) { const day = dayOf(id); if (day > from && day <= today) parts.set(day, [...(parts.get(day) || []), [id, r]]); }
-  const real = [...items].filter(i => !i.sample && KINDS[i.kind]), all = [...parts].sort(([a], [b]) => a.localeCompare(b)).map(([day, l]) => whole(l, day)), every = choices(all, real, new Map(wears)), packed = leftovers(all, real, every);
+  const real = [...items].filter(i => !i.sample && KINDS[i.kind]), all = [...parts].sort(([a], [b]) => a.localeCompare(b)).map(([day, l]) => { const d = whole(l, day); return { ...d, worn: wornOf(d, logs.get(day)) }; }), every = choices(all, real), packed = leftovers(all, real, every);
   for (const group of ['work', 'leisure']) {
     const made = every.filter(m => m.group === group), left = packed.filter(l => l.group === group), found = [];
     const note = (h, terms) => { const got = judge(terms, PROOF[h.what]); if (got) { const all = { id: [group, h.what, h.cat, h.value].flat().filter(Boolean).join(' '), group, ...h, ...got }; found.push({ ...all, line: lineOf(all) }); } };

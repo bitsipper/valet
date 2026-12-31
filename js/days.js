@@ -52,15 +52,20 @@ export function saw(d, look, now) {
   const { had, ...how } = now, moved = JSON.stringify(d.place) !== JSON.stringify(now.place), last = d.shown.at(-1);
   return { ...d, ...how, had: moved || !d.had.length ? had : d.had, shown: last && last.plan === look.plan && alike(last.ids, look.ids) ? d.shown : [...d.shown, look] };
 }
-// A swap that began or went on. Back where it started, there was none.
-export const swapped = (d, s) => ({ ...d, shown: d.shown.filter(o => o.at !== s.at), swaps: [...d.swaps.filter(o => o.at !== s.at), ...(s.from === s.to ? [] : [s])] });
+// A swap that began or went on. Back where it started, there was none. `seen` is what the outfit of the last swipe was shown as.
+export const swapped = (d, s, seen = s.at) => ({ ...d, shown: d.shown.filter(o => o.at !== seen), swaps: [...d.swaps.filter(o => o.at !== s.at), ...(s.from === s.to ? [] : [s])] });
 export const because = (d, at, why) => ({ ...d, swaps: d.swaps.map(s => s.at === at ? { ...s, why } : s) });
 export const shuffled = (d, plan) => ({ ...d, shuffles: { ...d.shuffles, [plan]: (d.shuffles[plan] || 0) + 1 } });
 // `w` is the day's record in `wears` as it is now, or nothing when it was taken back. `now`: { at, by, n } of the outfit just logged.
 export function wore(d, w, now) {
-  const one = (on, plan, sure) => { const was = d.worn.find(o => alike(o.ids, on)); return was ? { ...was, ...(sure && { plan }) } : { at: now.at, plan, ids: on, ...(sure && { by: now.by, n: now.n }) }; }; // the other part of the day keeps what is known about it
+  const one = (on, plan, sure) => {
+    const was = d.worn.find(o => alike(o.ids, on)); if (was) return { ...was, ...(sure && { plan }) }; // the other part of the day keeps what is known about it
+    const who = sure && now.by ? now : d.shown.find(o => o.plan === plan && alike(o.ids, on)); return { at: sure && Date.parse(w.at) || now.at, plan, ids: on, ...(who?.by && { by: who.by, ...(who.n && { n: who.n }) }) }; // brought back by Undo: whoever showed it
+  };
   return { ...d, wornAt: now.at, worn: w ? [...(w.also?.length ? [one(w.also, w.plan === 'evening' ? 'work' : 'evening')] : []), one(w.ids, w.plan, true)] : [] };
 }
+// What was worn, going by the record in `wears`. That one has the last word, because it can come from another phone or a backup that this one knows nothing of.
+export const wornOf = (d, w) => list(w?.ids).length ? wore(d, w, { at: d.wornAt }).worn : d.worn;
 export function answered(d, on = true, no = false) { const { asked, notWorn, ...rest } = d; return { ...rest, ...(on && { asked: true }), ...(on && no && { notWorn: true }) }; }
 
 // Never more than the database takes. The first outfit stays, because it is the suggestion the day began with.
@@ -104,7 +109,7 @@ export function winner(d) {
   return list(d.worn).some(w => kept(w, mine) >= Math.max(2, mine.ids.length - 1) && kept(w, mine) > kept(w, other)) ? mine.by : null;
 }
 // How far the test is: the first 20 mornings that count, and how many of them the agent won.
-export function verdict(records) {
-  const by = Map.groupBy([...records].filter(([k, d]) => dayOf(k) && d?.test || d?.worn?.length), ([k]) => dayOf(k)), wins = [...by].sort(([a], [b]) => a.localeCompare(b)).map(([day, l]) => winner(whole(l, day))).filter(Boolean).slice(0, MORNINGS);
+export function verdict(records, wears = new Map()) {
+  const by = Map.groupBy([...records].filter(([k, d]) => dayOf(k) && d?.test || d?.worn?.length), ([k]) => dayOf(k)), wins = [...by].sort(([a], [b]) => a.localeCompare(b)).map(([day, l]) => { const d = whole(l, day); return winner({ ...d, worn: wornOf(d, wears.get(day)) }); }).filter(Boolean).slice(0, MORNINGS);
   return { mornings: wins.length, agent: wins.filter(w => w === 'agent').length };
 }
