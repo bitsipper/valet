@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { closet, dice, live } from './histories.mjs';
 import { fits, follows, outfits, reason } from '../js/engine.js';
-import { automatic, cleared, corrected, counts, learn, refused, saneHabits, say, shown, tells, waits, written } from '../js/habits.js';
+import { automatic, cleared, holding, corrected, counts, learn, refused, saneHabits, say, shown, tells, waits, written } from '../js/habits.js';
 import { addDays } from '../js/weather.js';
 import { sanePick, stretchLater } from '../js/pick.js';
 import { refreshHabits, ring } from '../supabase/functions/valet/habits.ts';
@@ -171,4 +171,9 @@ test('The model is asked for a stretch, and it never comes first', async () => {
   d.ask = async parts => { s.asked.push(parts[0].text); return { work: [p(5, 17, true), p(6, 17), p(7, 17, true)], casual: [p(5, 17, true)], evening: [p(5, 17), p(6, 17, 'yes')] }; }; await ring(d); assert.match(s.asked[0], /deliberate stretch: one step away from what they usually wear, going by what was learned/); assert.match(s.asked[0], /You keep it lighter at work/);
   assert.deepEqual(saved.picks.work.map(o => !!o.stretch), [false, true, false]); assert.equal(saved.picks.work[0].ids[0], saved.picks.casual[0].ids[0].replace(/.*/, saved.picks.work[0].ids[0])); assert.deepEqual(saved.picks.casual.map(o => !!o.stretch), [false]); assert.ok(saved.picks.evening.every(o => !o.stretch)); assert.deepEqual(sanePick(saved).picks.work.map(o => !!o.stretch), [false, true, false]);
   const a = { ids: ['a'] }, x = { ids: ['x'], stretch: true }, y = { ids: ['y'], stretch: true }; assert.deepEqual(stretchLater([x, a]), [a, x]); assert.deepEqual(stretchLater([a, x]), [a, x]); assert.deepEqual(stretchLater([x]), []); assert.deepEqual(stretchLater([a]), [a]); assert.deepEqual(stretchLater([x, y, a]), [{ ids: ['y'] }, x, a]);
+});
+
+test('Two phones: a Clear holds, an Undo of it too, and later words stay', () => {
+  const X = '2027-03-01', clear = cleared({}, X, 100), no = refused({ text: 'Old.', by: 'rules', at: 5 }, 'a', []); for (const [mine, theirs] of [[no, clear], [clear, no]]) assert.equal(saneHabits(holding(mine, theirs)).since, X);
+  assert.equal(holding(no, clear).text, ''); const undone = { ...saneHabits(no), back: X }; assert.equal(holding(undone, clear), undone); const words = corrected({}, 'Mine.', X, 200), both = holding(words, clear); assert.deepEqual([both.text, both.since], ['Mine.', X]); assert.equal(holding(clear, undefined), clear);
 });

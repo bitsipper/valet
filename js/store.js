@@ -1,6 +1,7 @@
 // Keeps the closet on this phone, in IndexedDB. Every change also leaves a note in the outbox, in the same
 // transaction, so js/sync.js can send it to the owner's account later. Nothing here talks to the network.
 import { smallOf } from './pick.js';
+import { holding } from './habits.js';
 const COLLECTIONS = ['items', 'wears', 'trips', 'settings'];
 // Records that nobody waits for: what happened on Today (js/days.js). They go up last, and never count as unsaved. They are kept inside `meta`, as
 // 'days/<id>', and not in a store of their own, because that would need another upgrade of the phone's database. Nothing can be lost that way, and an
@@ -20,6 +21,8 @@ const note = () => ({ n: crypto.randomUUID(), at: Date.now() });
 // The cloud returns keys in its own order, so compare without it.
 const plain = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
 const same = (a, b) => plain(a) === plain(b);
+// Clearing the habits on one phone isn't undone by another that hadn't heard of it.
+const unmoved = (kind, id, data, other) => kind === 'settings' && id === 'habits' && data?.value && other?.value ? { ...data, value: holding(data.value, other.value) } : data;
 
 function openLocal(onBlocked) {
   return new Promise((resolve, reject) => {
@@ -199,7 +202,8 @@ async function build(tx, kind, onChange) {
             const mine = await at(kind).get(id), key = `${kind}/${id}`;
             if (await out.has(key)) {
               // The first time, this phone's settings are mostly defaults, so the account's own win.
-              if (first && kind === 'settings' && data) { const both = { ...mine, ...data }; if (!same(mine, both)) await put(kind, id, both); if (same(both, data)) await out.delete(key); }
+              if (first && kind === 'settings' && data) { const both = unmoved(kind, id, { ...mine, ...data }, mine); if (!same(mine, both)) await put(kind, id, both); if (same(both, data)) await out.delete(key); }
+              else { const now = unmoved(kind, id, mine, data); if (!same(now, mine)) await put(kind, id, now); }
               // An answer to "Did you wear this?" never replaces what was really logged that day.
               if (kind === 'wears' && mine?.late && data) { await put(kind, id, data); await out.delete(key); }
               // This phone's version goes up instead. The other one may already have cleared these photos from the cloud, so send them again.
@@ -213,7 +217,7 @@ async function build(tx, kind, onChange) {
               }
               continue;
             }
-            if (deleted) { if (mine !== undefined) await put(kind, id, undefined); } else if (!same(mine, data)) await put(kind, id, data);
+            if (deleted) { if (mine !== undefined) await put(kind, id, undefined); } else { const now = unmoved(kind, id, data, mine); if (!same(mine, now)) await put(kind, id, now); if (!same(now, data)) await out.put(key, note()); }
             if (kind === 'items') for (const p of photosOf(mine)) if (!photosOf(data).includes(p)) { await wipe(at, p); unused.push(p); }
           }
           await at('meta').put('cloud', { ...await at('meta').get('cloud'), ...patch });

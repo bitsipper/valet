@@ -103,13 +103,14 @@ export function tested(d) {
   const t = d?.test, side = s => ({ by: s?.by, ids: ids(s?.ids, 8) }), left = side(t?.left), right = side(t?.right);
   return PLAN.includes(t?.plan) && ['left', 'right', 'neither', 'skip'].includes(t.chosen) && Number.isFinite(t.at) && [left.by, right.by].sort().join() === 'agent,rules' && left.ids.length > 1 && right.ids.length > 1 ? { left, right, chosen: t.chosen, at: t.at, plan: t.plan } : null;
 }
-// Whose outfit won the day: the one that was chosen, if it was worn too. One piece may have been changed, as long as it is still more like that one than the other.
-export function winner(d) {
+// Whose outfit won the day: the one that was chosen, if it was worn too. The layer or the shoes may have been changed, not both, and it has to be more like that one
+// than the other. `category` says what a piece is. One that nobody knows any more must have been worn.
+export function winner(d, category = () => '') {
   const t = tested(d), mine = t?.[t.chosen]; if (!mine) return null; const other = t[t.chosen === 'left' ? 'right' : 'left'], kept = (w, o) => o.ids.filter(i => w.ids.includes(i)).length;
-  return list(d.worn).some(w => kept(w, mine) >= Math.max(2, mine.ids.length - 1) && kept(w, mine) > kept(w, other)) ? mine.by : null;
+  return list(d.worn).some(w => mine.ids.every(i => w.ids.includes(i) || ['layer', 'shoes'].includes(category(i))) && kept(w, mine) >= Math.max(2, mine.ids.length - 1) && kept(w, mine) > kept(w, other)) ? mine.by : null;
 }
 // How far the test is: the first 20 mornings that count, and how many of them the agent won.
-export function verdict(records, wears = new Map()) {
-  const by = Map.groupBy([...records].filter(([k, d]) => dayOf(k) && d?.test || d?.worn?.length), ([k]) => dayOf(k)), wins = [...by].sort(([a], [b]) => a.localeCompare(b)).map(([day, l]) => { const d = whole(l, day); return winner({ ...d, worn: wornOf(d, wears.get(day)) }); }).filter(Boolean).slice(0, MORNINGS);
+export function verdict(records, wears = new Map(), category) {
+  const by = Map.groupBy([...records].filter(([k, d]) => dayOf(k) && d?.test || d?.worn?.length), ([k]) => dayOf(k)), wins = [...by].sort(([a], [b]) => a.localeCompare(b)).map(([day, l]) => { const d = whole(l, day); return winner({ ...d, worn: wornOf(d, wears.get(day)) }, category); }).filter(Boolean).slice(0, MORNINGS);
   return { mornings: wins.length, agent: wins.filter(w => w === 'agent').length };
 }
