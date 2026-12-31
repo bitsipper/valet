@@ -15,7 +15,8 @@
 //   shuffles { work: 2 }: taps on Shuffle, per plan
 //   worn     [{ at, plan, ids, by, n }]: what was logged, and who had suggested it. `wornAt` is when that last changed, also by taking it back
 //   asked    "Did you wear this?" was answered or closed. `notWorn`: the answer was no
-//   test     kept for the side-by-side test (item 29)
+//   test     the side-by-side test (item 29): { left, right, chosen, at, plan }. Each side is { by, ids } with by 'agent' or 'rules', and `chosen`
+//            is 'left', 'right', 'neither' or 'skip'
 // `at` is in milliseconds, never the same twice in a list, because it is also what an entry is found by.
 //
 // The database takes 100 KB per record. A busy day is about 5 KB. LIMIT is where the oldest swipes give way.
@@ -79,7 +80,31 @@ export function whole(records, day) {
     ...last, shown: parts.flatMap(p => p.shown).sort(by), swaps: parts.flatMap(p => p.swaps).sort(by), shuffles: Object.fromEntries(PLAN.flatMap(p => { const n = parts.reduce((s, x) => s + (x.shuffles[p] || 0), 0); return n ? [[p, n]] : []; })),
     ...(({ worn, wornAt }) => ({ worn, wornAt }))(parts.reduce((a, b) => b.wornAt > a.wornAt ? b : a)), // the last word on what was worn
     ...(parts.some(p => p.asked) && { asked: true }), ...(parts.some(p => p.notWorn) && { notWorn: true }),
+    ...(({ test }) => test && { test })(parts.filter(tested).sort((a, b) => (a.test.chosen === 'skip') - (b.test.chosen === 'skip') || a.test.at - b.test.at)[0] || {}), // the first real answer
   };
 }
 // What could be wrong with a piece that was swapped for another. Only what the two of them make plausible, so there are two answers at most, and often none.
 export const doubts = (from, to) => [from.warmth > to.warmth ? 'warm' : from.warmth < to.warmth ? 'cold' : '', from.formality > to.formality ? 'dressy' : from.formality < to.formality ? 'plain' : ''].filter(Boolean);
+
+/* The side-by-side test (item 29) */
+export const MORNINGS = 20, WINS = 15; // mornings that count, and on how many of them the agent has to be chosen to stay
+// Whether the agent's outfit is on the left. As good as a coin, but the same all day and on every phone, with nothing stored that would give it away.
+export function agentLeft(day, plan) {
+  let h = 2166136261; for (const c of `${day} ${plan}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  h = Math.imul(h ^ h >>> 16, 0x85ebca6b); h = Math.imul(h ^ h >>> 13, 0xc2b2ae35); return ((h ^ h >>> 16) & 1) === 1;
+}
+// The test of a day, or null when there was none that makes sense.
+export function tested(d) {
+  const t = d?.test, side = s => ({ by: s?.by, ids: ids(s?.ids, 8) }), left = side(t?.left), right = side(t?.right);
+  return PLAN.includes(t?.plan) && ['left', 'right', 'neither', 'skip'].includes(t.chosen) && Number.isFinite(t.at) && [left.by, right.by].sort().join() === 'agent,rules' && left.ids.length > 1 && right.ids.length > 1 ? { left, right, chosen: t.chosen, at: t.at, plan: t.plan } : null;
+}
+// Whose outfit won the day: the one that was chosen, if it was worn too. One piece may have been changed, as long as it is still more like that one than the other.
+export function winner(d) {
+  const t = tested(d), mine = t?.[t.chosen]; if (!mine) return null; const other = t[t.chosen === 'left' ? 'right' : 'left'], kept = (w, o) => o.ids.filter(i => w.ids.includes(i)).length;
+  return list(d.worn).some(w => kept(w, mine) >= Math.max(2, mine.ids.length - 1) && kept(w, mine) > kept(w, other)) ? mine.by : null;
+}
+// How far the test is: the first 20 mornings that count, and how many of them the agent won.
+export function verdict(records) {
+  const by = Map.groupBy([...records].filter(([k, d]) => dayOf(k) && d?.test || d?.worn?.length), ([k]) => dayOf(k)), wins = [...by].sort(([a], [b]) => a.localeCompare(b)).map(([day, l]) => winner(whole(l, day))).filter(Boolean).slice(0, MORNINGS);
+  return { mornings: wins.length, agent: wins.filter(w => w === 'agent').length };
+}

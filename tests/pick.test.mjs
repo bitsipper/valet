@@ -18,10 +18,10 @@ const CLOSET = Object.fromEntries([
 const say = plans => clothes => Object.fromEntries(Object.entries(plans).map(([k, l]) => [k, l.map(([ids, why = 'They go together.', style = false]) => ({ pieces: ids.split(' ').map(id => clothes.find(c => c.name === CLOSET[id]?.name)?.n ?? 99), why, style }))]));
 const GOOD = { work: [['shirt trousers coat loafers', 'The camel coat warms up the charcoal.'], ['knit trousers coat loafers', 'Quiet navy over gray.']], casual: [['knit jeans jacket sneakers', 'Easy layers in blue and olive.']], evening: [['shirt jeans coat loafers', 'Sharp on top, relaxed below.']] };
 
-function world({ items = CLOSET, home = DENVER, answer = GOOD, styleDraft = 'A guess.', ...settings } = {}) { // with a guess already there, unless `styleDraft` is null
+function world({ items = CLOSET, home = DENVER, answer = GOOD, styleDraft = 'A guess.', blind = false, ...settings } = {}) { // with a guess already there, unless `styleDraft` is null, and without the side-by-side test (tests/blind.test.mjs)
   const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); cloud.stylist.now = NOW; cloud.stylist.answer = typeof answer === 'function' ? answer : say(answer);
   for (const [id, i] of Object.entries(items)) cloud.put('items', id, i); cloud.put('settings', 'main', { samples: false, temp: 60 }); if (home) cloud.put('settings', 'home', { value: home });
-  if (styleDraft) settings.styleDraft = styleDraft; for (const [k, value] of Object.entries(settings)) cloud.put('settings', k, { value }); return cloud;
+  settings.blind = blind; if (styleDraft) settings.styleDraft = styleDraft; for (const [k, value] of Object.entries(settings)) cloud.put('settings', k, { value }); return cloud;
 }
 const kept = cloud => cloud.live('settings').get('pick')?.value, given = cloud => cloud.stylist.asked.at(-1), names = cloud => given(cloud).parts.flatMap(p => /^\d+: /.test(p.text || '') ? [JSON.parse(p.text.replace(/^\d+: /, '')).name] : []);
 const refuses = (p, code) => assert.rejects(p, e => e.name === 'Fail' && e.code === code && e.message.length > 5);

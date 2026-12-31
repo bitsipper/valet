@@ -65,7 +65,7 @@ async function wardrobe(o = {}) { // a phone with these clothes and no account
   await x.page.reload(); await ready(x.page); return x;
 }
 const sign = async page => { await page.click('[data-tab-to=settings]'); await page.click('.settings [data-do=sign-in]'); await page.fill('#s-email', EMAIL); await page.fill('#s-pass', PASS); await page.click('[data-do=sign-go]'); await page.waitForFunction(() => /Everything is saved/.test(document.querySelector('#sync-line')?.textContent), null, { timeout: 15000 }); await page.click('[data-tab-to=today]'); await ready(page); };
-const world = o => { const c = makeCloud(o); c.addOwner(EMAIL, PASS); for (const [id, i] of Object.entries(CLOSET)) c.put('items', id, i); c.put('settings', 'main', { samples: false, temp: 44, hand: DAY, plan: 'work' }); c.put('settings', 'homeAsked', { value: true }); c.put('settings', 'styleDraft', { value: 'x' }); return c; };
+const world = o => { const c = makeCloud(o); c.addOwner(EMAIL, PASS); for (const [id, i] of Object.entries(CLOSET)) c.put('items', id, i); c.put('settings', 'main', { samples: false, temp: 44, hand: DAY, plan: 'work' }); c.put('settings', 'homeAsked', { value: true }); c.put('settings', 'styleDraft', { value: 'x' }); c.put('settings', 'blind', { value: false }); return c; };
 const account = async (cloud, o = {}) => { const x = await open(app, phone, { now: NOW, ...o }); await cloud.attach(x.context); await sign(x.page); return x; };
 
 for (const line of ['with a connection', 'without one']) test(`A day of swiping, shuffling and wearing gives the right record, ${line}`, async () => {
