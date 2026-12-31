@@ -319,8 +319,8 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
 #find-note, #sign-note { font-weight: 600; } #find-note:not([hidden]) + p, #sign-note:not([hidden]) + p { display: none; }
 
 #toast { position: fixed; z-index: 9; left: calc((100vw - var(--right) + var(--left)) / 2); bottom: calc(var(--under) + 8px); translate: -50% 16px; opacity: 0; pointer-events: none; background: var(--ink); color: var(--on-ink); border-radius: 24px; min-height: 48px; padding: 0 16px; display: flex; align-items: center; gap: 16px; font-size: var(--small); font-weight: 500; max-width: calc(100vw - var(--right) - var(--left)); width: max-content; transition: opacity 0.25s, translate 0.35s var(--move); }
-body[data-tab=today]:not([data-book]) > #toast { bottom: auto; top: calc(var(--top) + 8px); }
-@media (max-height: 520px) { body[data-tab=today] > #toast { bottom: auto; top: calc(var(--top) + 8px); } } /* closed sideways the card reaches down to where it would be */
+body[data-tab=today]:not([data-book]) > #toast { bottom: auto; top: calc(var(--top) + 8px); left: auto; right: var(--right); translate: 0 16px; } body[data-tab=today]:not([data-book]) > #toast.on { translate: 0 0; } /* to the right, clear of the date and the way to tomorrow */
+@media (max-height: 520px) { body[data-tab=today] > #toast { bottom: auto; top: calc(var(--top) + 8px); } body[data-tab=today][data-book] > #toast { left: var(--left); translate: 0 16px; } body[data-tab=today][data-book] > #toast.on { translate: 0 0; } } /* closed sideways the card reaches down to where it would be */
 dialog > #toast { position: absolute; left: 50%; bottom: calc(var(--bottom) + 80px); max-width: calc(100% - 32px); } /* above a pinned button, never on it */
 #toast.on { opacity: 1; translate: -50% 0; pointer-events: auto; } #toast button { font-weight: 700; min-height: 48px; min-width: 44px; }
 
