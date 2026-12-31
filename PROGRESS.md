@@ -49,13 +49,13 @@ Already fails:
 | Item 1: `npm run lint`, and tests for every line of "Must keep working" | 1300c8c | `tests/keep.test.mjs` |
 | Speed: small copies for grids, the engine up to ten times faster with 150 pieces, one start instead of two, a faster and safer morning pick | ab84d0c, f96abd3, beabe2b, 654a939 | Numbers in DECISIONS.md. 10,500 random closets give the same outfits as before |
 
-Last full run: 432 of 432 on 98ad13e. The quick flick, which failed on an earlier build machine, passes here, also on b3b8eb9 (397 of 397).
+Last full run, 2026-12-31 on the state that waits for clearance: 681 of 681. 626 in one run, and the 55 of `tests/batch.test.mjs` apart. Two of those 55 only passed when run alone, because this build machine is slow (they take 1 to 3 minutes each). `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
 
 ## For the next session
 
 - **Waiting for clearance: everything on `agent/work` since 1eaebef.** Order: migration 0004, then the function (12 files, see CLAUDE.md), then `main`.
 - After the deploy, read the `pick` line in the function's log: `ms`, `thought`, `attempts`. Thinking is now "low". Compare the outfits of the first mornings with those before.
-- Turn off Sample Clothes on the phone. While samples are at hand, no day is recorded, as SPEC says.
+- Sample Clothes is off in the account (checked 2026-12-31), so days will be recorded.
 - Then ask: do the questions in the morning (worn yesterday, which would you wear) annoy?
 - `agent/notification` holds the morning notification (proposed item 48), finished against stand-ins, on top of an older state. Release it apart from the rest: a key (`supabase/push-key.mjs`), a deploy, and a try on the iPhone. The sheet's spacing between the switch, the label and the note is too tight.
 - Items 48 to 53 in SPEC.md are Proposed. The user hasn't approved them.
