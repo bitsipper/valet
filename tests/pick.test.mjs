@@ -128,6 +128,18 @@ test('One line in the log per pick, with nothing about the clothes or the person
   const no = model([]); no.n = 2; await no.ring(); assert.equal(no.lines.length, 0, 'no call, no line'); await m.phone(); assert.equal(m.lines.length, 1, 'one that still stands costs nothing');
 });
 
+test('Pictures are fetched only once a call is claimed and needed', async () => {
+  const withPhotos = (m, picture) => { const d = m.deps(), rows = d.rows; d.rows = async s => (await rows(s)).map(r => r.kind === 'items' ? { ...r, data: { ...r.data, photo: `p-${r.id}` } } : r); d.picture = picture; return d; }; let fetched = 0; const some = async () => { fetched++; return 'eA=='; };
+  const m = model([]); m.n = 3; await assert.rejects(morningPick(withPhotos(m, some), { day: DAY }), { code: 'cap' }); m.n = 0; m.at = 'theirs'; await assert.rejects(morningPick(withPhotos(m, some), { day: DAY }), { code: 'busy' }); m.n = 2; m.at = false; assert.deepEqual(await morningPick(withPhotos(m, some), { scheduled: true }), { skipped: 'spent' }); assert.equal(fetched, 0);
+  const late = model([]), d = withPhotos(late, some), claim = d.claim; d.claim = async (...a) => { const v = await claim(...a); await late.deps().save(made); return v; }; const first = model([]); await first.phone(); const made = first.saved; assert.equal((await morningPick(d, { day: DAY })).day, DAY); assert.equal(fetched, 0, 'another call made it meanwhile'); assert.equal(late.waits.length, 0);
+  const good = model([]); await morningPick(withPhotos(good, async id => { good.log.push('picture'); return some(id); }), { day: DAY }); assert.equal(fetched, 11); assert.equal(good.log[0], 'claim'); assert.deepEqual([...new Set(good.log)], ['claim', 'picture', 'save', 'done']); assert.equal(good.lines[0].seen, 11);
+});
+test('Storage that hangs doesn’t hold the claim: the pick goes on with the pictures that came', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); const m = model([]), d = m.deps(), rows = d.rows, late = []; let asked = 0; d.rows = async s => (await rows(s)).map(r => r.kind === 'items' ? { ...r, data: { ...r.data, photo: `p-${r.id}` } } : r); d.picture = () => asked++ < 2 ? Promise.resolve('eA==') : new Promise(r => late.push(r));
+  const making = morningPick(d, { day: DAY }); for (let i = 0; i < 50; i++) await new Promise(setImmediate); assert.equal(m.waits.length, 0, 'it waits a little'); t.mock.timers.tick(10000); assert.equal((await making).day, DAY); assert.equal(m.at, false); assert.equal(m.lines[0].seen, 2);
+  late.forEach(r => r('eA==')); await new Promise(setImmediate); assert.equal(asked, 8, 'and no more are fetched after that');
+});
+
 /* What the model is told */
 test('It knows what was worn earlier today, and what "suits" and "avoid" mean', async () => {
   const m = model([], { wears: { [DAY]: { ids: ['shirt', 'jeans'], plan: 'work' }, '2027-01-05': { ids: ['tee'] } } }); await m.phone(); assert.match(m.prompts[0], /Worn lately: \[\{"day":"today","pieces":\[3,7\]\}\]/); assert.match(m.prompts[0], /"suits" and "avoid"/); assert.match(m.prompts[0], /from one occasion to the next when the clothes allow it/);

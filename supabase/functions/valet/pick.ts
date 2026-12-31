@@ -23,7 +23,7 @@ const A_DAY = 3, BY_ITSELF = 2; // calls a day, and how many of them the schedul
 const UNTIL = 10; // later in the morning the schedule gives up, and leaves it to the phone
 const PICTURES = 80, EACH = 3; // small copies in one call, and outfits per occasion
 // Supabase stops a function after 150 seconds, the phone waits 130, and a claim holds for 150. So everything together ends before that.
-const WHOLE = 115_000, TRY = 60_000, LEAST = 20_000;
+const WHOLE = 115_000, TRY = 60_000, LEAST = 20_000, LOOK = 10_000;
 const LEARNED_MAX = 600; // letters
 // Trouble that may be gone a moment later, so asking again makes sense. index.ts marks what Google calls its own fault.
 const passing = (e: any) => e?.name === "TimeoutError" || e?.again === true;
@@ -91,14 +91,13 @@ export async function morningPick(deps: Deps, { day: wanted, weather, scheduled 
   if (!sky) throw fail(503, "weather", "Today's forecast can't be reached.");
 
   // Newest first when there are more than the call should carry. The rest go by their description.
-  const seen = [...clothes].sort((a, b) => String(b.added ?? "").localeCompare(String(a.added ?? ""))).filter((i) => typeof i.photo === "string").slice(0, PICTURES), pictures = new Map<string, string>();
-  const queue = [...seen]; await Promise.all(Array.from({ length: 6 }, async () => { for (let i; (i = queue.shift());) { const p = await deps.picture(smallOf(i.photo)).catch(() => null); if (p) pictures.set(i.id, p); } }));
-
+  const seen = [...clothes].sort((a, b) => String(b.added ?? "").localeCompare(String(a.added ?? ""))).filter((i) => typeof i.photo === "string").slice(0, PICTURES);
   const most = scheduled ? BY_ITSELF : A_DAY, free = await deps.claim(day, most);
   if (free !== "yes") { if (scheduled) return { skipped: free }; throw free === "busy" ? fail(429, "busy", "The pick is being made. One moment.") : fail(429, "cap", "Today's picks are used up."); }
-  const failed: string[] = [], left = () => Math.max(LEAST, Math.round(WHOLE - (performance.now() - began))); let mine = true, attempts = 0, asked = 0, code = "";
+  const failed: string[] = [], left = () => Math.max(LEAST, Math.round(WHOLE - (performance.now() - began))); let mine = true, pictures = new Map<string, string>(), attempts = 0, asked = 0, code = "";
   try {
     const now = pickOn((await closet(deps)).record, day); if (stands(now, { day, key, style: said })) return scheduled ? { skipped: "made" } : now; // finished by another call while this one got ready
+    pictures = await look(deps, seen); // only now, or every call that is told "busy" or "spent" would fetch them for nothing
     const parts = prompt({ day, sky, clothes, pictures, style, learned, trip: t, wears, shoes, layer }); asked = performance.now();
     const ask = (ms: number) => { attempts++; return deps.ask(parts, ms).catch((e) => { failed.push(codeOf(e)); throw e; }); };
     // The schedule has nobody waiting: it gives the model all the time there is, and its second try is the next ring, an hour away from the trouble.
@@ -119,6 +118,14 @@ export async function morningPick(deps: Deps, { day: wanted, weather, scheduled 
     if (mine) await deps.done(day).catch(console.error);
     if (attempts) deps.log?.({ by: scheduled ? "schedule" : "phone", code, attempts, failed, ms: Math.round(performance.now() - began), waited: Math.round(performance.now() - asked), seen: pictures.size, of: clothes.length });
   }
+}
+
+// The small copies, six at a time. The claim is running, so storage that hangs gets no more than LOOK. What isn't there by then goes by its description.
+async function look(deps: Deps, items: any[]) {
+  const got = new Map<string, string>(), queue = [...items]; let over = false, timer: ReturnType<typeof setTimeout> | undefined;
+  const fetching = Promise.all(Array.from({ length: 6 }, async () => { for (let i; !over && (i = queue.shift());) { const p = await deps.picture(smallOf(i.photo)).catch(() => null); if (p && !over) got.set(i.id, p); } }));
+  await Promise.race([fetching, new Promise((r) => { timer = setTimeout(r, LOOK); })]); over = true; clearTimeout(timer);
+  return got;
 }
 
 // Numbers back to pieces. Anything that isn't one top and one bottom from the list, with a layer and shoes at most, is dropped.
