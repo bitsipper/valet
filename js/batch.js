@@ -9,7 +9,7 @@
 //
 // Trouble is never blamed on a photo without proof. Storage, connection and server trouble pause the work. A photo goes to the
 // user only when it can't be opened, or when it keeps failing while others succeed. Even then its file is kept until they say so.
-import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio } from './cutout.js';
+import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio, gridCopy } from './cutout.js';
 import { connected, turnedOff, tagPhoto, studioShot } from './brain.js';
 import { account } from './account.js';
 import { apart, colorName } from './color.js';
@@ -256,6 +256,22 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
     }
     active--; if (any() && !live) run();
   }
+  // Smaller copies for the closet's grid, one at a time, while nothing else is going on and nobody touches the screen. A phone without room does without,
+  // and so does a picture that won't open. The next visit tries again.
+  let copying = false, noCopies = real.kind !== 'device'; const tried = new Set();
+  async function copies() {
+    if (copying || noCopies) return; copying = true;
+    try {
+      for (;;) {
+        await rest(1500); await calm(); if (document.hidden) break;
+        if (live || saving || active) continue;
+        const photo = (await real.wanted()).find(p => !tried.has(p)); if (!photo) break; tried.add(photo);
+        const small = await real.photoBlob(photo).then(gridCopy).catch(e => { console.warn('copy', e?.message || e); }); if (small !== undefined) await real.saveGrid(photo, small);
+      }
+    } catch (e) { console.warn('copies', e?.name || e); noCopies = true; }
+    copying = false;
+  }
+  real.onWant(copies);
   const wake = () => { if (hold && !['cap', 'no_key', 'bad_key'].includes(hold.code)) { clearTimeout(timer); hold = null; } run(); };
 
   // Keeps the screen on while there is work, because iPhones pause a web app when they lock.
@@ -263,12 +279,12 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
     try { if (on && !awake && document.visibilityState === 'visible') { awake = 'asking'; awake = await navigator.wakeLock?.request('screen') || null; awake?.addEventListener('release', () => { awake = null; }); if (!live && !saving) { awake?.release(); awake = null; } } else if (!on && awake?.release) { await awake.release(); awake = null; } } catch { awake = null; }
   }
   addEventListener('online', wake);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (live) stayAwake(true); wake(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (live) stayAwake(true); wake(); copies(); } });
   const fresh = id => { for (const s of ['stash', ...KNOWN]) { const k = `${s}/${id}`; forget(k); if (!busy.has(k)) ended(k); } };
 
   return {
     status, add, wake,
-    start: () => look().then(() => { say(); run(); }),
+    start: () => look().then(() => { say(); run(); copies(); }),
     // The user's answer to a piece that needed a look.
     accept: id => store.edit('items', id, was => was && tidy({ ...sane(was), check: undefined })),
     again(id) { // everything that went wrong once more, by this phone

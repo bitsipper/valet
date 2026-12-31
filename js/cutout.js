@@ -157,3 +157,13 @@ export async function smallJpeg(source, max = 1000, paper = '#fff') {
   x.fillStyle = paper; x.fillRect(0, 0, c.width, c.height); x.drawImage(source, 0, 0, c.width, c.height);
   return toBlob(c, 'image/jpeg', 0.82);
 }
+// A copy for screens that show many pictures at once, with nothing behind the garment. A closet's tile is about 190 points tall, and screens have 3 dots per point.
+export async function gridCopy(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight, k = 600 / Math.max(w, h); if (k > 0.8) return null; // small enough as it is
+    const c = canvas(Math.round(w * k), Math.round(h * k)), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+    const out = await toBlob(c); c.width = 0; if (!out) throw new Error('the copy came out empty'); return out;
+  } finally { URL.revokeObjectURL(url); }
+}
