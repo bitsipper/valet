@@ -137,11 +137,12 @@ export function learn(records, items, wears, today, since = '') {
      at     when it was last written, in milliseconds. The server looks again a week later
      until  the last day it is about, `ids` the habits it is about
      off    ids of habits the user said are not true. They stay off until Clear
-     since  the day of the last Clear. That day and all before it never count again, so a habit has to be shown anew, by at least two weeks of days after it */
+     since  the day of the last Clear. That day and all before it never count again, so a habit has to be shown anew, by at least two weeks of days after it
+     back   the Clear that was undone, if one was */
 const WEEK = 7 * 864e5, TEXT = 600, HABITS = 40, tidy = (v, max) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 export function saneHabits(v) {
   const l = v => (Array.isArray(v) ? v : []).filter(x => typeof x === 'string' && x.length < 80).slice(0, HABITS), day = d => DAY.test(d) ? d : '';
-  return { text: tidy(v?.text, TEXT), by: ['gemini', 'rules', 'user'].includes(v?.by) ? v.by : 'rules', at: Number.isFinite(v?.at) ? v.at : 0, until: day(v?.until), ids: l(v?.ids), off: l(v?.off), since: day(v?.since) };
+  return { text: tidy(v?.text, TEXT), by: ['gemini', 'rules', 'user'].includes(v?.by) ? v.by : 'rules', at: Number.isFinite(v?.at) ? v.at : 0, until: day(v?.until), ids: l(v?.ids), off: l(v?.off), since: day(v?.since), ...(day(v?.back) && { back: v.back }) };
 }
 export const say = habits => habits.map(h => h.line).join(' ');
 // The habits that count, for the engine and the list on screen. When the user wrote the summary themselves, only the ones their words still name.
@@ -152,6 +153,8 @@ export function shown(found, value) { const v = saneHabits(value), habits = coun
 /* What the user can do. Each returns the new value. */
 export const cleared = (value, today, now) => ({ ...saneHabits(), by: 'user', at: now, since: today });
 export const corrected = (value, text, today, now) => tidy(text, TEXT) ? { ...saneHabits(value), text: tidy(text, TEXT), by: 'user', at: now } : cleared(value, today, now);
+// Two phones changed it. A Clear holds, whoever wrote last, unless that one had seen it and undone it. Only the user's own later words stay with it.
+export function holding(value, other) { const a = saneHabits(value), b = saneHabits(other); return b.since <= a.since || a.back === b.since ? value : a.by === 'user' && a.text && a.at > b.at ? { ...a, since: b.since } : b; }
 // "Not true" beside one habit. A summary that isn't the user's own is written again without it, by the rules, until the next weekly one.
 export function refused(value, id, found) { const v = saneHabits(value), off = [...new Set([...v.off, id])], left = found.filter(h => !off.includes(h.id)); return v.by === 'user' && v.text ? { ...v, off } : { ...v, off, text: say(left), by: 'rules', ids: left.map(h => h.id) }; }
 // Back to what Valet sees, after the user's own words. The next ring may write it anew.

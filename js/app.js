@@ -27,7 +27,7 @@ const today = () => dayKey(new Date());
 
 const S = {
   tab: 'today', loaded: false, own: new Map(), wears: new Map(), trips: new Map(), days: new Map(), settings: {}, me: {}, slides: 0,
-  temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0, pick: null, asking: '', ahead: false, other: null, fell: '', pair: null, test: null,
+  temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0, pick: null, asking: '', ahead: false, other: null, fell: '', pair: null, two: [], best: null, test: null,
   filter: 'all', brands: [], colors: [], warmths: [], sort: 'type', query: null, trip: null, sync: { state: 'off', waiting: 0 }, batch: { left: 0, check: 0, bad: [] },
 };
 let store, sync, batch, trouble = 0, urls = new Map();
@@ -74,7 +74,7 @@ const ctx = () => {
 const mat = list => { const p = paperFor(list.map(i => i.color)); return `--mat:light-dark(oklch(${p.l} ${p.c.toFixed(3)} ${p.h.toFixed(0)}),oklch(.4 ${(p.c * .75).toFixed(3)} ${p.h.toFixed(0)}))`; };
 // Who the user is, where they live and how they like to dress. Each is a record of its own, because a record is sent to the account whole. In one record, a phone
 // that hasn't read the account yet would put an old home back along with a new temperature, or a new name.
-const ME = ['name', 'home', 'homeAsked', 'style', 'styleDraft', 'gemini', 'planned', 'blind', 'habits'];
+const ME = ['name', 'home', 'homeAsked', 'style', 'styleDraft', 'gemini', 'planned', 'planned0', 'planned1', 'blind', 'habits'];
 const saveMe = patch => { S.me = { ...S.me, ...patch }; return write(async () => { for (const k of ME) if (k in patch) await store.set('settings', k, { value: patch[k] }); }); };
 const saveSettings = patch => { S.settings = { ...S.settings, ...patch }; itemCache = null; return write(() => store.set('settings', 'main', S.settings)); };
 async function write(fn) {
@@ -144,7 +144,7 @@ function render() {
   tint();
 }
 function tint() {
-  const p = paperFor(($('.pair') ? [...S.pair.agent, ...S.pair.rules].toSorted((a, b) => a.id < b.id ? -1 : 1) : S.outfit || []).map(i => i?.color)); // two outfits to choose from share the light
+  const p = paperFor(($('.pair') ? S.two.toSorted((a, b) => a.id < b.id ? -1 : 1) : S.outfit || []).map(i => i?.color)); // two outfits to choose from share the light
   root.style.setProperty('--ph', p.h.toFixed(1)); root.style.setProperty('--pc', p.c.toFixed(3)); root.style.setProperty('--pl', p.l);
   requestAnimationFrame(() => setTimeout(() => $('meta[name=theme-color]').setAttribute('content', getComputedStyle(document.body).backgroundColor), 600));
 }
@@ -172,14 +172,19 @@ function refill(keep = false) {
   if (look && allowed(look) && Math.abs(S.temp - bag.tempOn(t, day)) < 5) { const list = look.map(id => clean.find(i => i.id === id)); if (list.length > 1 && list.every(Boolean)) first(list, plan.mine && { mine: true }); }
   const own = plannedOn(day); S.fell = ''; // what the user chose the day before comes ahead of everything
   if (own?.plan === S.plan && !S.around && allowed(own.ids)) { S.fell = lost(own, clean, rules[0], t); if (!S.fell) first(ORDER.flatMap(c => clean.filter(i => i.category === c && own.ids.includes(i.id))), { planned: true }); }
-  const told = !S.ahead && testNow(), found = told && told.plan === S.plan && !S.around ? ['left', 'right'].map(k => S.queue.find(q => days.alike(q.pieces.map(i => i.id), told[k].ids))) : []; // the answer of the side-by-side test stands for the day
-  if (found[0] && told.chosen === 'left' || found[1] && told.chosen === 'right') { const q = found[+(told.chosen === 'right')]; first(q.pieces); } else if (told?.chosen === 'neither') S.queue = [...S.queue.filter(q => !found.includes(q)), ...found.filter(Boolean)];
+  S.best = rules[0]; const told = !S.ahead && !own && testNow(); // the answer of the side-by-side test stands for the day
+  if (told && told.plan === S.plan && !S.around) { // the chosen one, the other one, then the rest: the same order whoever was chosen, so what comes next or beside it tells nothing
+    const two = ['left', 'right'].map(k => S.queue.find(q => days.alike(q.pieces.map(i => i.id), told[k].ids)) || (list => list.length === told[k].ids.length && allowed(told[k].ids) && fits(list, ctx(), rules[0]) && { pieces: list, [told[k].by === 'agent' ? 'n' : 'r']: 1 })(ORDER.flatMap(c => clean.filter(i => i.category === c && told[k].ids.includes(i.id))))), rest = S.queue.filter(q => !two.includes(q)), pair = (told.chosen === 'right' ? two.toReversed() : two).filter(Boolean);
+    S.queue = told.chosen === 'neither' ? [...rest, ...pair] : [...pair, ...rest];
+  }
   S.pair = picks.length && rules.length && !own && !plan?.mine && !sameSet(picks[0].pieces, rules[0]) ? { agent: picks[0].pieces, rules: rules[0] } : null;
   S.at = 0; if (!keep) trail = {};
   if (!keep) S.outfit = S.queue[0]?.pieces || null;
 }
-// The outfit that was chosen for a day on the evening before. A record of its own, `planned`: day, plan, ids, temp (what was expected then) and at.
-function plannedOn(day) { const p = S.me.planned; return p?.day === day && Object.hasOwn(PLANS, p.plan) && Array.isArray(p.ids) && p.ids.length > 1 && Number.isFinite(p.temp) ? p : null; }
+// The outfit that was chosen for a day on the evening before: { day, plan, ids, temp (what was expected then), at }. There are two records, `planned0` and `planned1`,
+// used in turns, so today's stays when tomorrow's is chosen, also on another phone, and nothing has to be cleaned up. `planned` is the single one there was at first.
+const planSlot = day => `planned${Math.abs(daysBetween('2026-01-01', day)) % 2}`, plans = () => JSON.stringify([S.me.planned0 ?? null, S.me.planned1 ?? null, S.me.planned ?? null]);
+function plannedOn(day) { const p = [S.me[planSlot(day)], S.me.planned].find(p => p?.day === day); return p && Object.hasOwn(PLANS, p.plan) && Array.isArray(p.ids) && p.ids.length > 1 && Number.isFinite(p.temp) ? p : null; }
 // Why that outfit can't be shown any more, or nothing. The user may choose what the rules call absurd, so only weather that moved counts against it.
 function lost({ ids, temp }, clean, best, t) {
   for (const id of ids) if (!clean.some(i => i.id === id)) {
@@ -312,7 +317,7 @@ async function learnNow() {
   known = { key, since, days: new Set(all.map(([id]) => days.dayOf(id))).size, found: habits.learn(all, [...S.own].map(([id, i]) => ({ ...i, id })), S.wears, today(), since) };
   try { localStorage.setItem('valet-habits', JSON.stringify(known)); } catch { /* private mode */ } if (S.tab === 'settings' && !sheet.open) render();
 }
-function setHabits(v) { const was = S.me.habits ?? null; saveMe({ habits: v }); teach(100); refill(touched()); render(); return () => { setHabits(was); if (sheet.open) learnedSheet(); }; }
+function setHabits(v) { const was = S.me.habits ?? null; saveMe({ habits: v }); teach(100); refill(touched()); render(); return () => { const at = habits.saneHabits(v).since; setHabits(!was || at === habits.saneHabits(was).since ? was : { ...habits.saneHabits(was), back: at }); if (sheet.open) learnedSheet(); }; }
 // How far it is, as long as there is nothing to show.
 const learning = () => { const n = known?.since === sinceNow() ? known.days || 0 : 0; return `${n < habits.SPAN ? `${n ? `Valet has seen ${n} ${n === 1 ? 'day' : 'days'} so far. To learn your habits, it` : 'Valet learns your habits as you go. It'} needs at least two weeks` : `Valet has seen ${n} days, and found no clear habit yet`}. Only what you change counts, like a swap or a shuffle.`; };
 const learned = () => ({ ...habits.shown(found(), S.me.habits), off: habits.saneHabits(S.me.habits).off.length });
@@ -335,20 +340,25 @@ function habitForm() {
 // For 20 mornings Today first shows the agent's first pick and the rules' first pick, and doesn't say which is which. `score` is how far that is: null until it was counted.
 let score = null;
 const testNow = () => S.test?.day === today() ? S.test : days.tested(days.whole(S.days, today()));
-async function count() { teach(); const was = JSON.stringify(score); try { score = days.verdict(await store.every('days'), S.wears); } catch (e) { console.warn('days', e); } if (JSON.stringify(score) !== was) { if (S.tab === 'settings' && !sheet.open) render(); else if (S.tab === 'today') captions(); } }
+async function count() { teach(); const was = JSON.stringify(score); try { score = days.verdict(await store.every('days'), S.wears, id => S.own.get(id)?.category); } catch (e) { console.warn('days', e); } if (JSON.stringify(score) !== was) { if (S.tab === 'settings' && !sheet.open) render(); else if (S.tab === 'today') captions(); } }
 // Whether this is a morning for it: early in the day, before anything was logged, chosen the evening before, or changed on any phone.
 function comparing() {
   const h = new Date().getHours(), d = days.whole(S.days, today());
   return S.me.blind !== false && !!score && score.mornings < days.MORNINGS && !S.ahead && h >= FROM_HOUR && h < 12 && connected() && !S.wears.has(today()) && !plannedOn(today()) && !testNow() && !d?.swaps.length && !Object.keys(d?.shuffles || {}).length && !wearable().some(i => i.sample);
 }
-// The two outfits, or null. An occasion of which an outfit was on screen already is left out: whoever saw that one knows that it isn't the new pick.
+// The two outfits, or null. That is decided once a morning for each occasion, and `pairs` keeps the answer: the same two until one is tapped, or null for good. There
+// is none when an outfit was on screen alone before, that morning or the evening before (`peeked`), because whoever saw it knows that it isn't the new pick.
+const pairs = new Map(); let peeked = null; try { peeked = JSON.parse(localStorage.getItem('valet-peeked')); } catch { /* private mode */ }
+const alone = () => !!peeked?.[today()]?.includes?.(S.plan) || !!days.whole(S.days, today())?.shown.some(o => o.plan === S.plan);
+function peek(day) { const had = peeked?.[day] || []; if (had.includes(S.plan)) return; peeked = { ...Object.fromEntries(Object.entries(peeked || {}).filter(([d]) => d >= today())), [day]: [...had, S.plan] }; try { localStorage.setItem('valet-peeked', JSON.stringify(peeked)); } catch { /* private mode */ } } // on this phone only
 function duel() {
-  if (!S.pair || !revealed || touched() || !comparing()) return null;
-  if ([...firstSeen.keys()].some(k => k.startsWith(`${shown},${S.plan},`)) || days.whole(S.days, today())?.shown.some(o => o.plan === S.plan)) return null;
-  const [a, b] = ['agent', 'rules'].map(by => ({ by, pieces: ORDER.flatMap(c => S.pair[by].filter(i => i.category === c)) })); return days.agentLeft(today(), S.plan) ? { left: a, right: b } : { left: b, right: a };
+  if (!revealed || S.around || !comparing()) return null; const key = `${today()},${S.plan}`, kept = pairs.get(key);
+  if (kept) { const have = new Map(wearable().filter(i => !i.laundry).map(i => [i.id, i])); for (const k of ['left', 'right']) kept[k].pieces = kept[k].pieces.map(i => have.get(i.id)); if (['left', 'right'].every(k => kept[k].pieces.every(Boolean) && fits(kept[k].pieces, ctx(), S.best))) return kept; pairs.set(key, null); return null; } // a piece went to the wash, or the weather moved
+  if (pairs.has(key) || !S.pair || touched() || alone()) return null;
+  const [a, b] = ['agent', 'rules'].map(by => ({ by, pieces: ORDER.flatMap(c => S.pair[by].filter(i => i.category === c)) })); const two = days.agentLeft(today(), S.plan) ? { left: a, right: b } : { left: b, right: a }; pairs.set(key, two); return two;
 }
 function drawPair(lead, two) { // nothing in here may tell the two apart, for the eye, the ear or a look at the page
-  view.innerHTML = `<section class="today duel"><div class="pair" role="group" aria-label="Two outfits">${[['left', 'First'], ['right', 'Second']].map(([k, nth]) => `<button type="button" class="look" data-do="prefer" data-choice="${k}" aria-label="${nth} outfit: ${esc(two[k].pieces.map(called).join(', '))}">${flat(two[k].pieces)}</button>`).join('')}</div>${lead}
+  S.two = [...two.left.pieces, ...two.right.pieces]; view.innerHTML = `<section class="today duel"><div class="pair" role="group" aria-label="Two outfits">${[['left', 'First'], ['right', 'Second']].map(([k, nth]) => `<button type="button" class="look" data-do="prefer" data-choice="${k}" aria-label="${nth} outfit: ${esc(two[k].pieces.map(called).join(', '))}">${flat(two[k].pieces)}</button>`).join('')}</div>${lead}
   <div class="card glass">${seg('plan', PLANS, S.plan, 'Plan')}<h2>Which would you wear?</h2><div class="acts"><button type="button" class="btn" data-do="prefer" data-choice="neither">Neither</button><button type="button" class="btn" data-do="prefer" data-choice="skip">Skip</button></div></div></section>`;
   fitNames(view);
 }
@@ -453,9 +463,9 @@ function turn(ahead) {
 }
 // Chooses the outfit on screen for tomorrow, or takes that back.
 async function choose() {
-  const p = plannedOn(viewDay()), put = v => { const done = saveMe({ planned: v }); rethink(); return done; }; settled();
+  const day = viewDay(), p = plannedOn(day), put = v => { const done = saveMe({ [planSlot(day)]: v, ...(S.me.planned?.day === day && { planned: null }) }); rethink(); return done; }; settled();
   if (chosen()) return put(null);
-  const done = put({ day: viewDay(), plan: S.plan, ids: S.outfit.map(i => i.id), temp: S.temp, at: Date.now() }); worn();
+  const done = put({ day, plan: S.plan, ids: S.outfit.map(i => i.id), temp: S.temp, at: Date.now() }); worn();
   if (await done !== false) toast(p ? 'Changed for tomorrow' : 'Saved for tomorrow', 'Undo', () => put(p));
 }
 function shuffle() {
@@ -511,7 +521,7 @@ function source() {
 // flashed, until a forecast or a pick came in, was no suggestion.
 const STAND = 3000; let glimpse = null, standTimer;
 function note() {
-  if (!live() || S.tab !== 'today' || document.hidden || !S.outfit || !$('.hero')) return;
+  if (!real() || S.tab !== 'today' || document.hidden || !S.outfit || !$('.hero')) return; peek(viewDay()); if (S.ahead) return;
   const key = [shown, S.plan, S.temp, S.where, ...S.outfit.map(i => i.id)].join(); if (key === drawnKey) return; drawnKey = key;
   const [id, t] = trip(shown) || [], w = t?.in ? t.weather.days[shown] : skyNow(), from = source();
   const how = { place: t?.in ? { id, type: t.type } : 'home', temp: S.temp, ...(shown === today() && { rain: w?.rain ?? null, hand: t?.in ? !!w?.hand : handNow() }), had: wearable().filter(i => !i.laundry).map(i => i.id) };
@@ -1645,7 +1655,7 @@ function redraw() {
   queued = 0; itemCache = null;
   if (store) learn([...S.own.values()]).then(got => { if (got.some(Boolean)) later(); }); // photos from the cloud arrive after their pieces
   if (S.outfit) S.outfit = S.outfit.map(p => byId(p.id)).filter(Boolean);
-  if (!slot('top') || !slot('bottom')) refill();
+  const can = new Set(wearable(viewDay()).filter(i => !i.laundry).map(i => i.id)); if (!slot('top') || !slot('bottom') || !wornNow() && S.outfit.some(i => !can.has(i.id))) refill(); // another phone may have put a piece in the wash
   if (S.tab === 'today') whereabouts();
   if (S.tab === 'today' && $('.hero') && S.outfit && S.drawn === S.where && $$('.hero .cloth').length === S.outfit.length && S.outfit.every(p => $(`.hero .${p.category}`))) return show(S.outfit, 0); // a layer that comes or goes needs a new page
   render();
@@ -1663,7 +1673,7 @@ function useSettings() { // when another phone changed them, and at the start, w
 function onChange(name, map) {
   if (name === 'days') { S.days = map; if (S.loaded && S.tab === 'today' && ($('.say') && caseLine() !== S.line || $('.pair') && !duel())) later(); return; }
   if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, bag.saneTrip);
-  else { const was = homeCity(), main = JSON.stringify(S.settings), plan = JSON.stringify(S.me.planned ?? null), since = habits.saneHabits(S.me.habits).since; S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value ?? undefined])); S.record = map.get('pick'); if (readPick()) setTimeout(takePick); const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = next = null; weatherToday(true); if (S.ahead) skyAhead(); } if (S.loaded && JSON.stringify(S.me.planned ?? null) !== plan) setTimeout(replanned); if (S.loaded && habits.saneHabits(S.me.habits).since !== since) teach(); if (S.loaded && JSON.stringify(S.settings) !== main) { if (sheet.open) S.missed = true; else useSettings(); } } // a pick or a name that arrives is no reason to start over
+  else { const was = homeCity(), main = JSON.stringify(S.settings), plan = plans(), since = habits.saneHabits(S.me.habits).since; S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value ?? undefined])); S.record = map.get('pick'); if (readPick()) setTimeout(takePick); const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = next = null; weatherToday(true); if (S.ahead) skyAhead(); } if (S.loaded && plans() !== plan) setTimeout(replanned); if (S.loaded && habits.saneHabits(S.me.habits).since !== since) teach(); if (S.loaded && JSON.stringify(S.settings) !== main) { if (sheet.open) S.missed = true; else useSettings(); } } // a pick or a name that arrives is no reason to start over
   itemCache = null;
   if (S.loaded) later();
 }
@@ -1672,14 +1682,14 @@ function onChange(name, map) {
 function replanned() { if (sheet.open || pressing) return void setTimeout(replanned, 300); if (!touched()) S.where = null; if (S.tab === 'today') render(); }
 let revealed = false;
 function reveal() { if (revealed) return; revealed = true; document.body.dataset.ready = ''; if (S.tab === 'today' && duel()) { render(); appear($('.pair')); } else if (S.tab === 'today' && !sheet.open) arrive(); note(); }
-const hold = () => comparing() && canPick() && navigator.onLine !== false && !!(homeCity() || trip()); // the pick of this morning is probably one question away, and without it there is nothing to compare
+const hold = () => comparing() && !alone() && canPick() && navigator.onLine !== false && !!(homeCity() || trip()); // the pick of this morning is probably one question away, and without it there is nothing to compare
 fit(); ambient(); refill(); drawDock(); go('today');
 setTimeout(() => { if (!S.loaded) reveal(); }, 1500); // a closet that is slow to open: show the outfit there is
 window.valetStarted = true; // index.html steps in when this line is never reached
 const ready = (async () => {
   store = await openStore(onChange, { onBlocked: () => toast('Close other Valet tabs so it can finish updating.') });
   await learn([...S.own.values()]);
-  score = days.verdict(await store.every('days').catch(() => []), S.wears); useSettings();
+  score = days.verdict(await store.every('days').catch(() => []), S.wears, id => S.own.get(id)?.category); useSettings();
   itemCache = null; refill();
   const w = S.wears.get(today()), on = w && w.ids.map(byId).filter(Boolean);
   if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) { S.outfit = on; if (PLANS[w.plan]) S.plan = w.plan; }

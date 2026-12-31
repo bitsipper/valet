@@ -23,7 +23,7 @@ test('Which side is as good as a coin, and stays for the day', () => {
   assert.equal(days.agentLeft(DAY, 'work'), days.agentLeft(DAY, 'work'));
 });
 test('A morning counts when the chosen outfit was worn, also with one piece changed', () => {
-  const won = (chosen, ids) => days.winner(record(DAY, chosen, ids)[1]); assert.equal(won('left', AGENT), 'agent'); assert.equal(won('right', RULES), 'rules'); assert.equal(won('left', ['coat', 'knit', 'jeans']), 'agent', 'other shoes, or none');
+  const won = (chosen, ids) => days.winner(record(DAY, chosen, ids)[1], id => CLOSET[id]?.category); assert.equal(won('left', AGENT), 'agent'); assert.equal(won('right', RULES), 'rules'); assert.equal(won('left', ['coat', 'knit', 'jeans']), 'agent', 'other shoes, or none'); assert.equal(won('left', ['coat', 'twin', 'jeans', 'loafers']), null, 'another top is another outfit'); assert.equal(won('right', ['coat', 'shirt', 'shorts', 'loafers']), null, 'and so are other pants');
   assert.equal(won('left'), null, 'nothing was logged'); assert.equal(won('left', RULES), null, 'the other one was worn'); assert.equal(won('left', ['jacket', 'tee', 'trousers']), null, 'neither was worn'); for (const c of ['neither', 'skip']) assert.equal(won(c, AGENT), null);
 });
 test('The count stops at 20, reads all phones, and is not thrown by nonsense', () => {
@@ -79,6 +79,20 @@ test('A pick that comes after the rules’ outfit was seen is no test. One that 
 });
 test('Valet that stayed open overnight asks too, when it is looked at again', async () => {
   const cloud = world({ pick: null }), { page, context, errors } = await sign(cloud); cloud.put('settings', 'pick', { value: pick() }); await leave(page); await context.clock.setFixedTime(new Date(MORNING)); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForSelector('body[data-ready] .pair', { timeout: 5000 }); assert.deepEqual(errors, []); await context.close();
+});
+test('A pick that lands just after the rules’ outfit appeared makes no pair, and no pair goes away by itself', async () => {
+  const cloud = world({ pick: null }), { page, context } = await sign(cloud); cloud.stylist.answer = () => ({}); await leave(page); await context.clock.setFixedTime(new Date(MORNING)); await page.reload(); await page.waitForSelector('body[data-ready] .hero img', { timeout: 9000 }); cloud.put('settings', 'pick', { value: pick() }); await page.evaluate(() => dispatchEvent(new Event('online'))); let ever = 0; for (let i = 0; i < 25; i++) { ever += await pair(page); await page.waitForTimeout(100); } assert.equal(ever, 0); await context.close();
+  const b = await morning(); await b.page.waitForTimeout(4500); assert.equal(await pair(b.page), 1); await b.page.locator('.pair .look').first().click(); assert.ok((await one(b.page)).test, 'the answer is saved'); await b.context.close();
+});
+test('Looking at tomorrow the evening before gives the rules’ outfit away, so that morning has no pair', async () => {
+  const cloud = world(), { page, context } = await sign(cloud); await page.click('[data-do=day]'); await page.waitForTimeout(400); await page.click('[data-do=day]'); await page.waitForTimeout(100); await at(page, MORNING); assert.equal(await pair(page), 0); assert.ok(await page.locator('.hero').count()); await context.close();
+});
+test('After a choice, what comes beside it and next is the same, whoever was chosen', async () => {
+  const seen = {}; for (const who of ['agent', 'rules']) { const { page, context } = await morning({}, { pose: POSES['open sideways, app'] }); await page.locator('.pair .look').nth(agent(who)).click(); await page.waitForSelector('.looks button'); const also = await page.$$eval('.looks button', e => e.map(x => x.getAttribute('aria-label'))), other = who === 'agent' ? RULES : AGENT; assert.deepEqual(also[0].split(', ').sort(), names(other).sort(), 'the other one is always the first'); seen[who] = also.slice(1).join('|'); await page.click('[data-do=shuffle]'); assert.ok(same(await worn(page), other)); await context.close(); } assert.equal(seen.agent, seen.rules);
+  const { page, context } = await morning(); await page.click('[data-choice=skip]'); assert.ok(same(await worn(page), agent('agent') ? RULES : AGENT), 'after Skip the first of the two'); await context.close();
+});
+test('A piece in the wash takes the pair away before it can be tapped', async () => {
+  const { page, context, cloud } = await morning(); cloud.put('items', 'knit', { ...CLOSET.knit, laundry: true }); await page.evaluate(() => dispatchEvent(new Event('online'))); await page.waitForSelector('.hero', { timeout: 6000 }); assert.ok(!(await worn(page)).includes('knit')); assert.equal((await one(page))?.test, undefined); await context.close();
 });
 test('Only for the occasion in view, and the weather and the closet stay within reach', async () => {
   const { page, context } = await morning(); await page.click('[data-seg=plan][data-value=casual]'); assert.equal(await pair(page), 0, 'no pick for casual'); assert.ok(await page.locator('.hero').count()); await page.click('[data-seg=plan][data-value=work]'); assert.equal(await pair(page), 1); const was = await sides(page); await page.click('[data-tab-to=closet]'); await page.click('[data-tab-to=today]'); assert.deepEqual(await sides(page), was); await page.click('[data-do=day]'); await page.waitForTimeout(200); assert.equal(await pair(page), 0); await page.click('[data-do=day]'); assert.deepEqual(await sides(page), was);
