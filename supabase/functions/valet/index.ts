@@ -3,7 +3,7 @@
 // Needs one secret, GEMINI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
-import { memberFrom, openAccount } from "./accounts.ts";
+import { checkCode, memberFrom, openAccount } from "./accounts.ts";
 import { type Deps, draftStyle, morningPick } from "./pick.ts";
 import { dayAhead } from "../../../js/weather.js";
 import { type Ai, Fail, lookUp, type Net, readPage, readPhoto } from "./products.ts";
@@ -168,15 +168,6 @@ const ACTIONS: Record<string, { kind: string; run: (b: any, user: string | null)
   taste: { kind: "text", run: (_, user) => draftStyle(stylist(owner(user))) },
 };
 
-async function checkCode(req: Request, opening: boolean) {
-  const code = (req.headers.get("x-valet-code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (!code && !opening) throw new Fail(401, "account", "Sign in again to use this.");
-  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((v) => v.toString(16).padStart(2, "0")).join("");
-  const { data: known, error } = await db.from("access_codes").select("hash").eq("hash", hash).maybeSingle();
-  if (error) throw error;
-  if (!known) throw new Fail(401, "code", "That access code isn't right.");
-}
-
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin") ?? "", cors: Record<string, string> = {
     "access-control-allow-origin": ORIGINS.includes(origin) ? origin : ORIGINS[0], "vary": "origin",
@@ -189,7 +180,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => null) ?? {}, opening = body.action === "account", action = Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
     // An account can do everything but make accounts. That takes the code.
     const ringing = body.action === "tick", user = opening || ringing ? null : await memberFrom(req, db);
-    if (!user && !ringing) await checkCode(req, opening);
+    if (!user && !ringing) await checkCode(req, db, opening);
     if (!action && !ringing) throw new Fail(400, "action", "Unknown action.");
     if (action?.kind) {
       const { data: ok, error } = await db.rpc("use_quota", { p_kind: action.kind, p_cap: CAPS[action.kind] });

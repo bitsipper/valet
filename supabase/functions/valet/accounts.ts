@@ -71,3 +71,19 @@ export async function memberFrom(req: Request, db: any): Promise<string | null> 
   if (broken) throw broken;
   return row?.user_id ?? null;
 }
+
+/** Lets a right access code pass, and throws for any other. After ten wrong ones within an hour, every code has to wait. See migration 0005. */
+// deno-lint-ignore no-explicit-any
+export async function checkCode(req: Request, db: any, opening = false) {
+  const code = (req.headers.get("x-valet-code") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!code) throw opening ? fail(401, "code", "That access code isn't right.") : fail(401, "account", "Sign in again to use this.");
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))].map((v) => v.toString(16).padStart(2, "0")).join("");
+  let { data: said, error } = await db.rpc("check_code", { p_hash: hash });
+  if (error?.code === "PGRST202" || error?.code === "42883") { // the database doesn't have migration 0005 yet
+    console.error("check_code is missing, so wrong codes aren't counted");
+    ({ data: said, error } = await db.from("access_codes").select("hash").eq("hash", hash).maybeSingle()); said = said ? "yes" : "no";
+  }
+  if (error) throw error;
+  if (said === "wait") throw fail(429, "busy", "Too many wrong codes. Wait an hour, then try again. Your email and password still work.");
+  if (said !== "yes") throw fail(401, "code", "That access code isn't right.");
+}

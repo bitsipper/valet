@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { openAccount } from '../supabase/functions/valet/accounts.ts';
+import { checkCode, memberFrom, openAccount } from '../supabase/functions/valet/accounts.ts';
 
 let PGlite;
 try { ({ PGlite } = await import('@electric-sql/pglite')); } catch { /* skipped below */ }
@@ -47,7 +47,7 @@ const PHOTO = `insert into storage.objects (bucket_id, name) values ($1, $2) on 
 before(async () => {
   if (!PGlite) return;
   pg = new PGlite(); await pg.exec(PLATFORM);
-  for (const f of ['0001_access_and_daily_caps', '0002_accounts_and_cloud_copy', '0003_morning_pick']) await pg.exec((await readFile(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')).replace(/^create extension .*$/gm, ''));
+  for (const f of ['0001_access_and_daily_caps', '0002_accounts_and_cloud_copy', '0003_morning_pick', '0005_wrong_codes']) await pg.exec((await readFile(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')).replace(/^create extension .*$/gm, ''));
   await pg.query(`insert into auth.users (id, email) values ($1, 'owner@example.com'), ($2, 'stranger@example.com')`, [OWNER, STRANGER]);
   await as('service_role', '', 'insert into public.members (user_id) values ($1)', [OWNER]);
 });
@@ -122,6 +122,33 @@ test('The alarm clock leaves a ticket that works once', options, async () => {
   await pg.exec(job[0].command); const [call] = (await pg.query('select * from net.calls')).rows, use = async id => (await as('service_role', '', 'select public.use_ticket($1) as v', [id])).rows[0].v;
   assert.equal(call.body.action, 'tick'); assert.ok(call.wait >= 130000, 'long enough for the model'); assert.equal(await use(OWNER), false); assert.equal(await use(call.body.ticket), true); assert.equal(await use(call.body.ticket), false);
   await pg.exec(job[0].command); await pg.exec(`update private.tickets set at = at - interval '20 minutes'`); assert.equal(await use((await pg.query('select id from private.tickets')).rows[0].id), false, 'too old');
+});
+// The access code. The database is real, only the way to it is a stand-in, and `old` is a database without migration 0005.
+const CODE = 'ABCD-EFGH-1234', sha = async s => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex'), knock = code => new Request('https://x', { method: 'POST', headers: code == null ? {} : { 'x-valet-code': code } });
+const gate = (old = false) => ({ asked: 0,
+  rpc(name, args) { this.asked++; return old ? Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }) : as('service_role', '', `select public.${name}($1) as v`, Object.values(args)).then(r => ({ data: r.rows[0].v, error: null }), error => ({ data: null, error })); },
+  from: () => ({ select: () => ({ eq: (_, hash) => ({ maybeSingle: async () => ({ data: (await as('service_role', '', 'select hash from public.access_codes where hash = $1', [hash])).rows[0] || null, error: null }) }) }) }) });
+const turned = (p, status, code) => assert.rejects(p, e => e.name === 'Fail' && e.status === status && e.code === code);
+const codes = async () => { await pg.exec('delete from private.wrong_codes; delete from public.access_codes'); await pg.query(`insert into public.access_codes (hash, label) values ($1, 'test')`, [await sha('ABCDEFGH1234')]); };
+test('After ten wrong access codes in an hour every code waits, also the right one, and then it works again', options, async () => {
+  await codes(); const db = gate(); for (let i = 0; i < 9; i++) await turned(checkCode(knock(`WRONG${i}`), db), 401, 'code'); await checkCode(knock(' abcd efgh-1234 '), db); await checkCode(knock(CODE), db, true); await turned(checkCode(knock('WRONG9'), db), 401, 'code');
+  await assert.rejects(checkCode(knock(CODE), db, true), e => e.status === 429 && e.code === 'busy' && /Wait an hour/.test(e.message)); for (let i = 0; i < 5; i++) await turned(checkCode(knock('MORE'), db), 429, 'busy');
+  assert.equal((await pg.query('select count(*)::int as n from private.wrong_codes')).rows[0].n, 10, 'tries during the wait don’t make it longer'); await pg.exec(`update private.wrong_codes set at = at - interval '61 minutes'`); await checkCode(knock(CODE), db);
+  assert.equal((await pg.query('select count(*)::int as n from private.wrong_codes')).rows[0].n, 0, 'nothing is kept');
+});
+test('Many wrong codes at once don’t slip through, and no code is not a guess', options, async () => {
+  await codes(); const db = gate(), r = await Promise.allSettled(Array.from({ length: 30 }, (_, i) => checkCode(knock(`GUESS${i}`), db))); assert.equal(r.filter(x => x.reason.code === 'code').length, 10); assert.equal(r.filter(x => x.reason.code === 'busy').length, 20);
+  db.asked = 0; await turned(checkCode(knock(null), db), 401, 'account'); await turned(checkCode(knock('--'), db, true), 401, 'code'); assert.equal(db.asked, 0);
+});
+test('Being signed in never touches the access code, however many wrong ones there were', options, async () => {
+  await codes(); await pg.exec('insert into private.wrong_codes select now() from generate_series(1, 50)'); const db = { asked: 0, rpc() { this.asked++; }, auth: { getUser: async () => ({ data: { user: { id: OWNER } } }) }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { user_id: OWNER } }) }) }) }) };
+  assert.equal(await memberFrom(new Request('https://x', { headers: { authorization: 'Bearer a.b.c' } }), db), OWNER); assert.equal(db.asked, 0);
+});
+test('Without migration 0005 the access code works as before, any other trouble lets nobody in, and only the function may ask', options, async t => {
+  await codes(); const said = t.mock.method(console, 'error', () => {}), old = gate(true); await checkCode(knock(CODE), old); await turned(checkCode(knock('WRONG'), old), 401, 'code'); assert.match(said.mock.calls[0].arguments[0], /check_code is missing/);
+  await assert.rejects(checkCode(knock(CODE), { rpc: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }), { code: '57014' });
+  for (const [role, sub] of [['authenticated', OWNER], ['authenticated', STRANGER], ['anon', '']]) { await denied(role, sub, `select public.check_code('x')`); await denied(role, sub, 'select * from private.wrong_codes'); await denied(role, sub, 'delete from private.wrong_codes'); } await denied('service_role', '', 'select * from private.wrong_codes');
+  await turned(checkCode(knock('WRONG'), gate()), 401, 'code'); await pg.exec(await readFile(new URL('../supabase/migrations/0005_wrong_codes.sql', import.meta.url), 'utf8')); assert.equal((await pg.query('select count(*)::int as n from private.wrong_codes')).rows[0].n, 1, 'running it twice loses nothing'); await denied('anon', '', `select public.check_code('x')`);
 });
 test('The server function reads the closet and saves the pick, and the owner gets it', options, async () => {
   await as('service_role', '', `insert into public.records (user_id, kind, id, data, deleted) values ($1, 'settings', 'pick', '{"value": 1}', false) on conflict (user_id, kind, id) do update set data = excluded.data`, [OWNER]);
