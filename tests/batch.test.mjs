@@ -130,7 +130,7 @@ test('With an account the pieces reach it, and a second phone shows them without
 });
 // Each of these happened in the first review.
 test('Closing the app while a photo is being opened is not a crash, however often', async () => {
-  const { page, context } = await begin(); await page.addInitScript(() => { const d = HTMLImageElement.prototype.decode; let n = 0; HTMLImageElement.prototype.decode = function () { return this.src.startsWith('blob:') && !sessionStorage.quick ? new Promise(r => setTimeout(r, 4000)).then(() => d.call(this)) : d.call(this); }; }); await page.reload(); await page.waitForSelector('.hero img');
+  const { page, context } = await begin(); await page.addInitScript(() => { const d = HTMLImageElement.prototype.decode; HTMLImageElement.prototype.decode = function () { return this.src.startsWith('blob:') && !sessionStorage.quick ? new Promise(r => setTimeout(r, 4000)).then(() => d.call(this)) : d.call(this); }; }); await page.reload(); await page.waitForSelector('.hero img');
   await choose(page, files(2)); for (let i = 0; i < 4; i++) { await page.waitForFunction(() => /stash/.test(localStorage['valet-doing'] || '')); await page.reload(); } await page.evaluate(() => { sessionStorage.quick = 1; }); await page.reload();
   const c = await until(page, c => settled(c) && c.items.length === 2); assert.ok(!c.stash.length); assert.equal(await page.evaluate(() => localStorage['valet-doing']), '{}', 'the count does not grow'); await context.close();
 });

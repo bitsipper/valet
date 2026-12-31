@@ -113,12 +113,12 @@ function pair(color, kind) {
   const s = mix(color, '#000', 0.42), c = mix(color, '#fff', l < 0.4 ? 0.1 : 0.2), dark = mix(color, '#000', 0.68);
   const soleColor = kind === 'sneaker' ? '#f1efe9' : mix(color, '#000', 0.6), lace = kind === 'sneaker' ? '#fbfaf6' : dark;
   const upper = 'M97 34C128 32 150 56 157 98C162 130 158 158 154 192C152 226 157 262 148 294C141 318 122 327 101 326C79 324 66 314 62 290C58 256 67 226 62 190C56 152 45 124 50 88C55 56 72 36 97 34Z';
-  let top = '';
+  let top;
   if (kind === 'loafer') top = fill('M72 176C88 150 124 150 142 178C146 236 146 262 138 292C128 310 82 310 74 290C66 262 66 226 72 176Z', dark) + fill('M78 190C92 170 122 170 136 192C139 236 139 262 132 286C124 300 88 300 81 284C74 260 74 226 78 190Z', mix('#a57c55', color, 0.3)) + fill('M55 150C84 134 126 134 158 152L156 178C126 158 86 158 59 176Z', c, `stroke="${s}" stroke-width="1.4"`) + fill('M92 147H122V158H92Z', dark) + line('M66 112C78 62 128 62 144 114', s, 2);
   else top = fill('M74 196C88 178 124 178 140 198C143 240 142 266 136 292C126 308 84 308 77 290C69 262 69 232 74 196Z', dark) + fill('M80 212C92 198 120 198 133 212C136 244 135 264 130 284C122 296 90 296 83 282C76 260 76 236 80 212Z', kind === 'sneaker' ? '#d9d6ce' : mix(color, '#d9b48a', 0.35)) + fill('M80 108C90 98 118 98 128 108L138 214C122 202 92 202 76 214Z', c, `stroke="${s}" stroke-width="1.4"`) + [118, 136, 154, 172, 190].map((y, i) => line(`M${80 - i} ${y}L${130 + i * 1.4} ${y + 5}`, lace, kind === 'sneaker' ? 6 : 4) + line(`M${80 - i} ${y}L${130 + i * 1.4} ${y + 5}`, '#0003', 1)).join('') + line('M62 104C74 66 130 66 146 106', s, 1.8, kind === 'sneaker' ? 'stroke-dasharray="4 3"' : '');
   const one = garment({ w: 205, h: 360, outline: upper, color, folds: [['M66 80C76 50 120 46 138 72', 'l', 20], ['M146 110C150 170 146 240 146 290', 'd', 14], ['M58 110C62 170 64 240 64 290', 'd', 12]], weave: 0.35,
     under: fill(FOOT_L, soleColor) + line(FOOT_L, '#0003', 1.6), over: top });
-  const inner = n => one.replace(/^<svg[^>]*>|<\/svg>$/g, '').replace(/g(\d+)([a-z])(?=["\)])/g, `g$1${n}$2`);
+  const inner = n => one.replace(/^<svg[^>]*>|<\/svg>$/g, '').replace(/g(\d+)([a-z])(?=[")])/g, `g$1${n}$2`);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 360" width="640" height="576"><g transform="translate(396 0) scale(-1 1) rotate(4 100 180)">${inner('x')}</g><g transform="rotate(4 100 180) translate(4 0)">${inner('y')}</g></svg>`;
 }
 
