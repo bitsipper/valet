@@ -51,14 +51,17 @@ Already fails:
 | Item 48: the morning notification, brought up to the release. Live since 2026-12-31, needs its secret | cedb5ef, b932142, e5483f6 and the commits after it | `tests/bell` (18), `tests/bell-screen` (6). The reviewer compared its text with what Today showed on 28 random closets: always the same outfit. A real push service and an iPhone were never tried |
 | Item 49: laundry by itself. Live since 2026-12-31 | the commits after e5483f6 | `tests/laundry` (19): 150 made-up stretches of 45 days against a count kept by hand, Undo, a late answer, two outfits a day, two phones, a trip, offline, no account, five poses. The reviewer failed the first version on two points and passed the second |
 
-Last full run, 2026-12-31 on items 48 and 49: 724 of 725, the 55 of `tests/batch.test.mjs` apart. The one that failed, "A token near its end is renewed once" in `tests/account.test.mjs`, passed 12 of 12 times when run again, here and on `main`, and `js/account.js` is unchanged. Two token requests went out instead of one, on a busy machine: look at it if it shows again. After that run only tests and notes changed. `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
+Last full run, 2026-12-31 on the fix for the tabs: 726 of 726, the 55 of `tests/batch.test.mjs` apart. The new test in `tests/layout.test.mjs` fails without the fix.
+
+Before that, on items 48 and 49: 724 of 725, the 55 of `tests/batch.test.mjs` apart. The one that failed, "A token near its end is renewed once" in `tests/account.test.mjs`, passed 12 of 12 times when run again, here and on `main`, and `js/account.js` is unchanged. Two token requests went out instead of one, on a busy machine: look at it if it shows again. After that run only tests and notes changed. `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
 
 Before that, 2026-12-31 on the released state: 681 of 681. 626 in one run, and the 55 of `tests/batch.test.mjs` apart. Two of those 55 only passed when run alone, because this build machine is slow (they take 1 to 3 minutes each). `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
 
 ## For the next session
 
-- Nothing waits for clearance. Items 48 and 49 were released on 2026-12-31 after the user's yes: function version 11, then `main`.
-- The notification needs the secret `VALET_PUSH_KEY` in Supabase, which only the user can enter. Settings says "Notifications aren't available yet" as long as it is missing. Then they turn it on under Settings, Morning Notification, from the Home Screen app.
+- **Waiting for clearance on `agent/work`:** the fix for the tabs that sometimes stay at the bottom on a closed iPhone Duo (items 18 and 19). App only, no deploy of the function.
+- Items 48 and 49 were released on 2026-12-31 after the user's yes: function version 11, then `main`.
+- The secret `VALET_PUSH_KEY` is set (that made it function version 12), and the user's phone is registered with Apple's push service. The first notification is due on 2027-01-01. Look for the `bell` line in the function's log.
 - Item 48 is done when it came on three mornings in a row on the locked iPhone and a tap opened the right outfit. During the side-by-side test it doesn't name the outfit. That was put to the user, and the test stays on until they say otherwise.
 - The pause has begun, until mid January 2027. Only faults are fixed.
 - Released on 2026-12-31, around 7:45 Central: items 9, 10, 12 to 14, 29 to 32, F3, speed, and changing a trip. Nobody has seen any of it on an iPhone yet.

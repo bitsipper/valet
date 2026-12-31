@@ -1678,7 +1678,10 @@ function turned() {
   fit(); fitAll(); if (breadth === innerWidth) return; breadth = innerWidth;
   const e = S.tab === 'closet' && atop && $(`.grid [data-item="${CSS.escape(atop[0])}"]`); if (e) scrollBy({ top: e.getBoundingClientRect().top - atop[1], behavior: 'instant' });
 }
-addEventListener('resize', turned); addEventListener('orientationchange', () => setTimeout(turned, 300)); document.fonts?.ready.then(fitAll);
+addEventListener('resize', turned); addEventListener('orientationchange', () => setTimeout(turned, 300));
+// An iPhone can report the strip, or the real size, only after the app has started, and sends no resize for it. The tabs then stayed at the bottom. The free part of the screen itself is watched instead.
+if (typeof ResizeObserver === 'function') new ResizeObserver(turned).observe(probe);
+document.fonts?.ready.then(fitAll);
 function ambient() {
   const now = new Date(), h = now.getHours() + now.getMinutes() / 60, day = h >= 6.5 && h <= 18.5, t = day ? (h - 6.5) / 12 : 0.5;
   const set = (k, v) => root.style.setProperty(k, v);

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-31: The tabs were sometimes at the bottom on a closed iPhone Duo
+- Seen by the user, with two screenshots of the same minute: tabs in the strip once, at the bottom once. In the second the card kept clear of the strip, so the styles knew the inset, but `fit()` had measured before it was there. It ran at the start and on resize only, and iOS sends no resize when only the insets change. Reproduced in Chromium with the inset arriving 50 ms after the start.
+- The other screenshot had no greeting. That happens here when the first measurement is made in a very narrow window and the real size comes without a resize. Whether it was that on the phone is likely, not proven.
+- Now `.probe` covers the whole screen with the four insets as its padding, and a ResizeObserver on it calls `turned()`. So the free part of the screen itself is what is watched, whatever iOS says or doesn't say. No timer, no second look after a while.
+
 ## 2026-12-31: The function is deployed by commit, not by upload
 - The connector takes 64 KB per call as exact files, and the function has grown to 240 KB in 18 files. The rest would have been retyped by the model, sign-in and spending caps included. So the deployed file is one line that imports the entry from this public repo at a full commit id. A commit can't change, so what runs is what was reviewed.
 - Checked before: all 18 files on GitHub had the same hash as here, and Deno resolved every import. After: version 11 started in 41 ms and refused a GET with 405, as it should.

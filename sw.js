@@ -1,7 +1,7 @@
 // Works offline, and keeps every version whole. A version is downloaded completely before any of it is used, and the
 // phone then runs only from that copy, so files from two versions can never meet. Meeting is what left a blank screen once.
 // VERSION is a fingerprint of the files. `npm run stamp` writes it, and a test fails when it is out of date.
-const VERSION = '4ec7836ea944', CACHE = `valet-${VERSION}`, MODEL = 'valet-model-1';
+const VERSION = 'd63a1ccbeb65', CACHE = `valet-${VERSION}`, MODEL = 'valet-model-1';
 const SHELL = ['./', 'css/app.css', 'fonts/mona-title.woff2', 'manifest.webmanifest', 'icons/icon-180.png', ...['account', 'app', 'art', 'batch', 'bell', 'brain', 'color', 'cutout', 'cutout.worker', 'days', 'engine', 'filter', 'habits', 'icons', 'laundry', 'motion', 'names', 'pick', 'samples', 'store', 'suitcase', 'sync', 'weather'].map(n => `js/${n}.js`)];
 // The version in the address gets past copies that the browser or the host kept from before.
 async function download() {

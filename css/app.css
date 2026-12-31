@@ -34,7 +34,7 @@
 /* Tabs down the right side: iPhone Duo's strip, and any wide window */
 body[data-side] { --right: max(env(safe-area-inset-right), 88px); --under: max(env(safe-area-inset-bottom), 16px); }
 body[data-strip] { --top: 16px; }
-.probe { position: fixed; visibility: hidden; pointer-events: none; width: 0; height: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 0; }
+.probe { position: fixed; inset: 0; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); } /* what is inside its padding is the free part of the screen, see fit() */
 
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }

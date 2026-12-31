@@ -110,6 +110,18 @@ test('Opening and closing the phone keeps the outfit and typed text', async () =
   await context.close();
 });
 
+// Seen on the user's iPhone Duo: the tabs sometimes stayed at the bottom, beside a strip that the rest of the page kept clear of, and sometimes the greeting was gone.
+test('The strip and the real size count whenever they become known, also when no resize is sent', async () => {
+  const pose = POSES['closed, app'], insets = p => ({ insets: { top: p.top || 0, right: p.right || 0, bottom: p.bottom || 0, left: 0 } }), side = page => page.evaluate(() => [document.body.hasAttribute('data-side'), document.body.hasAttribute('data-strip')]);
+  const { page, context, cdp } = await open(app, pose); await context.addInitScript(() => addEventListener('resize', e => e.stopImmediatePropagation(), true)); // as if the phone never said so
+  const set = p => cdp.send('Emulation.setSafeAreaInsetsOverride', insets(p)), settle = () => page.waitForTimeout(250);
+  await set({}); await page.reload(); await page.waitForSelector('body[data-ready] .hero img'); await settle(); assert.deepEqual(await side(page), [false, false]);
+  await set(pose); await settle(); assert.deepEqual(await side(page), [true, true], 'the strip came late'); check(await boxes(page, '.card, .deg, .dock > *'), pose, 'a late strip');
+  await page.click('#add'); await page.waitForTimeout(100); await set({}); await settle(); assert.deepEqual(await side(page), [false, false], 'and it can go again'); await set(pose); await settle(); check(await boxes(page, 'dialog, .bar button'), pose, 'with a sheet open'); await page.click('dialog [data-do=close]');
+  await page.setViewportSize({ width: 200, height: pose.h }); await page.reload(); await page.waitForSelector('body[data-ready] .hero img'); await settle(); await page.setViewportSize({ width: pose.w, height: pose.h }); await settle(); assert.equal(await page.isVisible('.hello'), true, 'the greeting is back once there is room');
+  const wide = POSES['closed sideways, app']; await set(wide); await page.setViewportSize({ width: wide.w, height: wide.h }); await settle(); assert.deepEqual(await side(page), [true, true]); check(await boxes(page, '.card, .deg, .dock > *'), wide, 'turned'); await context.close();
+});
+
 // The suitcase line makes the card on Today taller. With the longest city, rain and larger text, the temperature and the main button must stay in reach.
 for (const [name, pose] of Object.entries(POSES)) test(`Today on a trip with a long city, rain and large text: ${name}`, async () => {
   const rainy = { ...mild(), on: () => ({ temp: 48, rain: 90 }) }, { page, context } = await open(app, pose, { sky: rainy, connected: true }), day = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
