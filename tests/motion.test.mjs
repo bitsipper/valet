@@ -26,12 +26,12 @@ test('Finger speed comes from the last moments only, and is gone after a stop', 
   assert.ok(t.speed(596) > 500 && t.speed(596) < 700, `${t.speed(596)}`); assert.equal(t.speed(900), 0);
 });
 test('A quick flick changes a piece, a slow short drag doesn’t', async () => {
-  const { page, context, errors } = await open(app, phone, moving), pants = () => page.getAttribute('.hero .bottom', 'data-item'); await quiet(page);
+  const { page, context, cdp, errors } = await open(app, phone, moving), pants = () => page.getAttribute('.hero .bottom', 'data-item'); await quiet(page);
   const b = await rect(page, '.hero .bottom'), x = b.x + b.w / 2, y = b.y + b.h * 0.6, first = await pants();
-  const pull = async (to, wait) => { await page.mouse.move(x, y); await page.mouse.down(); for (let i = 1; i <= 4; i++) { await page.mouse.move(x + to * i / 4, y); if (wait) await page.waitForTimeout(wait); } await page.mouse.up(); };
-  await pull(-44, 90); assert.equal(await pants(), first, 'a slow short drag goes back'); await quiet(page);
-  let tries = 0; do { await pull(-44, 0); await quiet(page); } while (await pants() === first && ++tries < 5); // a busy test machine can stretch a flick into a slow drag
-  assert.notEqual(await pants(), first, 'a flick of the same length goes on');
+  // Each event says itself when it happened, `gap` ms after the one before, so a busy machine can't stretch a flick into a slow drag.
+  const pull = async (to, gap) => { let at = Date.now(); const send = (type, dx, more) => cdp.send('Input.dispatchMouseEvent', { type, x: x + dx, y, button: 'left', timestamp: (at += gap) / 1000, ...more }); await page.mouse.move(x, y); await send('mousePressed', 0, { buttons: 1, clickCount: 1 }); for (let i = 1; i <= 4; i++) await send('mouseMoved', to * i / 4, { buttons: 1 }); await send('mouseReleased', to, { clickCount: 1 }); await quiet(page); };
+  await pull(-44, 90); assert.equal(await pants(), first, 'a slow short drag goes back');
+  await pull(-44, 12); assert.notEqual(await pants(), first, 'a flick of the same length goes on');
   assert.equal(await page.locator('.hero .bottom img').count(), 1); assert.deepEqual(errors, []); await context.close();
 });
 test('A piece can be caught while it is still moving', async () => {
