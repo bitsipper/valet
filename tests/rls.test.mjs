@@ -190,6 +190,13 @@ test('The database takes a day’s record after migration 0004, and what was the
   await add(OWNER, 'days'); assert.equal((await as('authenticated', OWNER, `select data->>'day' as d from public.records where kind = 'days'`)).rows[0].d, '2027-01-04'); await assert.rejects(add(OWNER, 'nights'), /check constraint/); await denied('authenticated', STRANGER, `insert into public.records (user_id, kind, id, data, deleted) values ($1, 'days', 'x', '{}', false)`, [OWNER]);
   assert.equal((await as('authenticated', STRANGER, `select * from public.records where kind = 'days'`)).rows.length, 0); await pg.exec(`delete from public.records where kind = 'days'`);
 });
+test('The weekly summary is counted apart from the picks, and never written over what the user changed meanwhile', options, async () => {
+  const quota = async () => (await as('service_role', '', `select public.use_quota('habits', 1) as v`)).rows[0].v; assert.equal(await quota(), true); assert.equal(await quota(), false);
+  assert.equal((await as('service_role', '', `select day from public.daily_usage where kind = 'habits' and day > (now() at time zone 'utc')::date - 7`)).rows.length, 1); assert.equal((await as('service_role', '', `select public.claim_pick('2027-03-01', 3) as v`)).rows[0].v, 'yes');
+  const add = `insert into public.records (user_id, kind, id, data, deleted) values ($1, 'settings', 'habits', '{"value": {"text": "a"}}', false) returning seq`, save = (text, seq) => as('service_role', '', `update public.records set data = $2, deleted = false where user_id = $1 and kind = 'settings' and id = 'habits' and seq = $3 returning id`, [OWNER, JSON.stringify({ value: { text } }), seq]);
+  const { seq } = (await as('service_role', '', add, [OWNER])).rows[0]; await assert.rejects(as('service_role', '', add, [OWNER]), /duplicate key/); await as('authenticated', OWNER, `update public.records set data = '{"value": {"text": "mine"}}' where id = 'habits'`); assert.equal((await save('b', seq)).rows.length, 0);
+  const now = (await pg.query(`select seq, data from public.records where id = 'habits'`)).rows[0]; assert.equal(now.data.value.text, 'mine'); assert.equal((await save('b', now.seq)).rows.length, 1); await pg.exec(`delete from public.records where id = 'habits'`);
+});
 test('Sizes and shapes are limited', options, async () => {
   const add = (kind, id, data, deleted) => as('authenticated', OWNER, 'insert into public.records (user_id, kind, id, data, deleted) values ($1, $2, $3, $4, $5)', [OWNER, kind, id, data, deleted]);
   for (const row of [['shoes', 'x', '{}', false], ['items', '', '{}', false], ['items', 'x'.repeat(101), '{}', false], ['items', 'x', null, false], ['items', 'x', '{}', true], ['items', 'x', JSON.stringify({ a: 'x'.repeat(100001) }), false]])

@@ -2,7 +2,7 @@
 //
 // The pick is the settings record `pick`, written only by the server function: day, at (when it was made), key (where the clothes come
 // from, see placeKey), style (what the user had written about theirs), temp and rain, and picks: { work, casual, evening }, each a list of
-// { ids, why, styled }, the best first. `styled` means that the user's own style decided it.
+// { ids, why, styled, stretch }, the best first. `styled` means that the user's own style decided it, `stretch` that it is one step away from what they usually wear.
 export const OCCASIONS = ['work', 'casual', 'evening'], FROM_HOUR = 4; // before that, it is still last night
 export const STYLE_MAX = 400, ENOUGH = 10; // letters in a style text, and pieces before one can be guessed from the closet
 const DAY = /^\d{4}-\d\d-\d\d$/, line = (v, max) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -27,6 +27,11 @@ export const stands = (pick, now) => !!pick && pick.day === now.day && pick.key 
 export const pickOn = (record, day) => [record?.value, record?.before].map(sanePick).find(p => p?.day === day) || null;
 export function sanePick(p) {
   if (!DAY.test(p?.day) || !Number.isFinite(p.temp) || !p.picks || typeof p.picks !== 'object') return null;
-  const list = v => (Array.isArray(v) ? v : []).slice(0, 5).map(o => ({ ids: (Array.isArray(o?.ids) ? o.ids : []).filter(x => typeof x === 'string'), why: line(o?.why, 160), styled: o?.styled === true })).filter(o => o.ids.length > 1);
+  const list = v => (Array.isArray(v) ? v : []).slice(0, 5).map(o => ({ ids: (Array.isArray(o?.ids) ? o.ids : []).filter(x => typeof x === 'string'), why: line(o?.why, 160), styled: o?.styled === true, ...(o?.stretch === true && { stretch: true }) })).filter(o => o.ids.length > 1);
   return { day: p.day, at: Number.isFinite(p.at) ? p.at : 0, key: String(p.key ?? ''), style: line(p.style, STYLE_MAX), temp: Math.round(p.temp), rain: Number.isFinite(p.rain) ? p.rain : 0, picks: Object.fromEntries(OCCASIONS.map(o => [o, list(p.picks[o])])) };
+}
+// One deliberate stretch at most, and never first, also when the outfits before it can't be worn any more. On its own it is left out, and the rules begin.
+export function stretchLater(list) {
+  const at = list.findIndex(o => o.stretch); if (at < 0) return list;
+  const rest = list.filter((_, n) => n !== at).map(({ stretch, ...o }) => o); return rest.length ? [...rest.slice(0, Math.max(1, at)), list[at], ...rest.slice(Math.max(1, at))] : [];
 }
