@@ -63,3 +63,9 @@ for (const [name, pose] of Object.entries(POSES)) test(`The closet keeps its sha
   await page.locator('[data-list=warmths]').click(); await page.click('[data-narrow=hot]'); await page.click('[data-narrow=mild]'); await shut(page, 'dialog .main'); await fine(`${name}, narrowed`); await page.locator('#sort').scrollIntoViewIfNeeded(); await page.selectOption('#sort', 'color'); assert.ok(await page.$eval('.narrow', e => e.scrollLeft + e.clientWidth >= e.scrollWidth - 80 || e.scrollWidth <= e.clientWidth), 'the row stays where it was scrolled to');
   await seek(page, 'shirt'); await fine(`${name}, searching`); await seek(page, 'nonsense'); await fine(`${name}, nothing found`); assert.deepEqual(errors, []); await context.close();
 });
+test('With large text no label in the category control is clipped', async () => {
+  for (const [name, pose] of Object.entries(POSES)) {
+    const { page, context } = await closet(pose), size = () => page.$eval('.stick button', e => parseFloat(getComputedStyle(e).fontSize)), usual = await size(); assert.equal(usual, 13, name); await page.addStyleTag({ content: 'html { font-size: 150% }' });
+    const tight = await page.$$eval('.stick button', l => l.flatMap(e => { const g = document.createRange(); g.selectNodeContents(e); const t = g.getBoundingClientRect(), r = e.getBoundingClientRect(); return t.width > r.width - 3 || t.height > r.height ? [`${e.textContent} ${t.width | 0} in ${r.width | 0}`] : []; })); assert.deepEqual(tight, [], name); assert.ok(await size() > usual * 1.15, `${name}: they still grow`); await context.close();
+  }
+});
