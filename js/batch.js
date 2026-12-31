@@ -262,9 +262,9 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
   async function copies() {
     if (copying || noCopies) return; copying = true;
     try {
-      for (;;) {
-        await rest(1500); await calm(); if (document.hidden) break;
-        if (live || saving || active) continue;
+      for (let wait = 1500; ; wait = 400) {
+        await rest(wait); await calm(); if (document.hidden) break;
+        if (live || saving || active) { await rest(1000); continue; }
         const photo = (await real.wanted()).find(p => !tried.has(p)); if (!photo) break; tried.add(photo);
         const small = await real.photoBlob(photo).then(gridCopy).catch(e => { console.warn('copy', e?.message || e); }); if (small !== undefined) await real.saveGrid(photo, small);
       }
