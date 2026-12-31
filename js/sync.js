@@ -113,7 +113,7 @@ export function startSync(store, { onStatus = () => {}, onRead = () => {} } = {}
       const blob = await box.blob(p.id);
       if (blob) try {
         await ask(`/storage/v1/object/photos/${photoPath(user, p.id)}`, { method: 'POST', wait: 120000, headers: { 'content-type': blob.type || 'image/jpeg', 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }, body: await blob.arrayBuffer() });
-      } catch (e) { if (e.code !== 'bad') throw e; if (!small) { stuck.set(p.key, p.n); return; } } // the stylist can do without a small copy
+      } catch (e) { if (small && e.code !== 'off') { if (e.code !== 'bad') return; } else if (e.code !== 'bad') throw e; else { stuck.set(p.key, p.n); return; } } // the stylist can do without a small copy, so it is never trouble. It goes up another time
       stuck.delete(p.key);
       await box.settle([p]);
     };

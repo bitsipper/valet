@@ -23,6 +23,8 @@ export const ownStyle = me => { const s = styleOf(me); return s.own ? s.text : '
 // Whether a pick is still the one for this day, this place and this style.
 export const stands = (pick, now) => !!pick && pick.day === now.day && pick.key === now.key && pick.style === now.style;
 
+// The record keeps the pick of the day before too. Far away, tomorrow's is made while it is still today on a phone that is on its way there.
+export const pickOn = (record, day) => [record?.value, record?.before].map(sanePick).find(p => p?.day === day) || null;
 export function sanePick(p) {
   if (!DAY.test(p?.day) || !Number.isFinite(p.temp) || !p.picks || typeof p.picks !== 'object') return null;
   const list = v => (Array.isArray(v) ? v : []).slice(0, 5).map(o => ({ ids: (Array.isArray(o?.ids) ? o.ids : []).filter(x => typeof x === 'string'), why: line(o?.why, 160), styled: o?.styled === true })).filter(o => o.ids.length > 1);

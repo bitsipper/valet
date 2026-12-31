@@ -132,8 +132,9 @@ const stylist = (user: string): Deps => ({
   picture: async (id) => { const { data } = await db.storage.from("photos").download(`${user}/${id}`); return data && data.size < 400_000 ? encodeBase64(await data.arrayBuffer()) : null; },
   weather: (place, day) => dayAhead(place, day),
   claim: async (day, most) => { const { data, error } = await db.rpc("claim_pick", { p_day: day, p_most: most }); if (error) throw error; return data; },
+  done: async (day) => { const { error } = await db.from("daily_usage").update({ at: null }).eq("day", day).eq("kind", "pick"); if (error) throw error; },
   ask: (parts) => json(STYLE_MODEL, parts, { mediaResolution: "MEDIA_RESOLUTION_LOW" }),
-  save: async (value) => { const { error } = await db.from("records").upsert({ user_id: user, kind: "settings", id: "pick", data: { value }, deleted: false }, { onConflict: "user_id,kind,id" }); if (error) throw error; },
+  save: async (record) => { const { error } = await db.from("records").upsert({ user_id: user, kind: "settings", id: "pick", data: record, deleted: false }, { onConflict: "user_id,kind,id" }); if (error) throw error; },
 });
 // The alarm clock in the database rings every hour, with a ticket that works once. See migration 0003.
 async function tick(ticket: unknown) {

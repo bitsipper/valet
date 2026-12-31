@@ -6,7 +6,7 @@ create extension if not exists pg_net with schema extensions;
 -- The server function reads the closet and saves the pick. It never removes anything.
 grant select, insert, update on public.records to service_role;
 
--- One row per day in daily_usage, kind 'pick', by the date where the user is. `at` is when the last call began.
+-- One row per day in daily_usage, kind 'pick', by the date where the user is. `at` is when the call under way began, empty once it is over.
 alter table public.daily_usage add column at timestamptz;
 create function public.claim_pick(p_day date, p_most integer) returns text
 language plpgsql security invoker set search_path = '' as $$
@@ -14,7 +14,7 @@ declare v integer;
 begin
   insert into public.daily_usage as u (day, kind, n, at) values (p_day, 'pick', 1, now())
   on conflict (day, kind) do update set n = u.n + 1, at = now()
-    where u.n < p_most and (u.at is null or u.at < now() - interval '150 seconds') -- a call takes two minutes at most
+    where u.n < p_most and (u.at is null or u.at < now() - interval '150 seconds') -- a call that never said it was over
   returning u.n into v;
   if v is not null then return 'yes'; end if;
   return (select case when d.n >= p_most then 'spent' else 'busy' end from public.daily_usage d where d.day = p_day and d.kind = 'pick');
@@ -36,6 +36,8 @@ create function private.ring() returns void
 language plpgsql security definer set search_path = '' as $$
 declare v uuid;
 begin
+  -- Nothing goes to Google when no phone is signed in, or when none has opened Valet for two weeks.
+  if not exists (select 1 from auth.sessions s join public.members m on m.user_id = s.user_id where greatest(s.updated_at, s.created_at, s.refreshed_at at time zone 'utc') > now() - interval '14 days') then return; end if;
   delete from private.tickets where at < now() - interval '1 hour';
   delete from cron.job_run_details where end_time < now() - interval '7 days'; -- the clock's own log grows forever otherwise
   insert into private.tickets default values returning id into v;

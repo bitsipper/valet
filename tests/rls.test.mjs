@@ -21,6 +21,7 @@ alter default privileges in schema public grant all on functions to anon, authen
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 create schema auth; grant usage on schema auth to anon, authenticated, service_role;
 create table auth.users (id uuid primary key default gen_random_uuid(), email text unique, raw_app_meta_data jsonb default '{}');
+create table auth.sessions (user_id uuid, created_at timestamptz default now(), updated_at timestamptz, refreshed_at timestamp);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create schema storage; grant usage on schema storage to anon, authenticated, service_role;
 create table storage.buckets (id text primary key, name text unique, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
@@ -111,7 +112,9 @@ test('Three picks a day at most, never two at once, and only the server function
   for (const [role, sub] of [['authenticated', OWNER], ['authenticated', STRANGER], ['anon', '']]) { await denied(role, sub, `select public.claim_pick('2027-01-04', 9)`); await denied(role, sub, `select public.use_ticket(gen_random_uuid())`); await denied(role, sub, 'select private.ring()'); await denied(role, sub, 'select * from private.tickets'); }
 });
 test('The alarm clock leaves a ticket that works once', options, async () => {
-  const job = (await pg.query('select * from cron.jobs')).rows; assert.equal(job.length, 1); await pg.exec(job[0].command); const [call] = (await pg.query('select * from net.calls')).rows, use = async id => (await as('service_role', '', 'select public.use_ticket($1) as v', [id])).rows[0].v;
+  const job = (await pg.query('select * from cron.jobs')).rows; assert.equal(job.length, 1); const rings = async () => { await pg.exec(job[0].command); const n = (await pg.query('select count(*)::int as n from net.calls')).rows[0].n; await pg.exec('delete from net.calls; delete from private.tickets'); return n; };
+  assert.equal(await rings(), 0, 'no phone is signed in'); await pg.query('insert into auth.sessions (user_id) values ($1)', [STRANGER]); assert.equal(await rings(), 0, 'only a stranger is'); await pg.query(`insert into auth.sessions (user_id, created_at, updated_at, refreshed_at) values ($1, now() - interval '40 days', now() - interval '20 days', now() - interval '20 days')`, [OWNER]); assert.equal(await rings(), 0, 'nobody has opened Valet for weeks'); await pg.exec(`update auth.sessions set refreshed_at = now() at time zone 'utc'`); assert.equal(await rings(), 1);
+  await pg.exec(job[0].command); const [call] = (await pg.query('select * from net.calls')).rows, use = async id => (await as('service_role', '', 'select public.use_ticket($1) as v', [id])).rows[0].v;
   assert.equal(call.body.action, 'tick'); assert.ok(call.wait >= 130000, 'long enough for the model'); assert.equal(await use(OWNER), false); assert.equal(await use(call.body.ticket), true); assert.equal(await use(call.body.ticket), false);
   await pg.exec(job[0].command); await pg.exec(`update private.tickets set at = at - interval '20 minutes'`); assert.equal(await use((await pg.query('select id from private.tickets')).rows[0].id), false, 'too old');
 });

@@ -2,6 +2,29 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-30: The morning pick and My Style (items 46, 27 and 28)
+- The pick is a settings record that only the server writes. So it reaches the phone with the first read of the account, is there offline, and needs no new table and no second request. Today waits for that read for at most 1.2 seconds, only while no pick is known, so the outfit doesn't change in front of the user.
+- The database rings the server function every hour, and the function decides whether it is between 4 and 10 AM where the user is. A fixed UTC hour would be wrong twice a year and on every trip. On the leaving date the clock at home counts, after that the city's. Each ring carries a ticket that works once, so no password is stored anywhere.
+- Three calls a day are counted in `daily_usage` by the user's date. The schedule may use two, so the phone always has one left. While a call is under way, for 150 seconds at most, no other can start, so the schedule and a phone never pay for the same pick.
+- The model gets small copies (384 px, on gray, or white clothes disappear) that the phone makes and stores beside each picture. The big ones can't be sent: iPhones save them as PNG, 0.7 MB on average and up to 1.9 MB in the live closet, and 50 of them don't fit in one request. The server can't shrink them, because Supabase does that only on a paid plan and a free function has too little computing time. A piece whose copy isn't there yet goes by its description.
+- Absurd is judged against what the closet can do: a fault counts only when the rules' own outfit avoids it. Otherwise a small closet would never see a pick on a cold day.
+- When the temperature moved by 8 degrees or more, the outfit stays if it still fits, but the reason comes from the rules, because the model's words are about another day.
+- **On a trip, an outfit the user put together with Swap goes first. One that Valet planned gives way to the pick.** Before, the planned outfit always came first. The model is told what was planned, for today and the days after.
+- What the user writes and what is guessed from the closet are two records, so a guess can never replace their words, also not from another phone. A cleared style stays cleared. A guess is passed on as a guess, and only the user's own words can be named as the reason.
+- Changing the style makes a new pick the same day, within the three. A new guess waits for the next morning.
+- "Use Gemini" was a switch on one phone. It is now also told to the account, or the schedule would go on sending clothes to Google.
+- "Today's pick is on its way" was added, because an outfit that changes by itself without a word looks like a bug.
+- The record keeps the pick of the day before. On the way to Asia, tomorrow's is made while it is still today on the phone.
+- The function shares `suitcase.js`, `weather.js` and `pick.js` with the app instead of copies, so what is at hand can't be decided in two ways. It means more files per deploy.
+- The first review (dad7327 failed) found 9 problems, each fixed and all but the switch below with a test. The main ones:
+  - On a trip, any settings record that arrived made Today start over, so a late pick took away what the user had chosen. Now only the main settings do.
+  - The first limits for absurd were too wide: a sweater at 95 degrees and no coat at 42 got through. They are now close to what the reason text itself calls light or warm.
+  - Signing out didn't stop the schedule. It now rings only while a phone is signed in and one has opened Valet in the last two weeks.
+  - A reason named the coat when layers were switched off. When a piece is left out, the rules give the reason, and the model is told about the switch.
+  - Clearing the style and taking it back spent two of the three calls. Now nothing is asked for 8 seconds, as long as Undo shows.
+- "Use Gemini" stays a switch per phone. The last one used decides for the schedule.
+- Tests that changed with Style Me: the check of labels and of the message in a sheet now use My Style and New Trip, the one on Gemini being on uses Find It in a Store, the one about a batch leaving the picks alone uses a morning pick, and the one on Style Me's answers became one on `morningPick` and `draftStyle`.
+
 ## 2026-12-30: Home city, first name, and what clothes are called (items 44, 45 and 47)
 - Names are worked out when they are shown (`js/names.js`), and the saved name stays as it was. So nothing has to be migrated, brands and duplicates sort themselves out as the closet changes, and a wrong rule can be corrected without touching anyone's data. The server function is unchanged.
 - A new field `typed` says whose words a name is. Pieces from before it have no such mark, so a name that reads like Gemini's (title case, a color or fabric, a type at the end) is treated as Gemini's, and everything else as the user's. **Known limit: a name the user typed earlier in exactly that style, like "Navy Linen Shirt", gains its brand on screen.** Typing it once more fixes it for good.

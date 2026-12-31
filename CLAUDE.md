@@ -43,7 +43,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 - Screens are template strings. Buttons carry `data-do="name"` and are handled by the `DO` table in `js/app.js`.
 - Text from people, Gemini or files goes through `esc()` or `textContent`. Never into HTML raw.
 - Gemini output is validated in `clean()` in `js/brain.js`, or `read()` in `pick.ts` and `sanePick()` in `js/pick.js`, before use.
-- The morning pick is the settings record `pick`. Only the server writes it, and it arrives like any other record. `refill()` puts its outfits first, each checked by `morning()` with `fits()`. `takePick()` shows a new one and `touched()` says when not to. `askPick()` runs after every save to the account and asks only when no pick stands.
+- The morning pick is the settings record `pick`. Only the server writes it, and it arrives like any other record. `refill()` puts its outfits first, each checked by `morning()` with `fits()`. `takePick()` shows a new one and `touched()` says when not to. The record also keeps the pick of the day before, read it with `pickOn()`. `askPick()` runs after every save to the account and asks only when no pick stands.
 - The user's style is the record `style`, a guess from the closet is `styleDraft`. Never write a guess into `style`.
 - Small copies of pictures for the model are stored as `<photo>-s`. `wipe()` in `js/store.js` and the sync remove them with their picture.
 - Writes go through `write()`, which waits for storage and shows a message when saving fails.

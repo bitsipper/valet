@@ -125,15 +125,16 @@ export function makeCloud({ code = 'TEST-CODE', life = 3600 } = {}) {
     await send(out).catch(() => {}); // the page may be gone
   }
 
-  const stylist = { asked: [], tries: new Map(), sky: { temp: 38, rain: 0, before: 38 }, now: null, answer: () => ({}) };
+  const stylist = { asked: [], tries: new Map(), busy: new Set(), sky: { temp: 38, rain: 0, before: 38 }, now: null, answer: () => ({}) };
   const deps = () => ({
     now: stylist.now ? new Date(stylist.now) : new Date(),
     rows: async since => [...records.values()].filter(r => !r.deleted && (r.kind !== 'wears' || r.id >= since)).map(({ kind, id, data }) => ({ kind, id, data: structuredClone(data) })),
     picture: async id => photos.get(`${owner}/${id}`)?.body.toString('base64') || null,
     weather: async () => { if (!stylist.sky) throw new Error('no forecast'); return stylist.sky; },
-    claim: async (day, most) => { const n = stylist.tries.get(day) || 0; if (n >= most) return 'spent'; stylist.tries.set(day, n + 1); return 'yes'; },
+    claim: async (day, most) => { const n = stylist.tries.get(day) || 0; if (n >= most) return 'spent'; if (stylist.busy.has(day)) return 'busy'; stylist.busy.add(day); stylist.tries.set(day, n + 1); return 'yes'; },
+    done: async day => { stylist.busy.delete(day); },
     ask: async parts => { stylist.asked.push({ text: parts[0].text, parts }); return stylist.answer(parts.flatMap(p => { const m = /^(\d+): (\{.*)$/s.exec(p.text || ''); return m ? [{ n: +m[1], ...JSON.parse(m[2]) }] : []; }), parts); },
-    save: async value => { records.set('settings/pick', { user_id: owner, kind: 'settings', id: 'pick', data: { value }, deleted: false, seq: ++seq }); },
+    save: async record => { records.set('settings/pick', { user_id: owner, kind: 'settings', id: 'pick', data: record, deleted: false, seq: ++seq }); },
   });
   const self = {
     stylist, ring: () => morningPick(deps(), { scheduled: true }),
