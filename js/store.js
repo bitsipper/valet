@@ -6,6 +6,9 @@ const COLLECTIONS = ['items', 'wears', 'trips', 'settings'];
 // 'days/<id>', and not in a store of their own, because that would need another upgrade of the phone's database. Nothing can be lost that way, and an
 // older version of the app doesn't see them. Only the last RECENT are in memory, or a few years of mornings would slow every start.
 const QUIET = ['days'], EVERY = [...COLLECTIONS, ...QUIET], RECENT = 14;
+// 'grids/<photo>', also inside `meta`: smaller copies of pictures for screens that show many at once (js/batch.js makes them). Kept apart from `photos`, because
+// they never go to the account or into a backup. Each phone makes its own. Empty when the picture itself is small enough.
+const INSIDE = [...QUIET, 'grids'];
 // outbox: 'items/<id>' and friends for a changed record, 'photos/<id>' for a photo to upload, 'drops/<id>' for one that may be unused.
 // meta: 'cloud' holds the account this closet belongs to and how far it has read. 'stash/<id>' and 'bytes/<id>' hold chosen photos
 // that aren't pieces yet (js/batch.js). Those never leave this phone. 'days/<id>': see QUIET.
@@ -41,7 +44,7 @@ const ask = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.o
 function device(idb) {
   navigator.storage?.persist?.().catch(() => {});
   return async (names, mode, fn) => {
-    let t; names = [...new Set(names.map(n => QUIET.includes(n) ? 'meta' : n))];
+    let t; names = [...new Set(names.map(n => INSIDE.includes(n) ? 'meta' : n))];
     try { t = idb.transaction(names, mode); }
     catch (e) { if (e.name !== 'InvalidStateError') throw e; idb = await openLocal(); t = idb.transaction(names, mode); } // iOS can drop the connection in the background
     const done = new Promise((ok, no) => { t.oncomplete = ok; t.onabort = () => no(t.error || new Error('Storage stopped')); });
@@ -49,8 +52,8 @@ function device(idb) {
     let out;
     try {
       out = await fn(n => {
-        const quiet = QUIET.includes(n), s = t.objectStore(quiet ? 'meta' : n), full = id => quiet ? `${n}/${id}` : id, range = quiet ? IDBKeyRange.bound(`${n}/`, `${n}0`, false, true) : undefined; // '0' comes right after '/'
-        return { get: id => ask(s.get(full(id))), has: async id => await ask(s.count(full(id))) > 0, keys: async () => { const k = await ask(s.getAllKeys(range)); return quiet ? k.map(x => split(x)[1]) : k; }, all: () => ask(s.getAll(range)), put: (id, v) => ask(s.put(v, full(id))), delete: id => ask(s.delete(full(id))) };
+        const inside = INSIDE.includes(n), s = t.objectStore(inside ? 'meta' : n), full = id => inside ? `${n}/${id}` : id, range = inside ? IDBKeyRange.bound(`${n}/`, `${n}0`, false, true) : undefined; // '0' comes right after '/'
+        return { get: id => ask(s.get(full(id))), has: async id => await ask(s.count(full(id))) > 0, keys: async () => { const k = await ask(s.getAllKeys(range)); return inside ? k.map(x => split(x)[1]) : k; }, all: () => ask(s.getAll(range)), put: (id, v) => ask(s.put(v, full(id))), delete: id => ask(s.delete(full(id))) };
       });
     } catch (e) { try { t.abort(); } catch { /* already over */ } throw e; }
     await done;
@@ -58,14 +61,15 @@ function device(idb) {
   };
 }
 function memory() {
-  const maps = Object.fromEntries([...STORES, ...QUIET].map(n => [n, new Map()]));
+  const maps = Object.fromEntries([...STORES, ...INSIDE].map(n => [n, new Map()]));
   let turn = Promise.resolve();
   return (names, mode, fn) => turn = turn.catch(() => {}).then(() => fn(n => { const m = maps[n]; return { get: async id => m.get(id), has: async id => m.has(id), keys: async () => [...m.keys()], all: async () => [...m.values()], put: async (id, v) => { m.set(id, v); }, delete: async id => { m.delete(id); } }; }));
 }
 
 async function build(tx, kind, onChange) {
   const maps = {}, urls = new Map(), loose = new Map(); // loose: photos this phone has no room to keep
-  const push = name => onChange(name, new Map(maps[name]));
+  let wanting; const grids = new Map(); // the address of each picture's smaller copy
+  const push = name => { onChange(name, new Map(maps[name])); if (name === 'items') wanting?.(); };
   const every = async s => { const [k, v] = await Promise.all([s.keys(), s.all()]); return k.map((id, i) => [id, v[i]]); }, recent = async s => Promise.all((await s.keys()).sort().slice(-RECENT).map(async id => [id, await s.get(id)]));
   const load = names => tx(names, 'readonly', async at => { for (const n of names) maps[n] = new Map(await (QUIET.includes(n) ? recent : every)(at(n))); });
   let hooks = {}, arrived; const held = new Set(); // photos that Undo may still bring back
@@ -74,6 +78,8 @@ async function build(tx, kind, onChange) {
   if (others) others.onmessage = e => load(e.data).then(() => e.data.forEach(push)).catch(() => {});
   await load(EVERY);
   for (const n of EVERY) if (maps[n].size || !QUIET.includes(n)) push(n);
+  const copies = tx(['photos', 'grids'], 'readonly', async at => { const have = new Set(await at('photos').keys()); return (await every(at('grids'))).map(([id, blob]) => [id, blob, have.has(id)]); })
+    .then(l => { for (const [id, blob, here] of l) if (here) copy(id, blob); const old = l.filter(x => !x[2]); if (old.length) return tx(['grids'], 'readwrite', async at => { for (const [id] of old) await at('grids').delete(id); }); }).catch(() => {}); // an older version of the app leaves copies behind. Nothing at the start waits for this
 
   async function change(name, id, data) {
     await tx([name, 'outbox'], 'readwrite', async at => {
@@ -103,8 +109,9 @@ async function build(tx, kind, onChange) {
     return data;
   }
   const local = id => tx(['photos'], 'readonly', at => at('photos').get(id)).then(b => b || loose.get(id));
-  const forget = id => { urls.get(id)?.then?.(u => URL.revokeObjectURL(u)); urls.delete(id); loose.delete(id); };
-  const wipe = async (at, photo) => { for (const id of [photo, smallOf(photo)]) { await at('photos').delete(id); await at('outbox').delete(`photos/${id}`); } };
+  const forget = id => { urls.get(id)?.then?.(u => URL.revokeObjectURL(u)); urls.delete(id); loose.delete(id); if (grids.get(id)) URL.revokeObjectURL(grids.get(id)); grids.delete(id); };
+  const copy = (id, blob) => { if (!grids.has(id)) grids.set(id, blob ? URL.createObjectURL(blob) : ''); };
+  const wipe = async (at, photo) => { for (const id of [photo, smallOf(photo)]) { await at('photos').delete(id); await at('outbox').delete(`photos/${id}`); } await at('grids').delete(photo); }; // every place that takes a picture away goes through here
 
   return {
     kind,
@@ -122,7 +129,7 @@ async function build(tx, kind, onChange) {
       return id;
     },
     async dropPhoto(id) {
-      await tx(['photos', 'outbox'], 'readwrite', async at => { await wipe(at, id); await at('outbox').put(`drops/${id}`, { ...note(), at: 0 }); });
+      await tx(['photos', 'outbox', 'grids'], 'readwrite', async at => { await wipe(at, id); await at('outbox').put(`drops/${id}`, { ...note(), at: 0 }); });
       forget(id); hooks.changed?.(false);
     },
     // The small copy of a picture. The server looks at it, this phone never shows it, so only the phone that makes it has one.
@@ -132,6 +139,15 @@ async function build(tx, kind, onChange) {
       await tx(['items', 'photos', 'outbox'], 'readwrite', async at => { if (!(await at('items').all()).some(i => photosOf(i).includes(photo))) return; await at('photos').put(id, blob); await at('outbox').put(`photos/${id}`, note()); });
       hooks.changed?.(false);
     },
+    // The address of a picture's smaller copy for a grid, or '' while there is none. Then the picture itself is shown.
+    grid: photo => grids.get(photo) || '',
+    onWant(fn) { wanting = fn; }, // called when pieces changed, so some may be without a copy
+    // Pictures on this phone that still need one.
+    async wanted() {
+      await copies; const list = [...maps.items.values()].filter(i => i.photo && !i.hidden && !grids.has(i.photo)).map(i => i.photo); if (!list.length) return list;
+      return tx(['photos'], 'readonly', async at => { const have = new Set(await at('photos').keys()); return list.filter(p => have.has(p)); });
+    },
+    async saveGrid(photo, blob) { if (await tx(['photos', 'grids'], 'readwrite', async at => await at('photos').has(photo) && (await at('grids').put(photo, blob || ''), true))) copy(photo, blob); }, // the picture may be gone by now
     hold: ids => ids.forEach(id => held.add(id)),
     release: ids => ids.forEach(id => held.delete(id)),
     // Never waits for the network. A photo that isn't here gives '' now, is asked for, and onChange('items') follows when it lands.
@@ -221,7 +237,7 @@ async function build(tx, kind, onChange) {
         return { due, next };
       }),
       async dropped(ids) {
-        await tx(['photos', 'outbox'], 'readwrite', async at => { for (const id of ids) { await wipe(at, id); await at('outbox').delete(`drops/${id}`); } });
+        await tx(['photos', 'outbox', 'grids'], 'readwrite', async at => { for (const id of ids) { await wipe(at, id); await at('outbox').delete(`drops/${id}`); } });
         ids.forEach(forget);
       },
 

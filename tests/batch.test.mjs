@@ -268,3 +268,26 @@ for (const name of ['closed, app', 'closed sideways, app', 'open sideways, app',
   await inside('#batch, #batch *', 'note'); state.answers = { tag: { ...TAG, category: 'hat' }, studio: { status: 502, body: { code: 'no_image' } } }; await page.evaluate(() => dispatchEvent(new Event('online'))); await until(page, settled); await page.waitForSelector('.note [data-do=check]'); await inside('.note, .note button', 'after'); await page.click('.note [data-do=check]'); await page.waitForTimeout(200);
   await inside('.check, .check button, .check figure', 'check'); await o.context.close();
 });
+
+/* The studio shot doesn't wait for the cutout */
+// Holds back the cutout's model, so the cutout comes last. `free()` lets it go on.
+const slowCut = async page => { let free; const gate = new Promise(r => { free = r; }); await page.route('**/model/**', async r => { await gate; await r.fallback(); }); return () => free(); };
+// Shots with nothing behind the garment, as Gemini usually sends them. Any other needs the model too.
+const clear = async colors => { const { page, context } = await open(app, phone), l = await page.evaluate(async colors => { const { draw } = await import('./js/art.js'); return Promise.all(colors.map(async c => { const img = Object.assign(new Image(), { src: draw('jeans', c) }); await img.decode(); const k = Object.assign(document.createElement('canvas'), { width: 240, height: 320 }); k.getContext('2d').drawImage(img, 40, 20, 160, 280); return k.toDataURL('image/png').split(',')[1]; })); }, colors); await context.close(); return l.map(b => Buffer.from(b, 'base64')); };
+test('The studio shot starts with the details, and a cutout that comes later never replaces it', async () => {
+  const [shot] = await clear([TAG.color]), { page, context, asked } = await begin({}, { studio: () => shot }), free = await slowCut(page); await choose(page, files(2)); let c = await until(page, c => c.items.length === 2 && c.items.every(i => i.photo && i.todo?.join() === 'tone'));
+  const shots = c.items.map(i => i.photo).sort(); assert.equal(asked.studio, 2); assert.ok(c.items.every(i => !i.tone && !i.check)); whole(c); free();
+  c = await until(page, settled); assert.deepEqual(c.items.map(i => i.photo).sort(), shots, 'the shot stays'); assert.ok(c.items.every(i => i.tone && !i.check), 'and is compared with the photo'); assert.deepEqual(asked, { tag: 2, studio: 2 }); c = await until(page, c => c.photos.length === 4); whole(c); await context.close();
+});
+test('A shot in another color is listed when the cutout comes last, also after closing in between', async () => {
+  const [red] = await clear(['#c01818']), { page, context, asked } = await begin({}, { studio: () => red }), free = await slowCut(page); await choose(page, [file(1), file(4)]);
+  let c = await until(page, c => c.items.length === 2 && c.items.every(i => i.photo && i.todo?.join() === 'tone')); assert.ok(c.items.every(i => !i.check), 'nothing is said before both are known'); const shots = c.items.map(i => i.photo).sort();
+  for (let i = 0; i < 2; i++) { await page.reload(); await page.waitForSelector('.hero img'); await page.waitForTimeout(400); } c = await closet(page); assert.ok(c.items.every(i => i.todo?.join() === 'tone')); free(); await page.reload();
+  c = await until(page, settled); assert.ok(c.items.every(i => i.check?.join() === 'color' && i.tone)); assert.deepEqual(c.items.map(i => i.photo).sort(), shots); assert.equal(asked.studio, 2, 'paid once'); await page.waitForSelector('.hero img'); whole(await until(page, c => c.photos.length === 4));
+  await page.click('[data-tab-to=closet]'); await page.click('.note [data-do=check]'); await page.click('.check [data-do=check-cutout]'); c = await until(page, c => settled(c) && c.items.filter(i => i.check).length === 1); assert.equal(c.items.filter(i => shots.includes(i.photo)).length, 1, 'a cutout that was asked for does replace it'); await context.close();
+});
+test('No garment in the photo and a shot in the right color: nothing to check', async () => {
+  const blank = await (async () => { const { page, context } = await open(app, phone), b = await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 240, height: 320 }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 240, 320); return c.toDataURL('image/png').split(',')[1]; }); await context.close(); return Buffer.from(b, 'base64'); })();
+  const [shot] = await clear([TAG.color]), { page, context } = await begin({}, { studio: () => shot }), free = await slowCut(page); await choose(page, [file(0, blank), file(1)]); await until(page, c => c.items.length === 2 && c.items.every(i => i.photo && i.todo?.join() === 'tone')); free();
+  const c = await until(page, settled); assert.ok(c.items.every(i => i.photo && !i.check), JSON.stringify(c.items.map(i => i.check))); await context.close();
+});
