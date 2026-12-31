@@ -54,3 +54,9 @@ test('Copies never reach the account, and a second phone makes its own', async (
   await tab(a.page, 'closet'); await a.page.click('.piece:has-text("Brown Boots")'); await a.page.click('dialog [data-do=delete]'); await a.page.waitForTimeout(9000); await b.page.evaluate(() => dispatchEvent(new Event('online'))); const left = await until(b.page, h => Object.keys(h.items).length === 2 && h.photos.filter(p => !p.endsWith('-s')).length === 2); assert.equal(Object.keys(left.copies).length, 2);
   await a.context.close(); await b.context.close();
 });
+test('The closet shows the copies, a piece and the outfit show the picture itself', async () => {
+  const { page, context, errors } = await open(app, phone); await fill(page, THREE); await reopen(page); const own = '.grid img[src^="blob:"]', high = sel => page.$$eval(sel, l => Promise.all(l.map(async i => { i.loading = 'eager'; await i.decode(); return i.naturalHeight; })));
+  await page.evaluate(() => document.querySelector('[data-tab-to=closet]').click()); assert.deepEqual(await high(own), [1100, 1100, 1100], 'until there are copies'); await until(page, all); await tab(page, 'today'); await tab(page, 'closet'); assert.deepEqual(await high(own), [600, 600, 600]);
+  await page.click('.piece:has-text("Blue Jeans")'); assert.deepEqual(await high('dialog .mat img'), [1100]); await page.click('dialog [data-do=around]'); await page.waitForSelector('.hero .bottom img'); assert.deepEqual(await high('.hero .bottom img'), [1100]);
+  await reopen(page); await tab(page, 'closet'); assert.deepEqual(await high(own), [600, 600, 600], 'and from the start the next time'); assert.deepEqual(errors, []); await context.close();
+});
