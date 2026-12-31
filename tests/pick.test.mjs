@@ -96,17 +96,17 @@ function model(plan, { settings = {}, wears = {}, now = '2027-01-04T12:07:00Z' }
   });
   m.ring = () => morningPick(m.deps(), { scheduled: true }); m.phone = () => morningPick(m.deps(), { day: DAY }); return m;
 }
-test('On the phone, a call that hangs or fails at Google is made once more, and counts', async () => {
-  for (const trouble of [slow, down]) { const m = model([trouble()]), got = await m.phone(); assert.equal(got.picks.work[0].why, 'Crisp.'); assert.equal(m.n, 2, 'both count towards the three'); assert.equal(m.at, false); assert.equal(m.waits[0], 75000); assert.ok(m.waits[1] >= 20000); }
-  const twice = model([slow(), slow()]); await assert.rejects(twice.phone(), { name: 'TimeoutError' }); assert.equal(twice.n, 2, 'once more, not again and again'); assert.equal(twice.at, false); assert.equal(twice.saved, null);
-  for (const no of [refused('busy'), refused('bad_key'), refused('bad_request'), {}]) { const m = model([no]); await assert.rejects(m.phone()); assert.equal(m.waits.length, 1, 'asking again wouldn’t help'); assert.equal(m.n, 1); }
-  const last = model([slow()]); last.n = 2; await assert.rejects(last.phone(), { name: 'TimeoutError' }); assert.equal(last.n, 3); assert.equal(last.waits.length, 1, 'the third call of the day has no second try'); assert.equal(last.at, false);
+test('On the phone, a call that fails early at Google is made once more, and counts. One that hangs has had its time', async () => {
+  const m = model([down()]), got = await m.phone(); assert.equal(got.picks.work[0].why, 'Crisp.'); assert.equal(m.n, 2, 'both count towards the three'); assert.equal(m.at, false); assert.ok(m.waits.every(w => w > 100000 && w <= 115000));
+  const twice = model([down(), down()]); await assert.rejects(twice.phone(), { code: 'gemini' }); assert.equal(twice.n, 2, 'once more, not again and again'); assert.equal(twice.at, false); assert.equal(twice.saved, null);
+  for (const no of [Object.assign(slow(), { again: true }), slow(), refused('busy'), refused('bad_key'), refused('bad_request'), {}]) { const m = model([no]); await assert.rejects(m.phone()); assert.equal(m.waits.length, 1); assert.equal(m.n, 1); assert.equal(m.at, false); }
+  const last = model([down()]); last.n = 2; await assert.rejects(last.phone(), { code: 'gemini' }); assert.equal(last.n, 3); assert.equal(last.waits.length, 1, 'the third call of the day has no second try'); assert.equal(last.at, false);
 });
-test('Both tries together end before Supabase stops the function and before the phone gives up', async t => {
-  let clock = 1000; t.mock.method(performance, 'now', () => clock); const spent = ms => { clock += ms; };
-  const run = async (prepare, hangs) => { clock = 1000; const m = model([]), d = m.deps(), rows = d.rows; let first = true; d.rows = async s => { if (first) spent(prepare); first = false; return rows(s); }; d.ask = async (_, ms) => { m.waits.push(ms); spent(hangs(ms)); throw m.waits.length > 5 ? new Error('endless') : slow(); }; await assert.rejects(morningPick(d, { day: DAY }), { name: 'TimeoutError' }); return { took: clock - 1000, waits: m.waits }; };
-  for (const prepare of [0, 5000, 30000, 60000, 90000]) { const { took, waits } = await run(prepare, ms => ms); assert.ok(took <= 120000, `${prepare} to get ready, ${waits}, ${took} in all`); assert.ok(waits.every(w => w >= 20000)); }
-  assert.deepEqual((await run(5000, ms => ms)).waits, [75000, 35000]); assert.deepEqual((await run(5000, () => 2000)).waits, [75000, 108000], 'one that fails at once leaves its time to the other');
+test('An answer may take 92 seconds, and everything together still ends before Supabase stops the function and before the phone gives up', async t => {
+  let clock = 1000; t.mock.method(performance, 'now', () => clock); const good = { work: [{ pieces: [3, 7], why: 'x' }] };
+  const run = async (prepare, takes) => { clock = 1000; const m = model([]), d = m.deps(), rows = d.rows; let first = true; d.rows = async s => { if (first) clock += prepare; first = false; return rows(s); }; d.ask = async (_, ms) => { m.waits.push(ms); const n = takes[m.waits.length - 1]; clock += Math.min(n.ms, ms); if (n.ms > ms) throw slow(); if (n.fails) throw down(); return good; }; const code = await morningPick(d, { day: DAY }).then(() => 'ok', e => e.code === 'gemini' ? 'gemini' : e.name); return { took: clock - 1000, waits: m.waits, code }; };
+  assert.deepEqual(await run(5000, [{ ms: 92000 }]), { took: 97000, waits: [110000], code: 'ok' });
+  for (const prepare of [0, 5000, 30000, 60000, 90000, 100000]) for (const takes of [[{ ms: 1e6 }], [{ ms: 2000, fails: true }, { ms: 1e6 }], [{ ms: 50000, fails: true }, { ms: 1e6 }]]) { const { took, waits, code } = await run(prepare, takes); assert.ok(took <= 120000, `${prepare} to get ready, ${waits}, ${took} in all`); assert.notEqual(code, 'ok'); assert.ok(waits.length === 1 || waits[1] >= 60000, 'a second try only when it has a chance'); }
 });
 test('When a call by itself fails, its claim ends, and the next ring an hour later makes the pick', async () => {
   for (const trouble of [slow, down, () => refused('busy'), () => ({})]) {
@@ -116,14 +116,14 @@ test('When a call by itself fails, its claim ends, and the next ring an hour lat
   const bad = model([slow(), slow()]); await assert.rejects(bad.ring()); await assert.rejects(bad.ring()); assert.deepEqual(await bad.ring(), { skipped: 'spent' }); assert.equal((await bad.phone()).day, DAY, 'the last is still there for the phone');
 });
 test('A second try never lets go of a claim that somebody else took in between', async () => {
-  const m = model([slow()]); m.theirs = true; await assert.rejects(m.phone(), { name: 'TimeoutError' }); assert.equal(m.at, 'theirs'); assert.equal(m.waits.length, 1); assert.deepEqual(m.log, ['claim', 'done']);
+  const m = model([down()]); m.theirs = true; await assert.rejects(m.phone(), { code: 'gemini' }); assert.equal(m.at, 'theirs'); assert.equal(m.waits.length, 1); assert.deepEqual(m.log, ['claim', 'done']);
 });
 test('The pick is saved before its claim ends, or a call in between would pay for another', async () => {
   const m = model([]); await m.phone(); assert.deepEqual(m.log, ['claim', 'save', 'done']);
 });
 test('One line in the log per pick, with nothing about the clothes or the person', async () => {
-  const m = model([slow()], { settings: { style: 'Private words' } }); await m.phone(); assert.equal(m.lines.length, 1); const { ms, waited, ...line } = m.lines[0]; assert.ok(Number.isInteger(ms) && Number.isInteger(waited) && ms >= waited);
-  assert.deepEqual(line, { by: 'phone', code: 'ok', attempts: 2, failed: ['timeout'], seen: 0, of: 11 }); const f = model([down()]); await assert.rejects(f.ring()); assert.deepEqual([f.lines[0].by, f.lines[0].code, f.lines[0].failed], ['schedule', 'gemini', ['gemini']]);
+  const m = model([down()], { settings: { style: 'Private words' } }); await m.phone(); assert.equal(m.lines.length, 1); const { ms, waited, ...line } = m.lines[0]; assert.ok(Number.isInteger(ms) && Number.isInteger(waited) && ms >= waited);
+  assert.deepEqual(line, { by: 'phone', code: 'ok', attempts: 2, failed: ['gemini'], seen: 0, of: 11 }); const f = model([slow()]); await assert.rejects(f.ring()); assert.deepEqual([f.lines[0].by, f.lines[0].code, f.lines[0].failed], ['schedule', 'timeout', ['timeout']]);
   const u = model([{}]); await assert.rejects(u.ring()); assert.equal(u.lines[0].code, 'unreadable'); const g = model([refused('busy')]); await assert.rejects(g.phone(), { code: 'limit' }); assert.equal(g.lines[0].code, 'limit');
   const no = model([]); no.n = 2; await no.ring(); assert.equal(no.lines.length, 0, 'no call, no line'); await m.phone(); assert.equal(m.lines.length, 1, 'one that still stands costs nothing');
 });
