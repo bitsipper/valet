@@ -23,10 +23,10 @@ const A_DAY = 3, BY_ITSELF = 2; // calls a day, and how many of them the schedul
 const UNTIL = 10; // later in the morning the schedule gives up, and leaves it to the phone
 const PICTURES = 80, EACH = 3; // small copies in one call, and outfits per occasion
 // Supabase stops a function after 150 seconds, the phone waits 130, and a claim holds for 150. So everything together ends before that.
-const WHOLE = 115_000, TRY = 75_000, LEAST = 20_000, LOOK = 10_000;
+const WHOLE = 115_000, LEAST = 20_000, AGAIN = 60_000, LOOK = 10_000;
 const LEARNED_MAX = 600; // letters
-// Trouble that may be gone a moment later, so asking again makes sense. index.ts marks what Google calls its own fault.
-const passing = (e: any) => e?.name === "TimeoutError" || e?.again === true;
+// Trouble that may be gone a moment later, so asking again makes sense. index.ts marks a lost connection and what Google calls its own fault.
+const passing = (e: any) => e?.again === true && e?.name !== "TimeoutError";
 const codeOf = (e: any) => e?.name === "TimeoutError" ? "timeout" : e?.name === "Fail" || e?.status && e?.code ? String(e.code) : "server";
 const fail = (status: number, code: string, message: string) => Object.assign(new Error(message), { name: "Fail", status, code });
 const text = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -46,16 +46,28 @@ export function clockAt(place: any, now: Date): { day: string; hour: number } {
 }
 
 // The closet as the phone sees it.
-async function closet(deps: Deps) {
+export async function closet(deps: Pick<Deps, "now" | "rows">) {
   const rows = await deps.rows(new Date(deps.now.getTime() - 45 * 864e5).toISOString().slice(0, 10)), of = (kind: string) => rows.filter((r) => r.kind === kind && r.data && typeof r.data === "object");
   const settings = Object.fromEntries(of("settings").map((r) => [r.id, r.data])), said = (k: string) => settings[k]?.value;
   const items = of("items").map((r) => ({ ...r.data, id: r.id })).filter((i) => CATS.includes(i.category) && !i.hidden && !i.sample && !waiting({ mine: list(i.mine), todo: list(i.todo), check: list(i.check) } as any));
   return {
-    items, main: settings.main ?? {}, home: saneCity(said("home")), style: styleOf({ style: said("style"), styleDraft: said("styleDraft") } as any), record: settings.pick, learned: text(said("habits")?.text, LEARNED_MAX), off: said("gemini") === false,
+    items, main: settings.main ?? {}, home: saneCity(said("home")), style: styleOf({ style: said("style"), styleDraft: said("styleDraft") } as any), record: settings.pick, learned: text(said("habits")?.text, LEARNED_MAX), off: said("gemini") === false, said,
     trips: new Map<string, any>(of("trips").map((r) => [r.id, saneTrip(r.data)])), wears: new Map<string, any>(of("wears").map((r) => [r.id, r.data])),
   };
 }
 const list = (v: unknown) => Array.isArray(v) ? v : undefined;
+
+// Where the user is, and the day and hour there. On a trip that is the trip's city, but on the leaving date they wake up at home. Null when nobody knows.
+export function placeNow({ trips, home }: { trips: Map<string, any>; home: any }, now: Date) {
+  const away = [...trips.values()].find((t) => t.in && t.city && !t.home && !t.off && underway([["x", t]] as any, clockAt(t.city, now).day));
+  const place = away && !(home && clockAt(away.city, now).day === away.start) ? away.city : home; return place ? clockAt(place, now) : null;
+}
+// How a day feels, from the best source there is: a temperature set by hand, the forecast, what the phone knows, and what was known when the trip was planned.
+export async function skyOn(deps: Pick<Deps, "weather">, { home, main }: { home: any; main: any }, t: any, day: string, weather?: any): Promise<Sky | null> {
+  const known = t?.weather.days[day], place = t ? t.city : home, real = (w: any): Sky | null => Number.isFinite(w?.temp) ? { temp: Math.round(Math.max(-60, Math.min(130, w.temp))), rain: Math.max(0, Math.min(100, Number(w.rain) || 0)), before: Number.isFinite(w.before) ? w.before : null } : null;
+  const byHand = t ? known?.hand && known : main.hand === day && { temp: main.temp };
+  return real(byHand) ?? real(place && await deps.weather(place, day).catch((e) => { console.error("weather", e); return null; })) ?? real(weather) ?? (known?.usual ? null : real(known)) ?? (t && !t.city ? real({ temp: tempOn(t, day) }) : null);
+}
 
 /** Makes the pick for a day and saves it, or returns the one that still stands. `day` and `weather` come from the phone, the schedule has neither. */
 export async function morningPick(deps: Deps, { day: wanted, weather, scheduled }: { day?: unknown; weather?: any; scheduled?: boolean } = {}) {
@@ -64,11 +76,8 @@ export async function morningPick(deps: Deps, { day: wanted, weather, scheduled 
   // Where the user is decides which day it is. On a trip that is the trip's city.
   let day = "", hour = 0;
   if (scheduled) {
-    const away = [...trips.values()].find((t) => t.in && t.city && !t.home && !t.off && underway([["x", t]] as any, clockAt(t.city, deps.now).day));
-    // On the leaving date they wake up at home. After that, in the trip's city.
-    const place = away && !(home && clockAt(away.city, deps.now).day === away.start) ? away.city : home;
-    if (!place) return { skipped: "no home" };
-    ({ day, hour } = clockAt(place, deps.now));
+    const here = placeNow({ trips, home }, deps.now); if (!here) return { skipped: "no home" };
+    ({ day, hour } = here);
     if (hour < FROM_HOUR || hour >= UNTIL) return { skipped: "hour" };
   } else { // the phone's own calendar counts, as long as it is that day somewhere on earth
     const somewhere = [-12, 0, 14].map((h) => new Date(deps.now.getTime() + h * 36e5).toISOString().slice(0, 10));
@@ -85,9 +94,7 @@ export async function morningPick(deps: Deps, { day: wanted, weather, scheduled 
   const clothes = CATS.flatMap((c) => clean.filter((i) => i.category === c)).filter((i) => !(i.category === "shoes" && !shoes || i.category === "layer" && layer === "off"));
   if (!["top", "bottom"].every((c) => clothes.some((i) => i.category === c))) { if (scheduled) return { skipped: "too few" }; throw fail(409, "few", "An outfit needs a clean top and bottom."); }
 
-  const known = t?.weather.days[day], place = t ? t.city : home, real = (w: any): Sky | null => Number.isFinite(w?.temp) ? { temp: Math.round(Math.max(-60, Math.min(130, w.temp))), rain: Math.max(0, Math.min(100, Number(w.rain) || 0)), before: Number.isFinite(w.before) ? w.before : null } : null;
-  const byHand = t ? known?.hand && known : main.hand === day && { temp: main.temp };
-  const sky = real(byHand) ?? real(place && await deps.weather(place, day).catch((e) => { console.error("weather", e); return null; })) ?? real(weather) ?? (known?.usual ? null : real(known)) ?? (t && !t.city ? real({ temp: tempOn(t, day) }) : null);
+  const sky = await skyOn(deps, { home, main }, t, day, weather);
   if (!sky) throw fail(503, "weather", "Today's forecast can't be reached.");
 
   // Newest first when there are more than the call should carry. The rest go by their description.
@@ -100,13 +107,14 @@ export async function morningPick(deps: Deps, { day: wanted, weather, scheduled 
     pictures = await look(deps, seen); // only now, or every call that is told "busy" or "spent" would fetch them for nothing
     const parts = prompt({ day, sky, clothes, pictures, style, learned, trip: t, wears, shoes, layer }); asked = performance.now();
     const ask = (ms: number) => { attempts++; return deps.ask(parts, ms).catch((e) => { failed.push(codeOf(e)); throw e; }); };
-    // The schedule has nobody waiting: it gives the model all the time there is, and its second try is the next ring, an hour away from the trouble.
-    // On the phone somebody waits, so a try that hangs is cut short and made once more. That one is claimed too, so it counts towards the three.
-    const raw = await (scheduled ? ask(left()) : ask(Math.min(TRY, left())).catch(async (e) => {
-      if (!passing(e) || left() <= LEAST) throw e;
+    // The model gets all the time there is, because good answers have taken 92 seconds. Cutting one short to ask again would pay twice for nothing, and on the
+    // phone the rules have dressed the user meanwhile. The schedule's second try is the next ring, an hour away from the trouble. A phone's call that fails
+    // early is made once more, while enough time is left. That one is claimed too, so it counts towards the three.
+    const raw = await ask(left()).catch(async (e) => {
+      if (scheduled || !passing(e) || left() < AGAIN) throw e;
       mine = await deps.done(day).then(() => deps.claim(day, most)).catch(() => "") === "yes"; if (!mine) throw e; // if not, somebody else's claim must not be let go below
       return ask(left());
-    })).catch((e) => { throw e?.code === "busy" ? fail(429, "limit", e.message) : e; }); // Google's limit takes longer than a pick that is being made
+    }).catch((e) => { throw e?.code === "busy" ? fail(429, "limit", e.message) : e; }); // Google's limit takes longer than a pick that is being made
     const picks = Object.fromEntries(OCCASIONS.map((o) => [o, read(raw?.[o], clothes, style.own && !!style.text)]));
     if (!OCCASIONS.some((o) => picks[o].length)) throw fail(502, "unreadable", "No outfit came back. Try again.");
     const value = { day, at: deps.now.getTime(), key, style: said, temp: sky.temp, rain: sky.rain, picks };

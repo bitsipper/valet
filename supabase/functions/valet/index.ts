@@ -1,11 +1,13 @@
 // Valet's only server code. Keeps the Gemini key off the phone and caps daily spending.
 // Open to the owner's account. The access code (its SHA-256 is in access_codes) makes that account, and still works on a phone set up before accounts.
-// Needs one secret, GEMINI_API_KEY.
+// Needs one secret, GEMINI_API_KEY. A second one, VALET_PUSH_KEY, turns on the morning notification, see push.ts.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { admit, openAccount } from "./accounts.ts";
 import { type Deps, draftStyle, morningPick } from "./pick.ts";
 import { type HabitDeps, ring } from "./habits.ts";
+import { type BellDeps } from "./notify.ts";
+import { readKey, send } from "./push.ts";
 import { dayAhead } from "../../../js/weather.js";
 import { type Ai, Fail, lookUp, type Net, readPage, readPhoto } from "./products.ts";
 
@@ -32,7 +34,8 @@ const VIEW: Record<string, string> = {
 };
 
 // Phone keyboards add a space after a pasted name, and the dashboard doesn't show it. Ignore it, in the name and the key.
-const geminiKey = () => Object.entries(Deno.env.toObject()).find(([name]) => name.trim() === "GEMINI_API_KEY")?.[1].trim() ?? "";
+const secret = (which: string) => Object.entries(Deno.env.toObject()).find(([name]) => name.trim() === which)?.[1].trim() ?? "", geminiKey = () => secret("GEMINI_API_KEY");
+const pushKey = () => readKey(secret("VALET_PUSH_KEY"));
 
 const text = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -128,7 +131,7 @@ async function records(user: string, kinds: string[], since: string) {
   }
 }
 const owner = (user: string | null) => { if (!user) throw new Fail(401, "account", "Sign in to use this."); return user; }; // the access code opens no closet
-const stylist = (user: string): Deps & HabitDeps => { const used = { in: 0, thought: 0, out: 0 }; return {
+const stylist = (user: string): Deps & HabitDeps & BellDeps => { const used = { in: 0, thought: 0, out: 0 }; return {
   now: new Date(),
   rows: (since) => records(user, ["items", "wears", "trips", "settings"], since), // never the days: they are many, and the pick has no use for them
   days: (since) => records(user, ["items", "wears", "days"], since),
@@ -164,6 +167,14 @@ const stylist = (user: string): Deps & HabitDeps => { const used = { in: 0, thou
     const { data, error } = seq === null ? await db.from("records").insert({ user_id: user, kind: "settings", id: "habits", data: record, deleted: false }).select("id") : await db.from("records").update({ data: record, deleted: false }).eq("user_id", user).eq("kind", "settings").eq("id", "habits").eq("seq", seq).select("id");
     if (error && error.code !== "23505") throw error; return !!data?.length;
   },
+  bells: async () => {
+    if (!await pushKey()) return [];
+    const { data, error } = await db.from("records").select("id,data,seq").eq("user_id", user).eq("kind", "settings").eq("deleted", false).like("id", "bell-%").order("seq", { ascending: false }).limit(20); if (error) throw error; return data;
+  },
+  // A row of its own per day and phone, which the database lets in once. So two rings at the same time can't both send.
+  once: async (day, id) => { const { error } = await db.from("daily_usage").insert({ day, kind: id, n: 1 }); if (error && error.code !== "23505") throw error; return !error; },
+  tell: async (to, message) => { const key = await pushKey(); return key ? await send(to, message, key, Date.now()) : 0; },
+  gone: async (id, seq) => { const { error } = await db.from("records").update({ data: null, deleted: true }).eq("user_id", user).eq("kind", "settings").eq("id", id).eq("seq", seq); if (error) throw error; },
 }; };
 // The alarm clock in the database rings every hour, with a ticket that works once. See migration 0003.
 async function tick(ticket: unknown) {
@@ -188,6 +199,7 @@ const ACTIONS: Record<string, { kind: string; run: (b: any, user: string | null)
   } },
   account: { kind: "", run: (b) => openAccount(db, b) },
   pick: { kind: "", run: (b, user) => morningPick(stylist(owner(user)), { day: b.day, weather: b.weather }) }, // counted by claim_pick
+  bell: { kind: "", run: async (_, user) => { owner(user); return { key: (await pushKey())?.shown ?? "" }; } }, // the public half. Empty means that there are no notifications
   taste: { kind: "text", run: (_, user) => draftStyle(stylist(owner(user))) },
 };
 
