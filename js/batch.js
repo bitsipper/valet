@@ -2,6 +2,8 @@
 // its piece, so closing Valet at any moment loses nothing and adds nothing twice. Only a request that was cut off is sent again.
 //
 // A photo goes: stash (the file as it came) -> a piece with `todo` -> details, cutout and studio shot, in any order they can.
+// The studio shot needs only the details, so it doesn't wait for the cutout. When it is done first, the cutout isn't needed any more, and `cut` becomes
+// `tone`: only the color in the photo is still measured, and the shot is compared with it.
 // On a piece: todo = steps left, by = the phone doing them and since = when it last did something, check = why a person should look,
 // from = fingerprint of the file, tone = main color in the photo, read = the color came from Gemini, mine = details the user chose.
 //
@@ -17,7 +19,7 @@ export { waiting };
 
 export const NEW = 'New Piece';
 const LANES = 3, FAR = 0.06, DAY = 864e5; // requests at once, and how far a color may drift (OKLab)
-const STEPS = ['details', 'cut', 'shot'], REASONS = ['type', 'cut', 'shot', 'color'];
+const STEPS = ['details', 'cut', 'shot'], KNOWN = [...STEPS, 'tone'], REASONS = ['type', 'cut', 'shot', 'color'];
 // Trouble that has nothing to do with the photo: how long to wait, and what to say. `all` also stops the work on the phone itself.
 const WAIT = {
   offline: [15e3, 'Waiting for a connection.'], account: [60e3, 'Waiting for your account.'], busy: [30e3, 'Gemini is having trouble. Trying again soon.'],
@@ -28,7 +30,7 @@ const WAIT = {
 const PHOTO = ['no_image', 'bad_request', 'image', 'type', 'empty']; // the server or the cutout looked at this photo and said no
 const list = (v, known) => { const l = Array.isArray(v) ? known.filter(x => v.includes(x)) : []; return l.length ? l : undefined; };
 // Pieces also come from backup files and other phones, so these fields are never trusted to be what they should be.
-export const sane = i => ({ ...i, todo: list(i?.todo, STEPS), check: list(i?.check, REASONS), mine: Array.isArray(i?.mine) ? i.mine.filter(x => typeof x === 'string') : undefined });
+export const sane = i => ({ ...i, todo: list(i?.todo, KNOWN), check: list(i?.check, REASONS), mine: Array.isArray(i?.mine) ? i.mine.filter(x => typeof x === 'string') : undefined });
 const sorted = i => !!i.mine?.includes('category');
 export const named = i => i.name !== NEW ? i.name : `${colorName(i.color)} ${KINDS[i.category]?.[i.kind] || 'Piece'}`.replace(/\b[a-z]/g, c => c.toUpperCase()); // once its type is known, a piece without a name is called by its color and type
 export const toCheck = i => !!i.check?.length && !i.todo?.length;
@@ -120,9 +122,9 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
 
   // The piece may have been changed, removed, restored from a backup or given another photo meanwhile. A result for another photo is dropped, and whatever is left to do is done again.
   const save = (id, original, fn, photos) => store.edit('items', id, was => !was || was.hidden || was.original !== original ? null : tidy({ ...fn(sane(was)), since: Date.now() }), { photos });
-  const swap = async (id, original, blob, fn) => { // a new picture, and the end of the one before
+  const swap = async (id, original, blob, fn, late) => { // a new picture, and the end of the one before. `late` says what to save when the picture came too late to be used
     const photo = crypto.randomUUID(); let old;
-    const done = await save(id, original, was => { old = was.photo; return { ...fn(was), photo }; }, { [photo]: must(blob) });
+    const done = await save(id, original, was => { const no = late?.(was); if (no) return no; old = was.photo; return { ...fn(was), photo }; }, { [photo]: must(blob) });
     if (done?.photo === photo && old) await store.dropPhoto(old);
   };
   const picture = async i => { if (!i.original) throw trouble('empty', 'no photo at all'); 
@@ -131,6 +133,12 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
     return blob;
   };
 
+  const judged = (i, drawn) => ({ ...i, check: colorOff(drawn, i.tone, i.read, i.pattern) ? plus(without(i.check, 'shot', 'cut'), 'color') : without(i.check, 'shot', 'color', 'cut') });
+  async function measure(i) { // the cutout, the color it shows, and the color in the photo
+    const source = await readPhoto(await picture(i)), { mask } = await findGarment(source); await calm();
+    const alpha = alphaFrom(mask, source.width, source.height), cut = compose(source, alpha); if (!cut) return {};
+    return { cut, look: mainColor(cut), tone: mainColor(compose(source, alpha, { light: false, size: 300 })) }; // the cutout is brightened, which alone can shift a pale color by more than the check allows
+  }
   const STEP = {
     async details(id, i) {
       const t = await tagPhoto(await picture(i)); if (!t.category) throw trouble('type');
@@ -143,27 +151,31 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
       });
     },
     async cut(id, i) {
-      const source = await readPhoto(await picture(i)), { mask } = await findGarment(source); await calm();
-      const alpha = alphaFrom(mask, source.width, source.height), cut = compose(source, alpha); if (!cut) throw trouble('empty');
-      const look = mainColor(cut), tone = mainColor(compose(source, alpha, { light: false, size: 300 })); // the cutout is brightened, which alone can shift a pale color by more than the check allows
-      await swap(id, i.original, await toBlob(cut), was => ({ ...was, tone, color: was.mine?.includes('color') || was.read ? was.color : look, todo: without(was.todo, 'cut'), check: without(was.check, 'cut') }));
+      const { cut, look, tone } = await measure(i); if (!cut) throw trouble('empty');
+      const known = was => ({ ...was, tone, color: was.mine?.includes('color') || was.read ? was.color : look });
+      await swap(id, i.original, await toBlob(cut), was => ({ ...known(was), todo: without(was.todo, 'cut'), check: without(was.check, 'cut') }), was => was.todo?.includes('tone') && known(was));
     },
     async shot(id, i) {
       const shot = await trimStudio(await studioShot(await picture(i), { category: i.category, name: i.name === NEW ? '' : i.name }), calm); if (!shot) throw trouble('empty');
-      const off = colorOff(mainColor(shot), i.tone, i.read, i.pattern);
-      await swap(id, i.original, await toBlob(shot), was => ({ ...was, todo: without(was.todo, 'shot'), check: off ? plus(without(was.check, 'shot', 'cut'), 'color') : without(was.check, 'shot', 'color', 'cut') }));
+      const drawn = mainColor(shot);
+      await swap(id, i.original, await toBlob(shot), was => was.todo?.some(s => s === 'cut' || s === 'tone')
+        ? { ...was, todo: plus(without(was.todo, 'shot', 'cut'), 'tone'), check: without(was.check, 'shot', 'color', 'cut') } : judged({ ...was, todo: without(was.todo, 'shot') }, drawn));
+    },
+    async tone(id, i) { // the shot is there, and its color still has to be compared with the photo's
+      const m = i.tone ? { tone: i.tone, look: i.color } : await measure(i), drawn = mainColor(await readPhoto(await picture({ original: i.photo }))); // no garment found means no color to compare with, and the one Gemini read counts alone
+      await save(id, i.original, was => was.photo !== i.photo ? null : judged({ ...was, tone: m.tone, color: was.mine?.includes('color') || was.read || !m.look ? was.color : m.look, todo: without(was.todo, 'tone') }, drawn));
     },
   };
   const WHY = { details: 'type', cut: 'cut', shot: 'shot' };
-  const give = (id, i, step) => save(id, i.original, was => ({ ...was, todo: without(was.todo, step), ...(step === 'details' && sorted(was) ? { name: named(was), ...(was.name === NEW && { typed: false }) } : { check: plus(was.check, WHY[step]) }) }));
+  const give = (id, i, step) => save(id, i.original, was => ({ ...was, todo: without(was.todo, step), ...(step === 'details' && sorted(was) ? { name: named(was), ...(was.name === NEW && { typed: false }) } : WHY[step] && { check: plus(was.check, WHY[step]) }) }));
 
-  // Pieces get their details and cutout first, so the closet is usable early. A studio shot needs both: it is told what the piece is, and is compared with the photo.
+  // Pieces get their details and cutout first, so the closet is usable early. A studio shot is told what the piece is, so it needs the details. Pieces that have no picture yet are cut out before a finished shot is compared.
   function next(net) {
     const can = all().filter(([, i]) => mine(i)), has = (i, s) => i.todo.includes(s), t = Date.now(), old = ([, a], [, b]) => String(a.added).localeCompare(String(b.added));
     const first = (s, test) => { const f = can.filter(([id, i]) => has(i, s) && !busy.has(`${s}/${id}`) && !(later.get(`${s}/${id}`) > t) && (!test || test(i))).sort(old)[0]; return f && [...f, s]; }; // details and cutout of one piece can run side by side
     if (hold && (net || hold.all)) return null;
-    if (!net) { const s = queue.find(q => !(later.get(`stash/${q.id}`) > t)); return s ? [s.id, s, 'stash'] : first('cut'); }
-    return connected() ? first('details') || first('shot', i => !has(i, 'details') && !has(i, 'cut')) : null;
+    if (!net) { const s = queue.find(q => !(later.get(`stash/${q.id}`) > t)); return s ? [s.id, s, 'stash'] : first('cut') || first('tone', i => !has(i, 'shot')); }
+    return connected() ? first('details') || first('shot', i => !has(i, 'details')) : null;
   }
   function pause(code) {
     const [ms, message, all] = WAIT[code], grow = ['busy', 'storage', 'full'].includes(code) ? 2 ** Math.min(holds++, 6) : 1;
@@ -186,7 +198,7 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
     const [id, i, step] = job, key = `${step}/${id}`; busy.add(key); active++;
     try {
       if (step === 'stash') await admit(i);
-      else { if (step === 'cut' && started(key) > 2) throw trouble('empty', 'the app crashed on it twice'); await STEP[step](id, i); }
+      else { if ((step === 'cut' || step === 'tone') && started(key) > 2) throw trouble('empty', 'the app crashed on it twice'); await STEP[step](id, i); }
       forget(key); failing[+net].clear(); if (net) streak = holds = 0;
     } catch (e) {
       console.warn(step, e?.code || e);
@@ -201,7 +213,7 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
     for (const [id, i] of all()) {
       if (!i.todo) continue;
       if (synced() && (i.by === me ? Date.now() - (i.since || 0) > DAY : stale(i))) await store.edit('items', id, was => was && sane(was).todo && was.by === i.by ? { ...was, by: me, since: Date.now() } : null);
-      if (!wants() && (mine(i) || synced() && stale(i)) && i.todo.some(s => s !== 'cut')) await save(id, i.original, was => ({ ...was, todo: without(was.todo, 'details', 'shot'), check: was.todo?.includes('details') && !sorted(was) ? plus(was.check, 'type') : was.check }));
+      if (!wants() && (mine(i) || synced() && stale(i)) && i.todo.some(s => s === 'details' || s === 'shot')) await save(id, i.original, was => ({ ...was, todo: without(was.todo, 'details', 'shot'), check: was.todo?.includes('details') && !sorted(was) ? plus(was.check, 'type') : was.check }));
     }
   }
 
@@ -252,7 +264,7 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
   }
   addEventListener('online', wake);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (live) stayAwake(true); wake(); } });
-  const fresh = id => { for (const s of ['stash', ...STEPS]) { const k = `${s}/${id}`; forget(k); if (!busy.has(k)) ended(k); } };
+  const fresh = id => { for (const s of ['stash', ...KNOWN]) { const k = `${s}/${id}`; forget(k); if (!busy.has(k)) ended(k); } };
 
   return {
     status, add, wake,
@@ -264,7 +276,7 @@ export function openBatch(real, { onStatus, onDone, synced = () => true }) {
       return store.edit('items', id, raw => {
         if (!raw?.original) return null;
         const was = sane(raw), c = was.check || [], gemini = wants(), need = { details: gemini && c.includes('type'), cut: !was.photo || c.includes('cut'), shot: gemini && c.some(x => x !== 'type') };
-        return tidy({ ...was, todo: STEPS.filter(k => need[k] || was.todo?.includes(k)), by: me, since: Date.now(), check: without(c, 'cut', 'shot', 'color') });
+        return tidy({ ...was, todo: KNOWN.filter(k => need[k] || was.todo?.includes(k)), by: me, since: Date.now(), check: without(c, 'cut', 'shot', 'color') });
       }).then(wake);
     },
     cutout(id) { fresh(id); return store.edit('items', id, was => was?.original ? tidy({ ...sane(was), todo: ['cut'], by: me, since: Date.now(), check: without(sane(was).check, 'color', 'shot') }) : null).then(wake); },
