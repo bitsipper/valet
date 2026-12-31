@@ -12,7 +12,8 @@ import { connected, turnedOff, tagPhoto, studioShot } from './brain.js';
 import { account } from './account.js';
 import { apart, colorName } from './color.js';
 import { KINDS } from './art.js';
-
+import { waiting } from './pick.js';
+export { waiting };
 
 export const NEW = 'New Piece';
 const LANES = 3, FAR = 0.06, DAY = 864e5; // requests at once, and how far a color may drift (OKLab)
@@ -30,7 +31,6 @@ const list = (v, known) => { const l = Array.isArray(v) ? known.filter(x => v.in
 export const sane = i => ({ ...i, todo: list(i?.todo, STEPS), check: list(i?.check, REASONS), mine: Array.isArray(i?.mine) ? i.mine.filter(x => typeof x === 'string') : undefined });
 const sorted = i => !!i.mine?.includes('category');
 export const named = i => i.name !== NEW ? i.name : `${colorName(i.color)} ${KINDS[i.category]?.[i.kind] || 'Piece'}`.replace(/\b[a-z]/g, c => c.toUpperCase()); // once its type is known, a piece without a name is called by its color and type
-export const waiting = i => !sorted(i) && (!!i.todo?.includes('details') || !!i.check?.includes('type')); // its type isn't known, so no outfit can use it
 export const toCheck = i => !!i.check?.length && !i.todo?.length;
 export const colorOff = (shot, photo, read, pattern) => { const known = [photo, read].filter(Boolean); return known.length > 0 && Math.min(...known.map(c => apart(shot, c))) > (pattern ? FAR * 2 : FAR); }; // `read` is the photo's color corrected for warm light
 export const fingerprint = async data => [...new Uint8Array(await crypto.subtle.digest('SHA-256', data instanceof Blob ? await data.arrayBuffer() : data))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');

@@ -1,7 +1,7 @@
 // The suitcase: which pieces are at home, on the road or in the wash. Pure functions.
 //
 // A trip: place, city (name, region, lat, lon) or none, start, days, type, plans (one per day: { plan, evening }), weather ({ at, days }),
-// looks ({ date, plan, ids }), ids (all that goes in the bag), extra and out (added and refused by the user), packed (what is ticked),
+// looks ({ date, plan, ids, mine }), ids (all that goes in the bag), extra and out (added and refused by the user), packed (what is ticked),
 // in (when the bag was confirmed), again (worn tops may repeat), set (layer and shoes while away), home (when it was unpacked) and off (never went).
 import { packTrip, score, wantsLayer } from './engine.js';
 import { addDays, daysBetween, saneCity } from './weather.js';
@@ -71,7 +71,7 @@ export function others(items, t, n, id) {
   const pairs = new Set(t.looks.flatMap((l, k) => l.ids.filter(x => !(k === n && x === id) && by.get(x)?.category === 'shoes'))), carry = i => i.category !== 'shoes' || pairs.has(i.id) || pairs.size < t.shoes;
   return items.filter(i => i.category === was.category && i.id !== id && !t.out.includes(i.id) && carry(i)).map(i => [i, score([...rest, i], context(t, look)) + (t.ids.includes(i.id) ? 0.8 : 0)]).sort((a, b) => b[1] - a[1]).map(([i]) => i);
 }
-export const swapIn = (items, t, n, id, next) => withBag({ ...t, edited: true, looks: t.looks.map((l, k) => k === n ? { ...l, ids: l.ids.map(x => x === id ? next : x) } : l) }, items);
+export const swapIn = (items, t, n, id, next) => withBag({ ...t, edited: true, looks: t.looks.map((l, k) => k === n ? { ...l, mine: true, ids: l.ids.map(x => x === id ? next : x) } : l) }, items); // `mine`: the user put this outfit together
 export const putIn = (items, t, id) => withBag({ ...t, edited: true, out: t.out.filter(x => x !== id), extra: [...new Set([...t.extra, id])], packed: t.in ? { ...t.packed, [id]: true } : t.packed }, items);
 // Takes a piece out of the bag. Outfits that used it get the next best one. Null when one of them can't do without it.
 export function takeOut(items, t, id) {

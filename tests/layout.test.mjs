@@ -46,7 +46,7 @@ for (const [name, pose] of Object.entries(POSES)) {
     const whole = async where => { assert.deepEqual(await spills(), [], where); const [card] = await boxes(page, '.card'), list = await boxes(page, '.card, .card button'); check(list, pose, where); for (const b of list) assert.ok(b.b <= pose.h + 1 && b.y >= 0, `${where}: "${b.name}" is off screen`); for (const d of [...await boxes(page, '.dock > *'), ...await boxes(page, '.deg')]) assert.ok(!hits(card, d), `${where}: the card covers "${d.name}"`); };
     await whole(`${name}, Wear Today`);
     await page.click('[data-do=wear]'); await whole(`${name}, Wearing This`);
-    await page.click('[data-do=ask]'); await onScreen(page, pose, 'ask-go', `${name}, Style Me`); assert.deepEqual(await spills(), []);
+    await page.click('[data-tab-to=settings]'); await page.click('[data-do=my-style]'); await onScreen(page, pose, 'style-go', `${name}, My Style`); assert.deepEqual(await spills(), []);
     await context.close();
   });
   test(`Today still fits with a pinned piece and a long reason: ${name}`, async () => {
@@ -54,14 +54,14 @@ for (const [name, pose] of Object.entries(POSES)) {
     await page.route('**/functions/v1/**', r => r.abort());
     await page.click('[data-tab-to=closet]'); await page.click('.piece:has-text("Chore")'); await page.click('dialog [data-do=around]'); await page.waitForSelector('.around:not([hidden])');
     for (const length of [100, 180]) {
-      await page.$eval('.why', (e, n) => { e.innerHTML = '<b>Gemini’s pick 1 of 3</b>' + 'Navy over white looks sharp and calm. '.repeat(9).slice(0, n); }, length);
+      await page.$eval('.why', (e, n) => { e.innerHTML = '<b>Picked for your style</b>' + 'Navy over white looks sharp and calm. '.repeat(9).slice(0, n); }, length);
       const [card] = await boxes(page, '.card'), [deg] = await boxes(page, '.deg'), [day] = await boxes(page, '.lead h1'), where = `${name}, ${length} letters`;
       for (const b of [card, deg, day, ...await boxes(page, '.card button')]) assert.ok(b.y >= 0 && b.b <= pose.h + 1, `${where}: "${b.name}" is off screen (${b.y | 0} to ${b.b | 0})`);
       assert.ok(!hits(card, deg) && !hits(card, day), `${where}: the card covers the temperature or day`);
       assert.ok(await page.$eval('.why', e => { e.scrollTop = 1e4; return e.scrollHeight - e.clientHeight - e.scrollTop < 2; }), `${where}: the end of the reason can't be reached`);
     }
-    await page.click('[data-do=ask]'); await page.click('[data-do=ask-go]'); await page.waitForSelector('dialog #toast.on'); await page.waitForTimeout(400);
-    await onScreen(page, pose, 'ask-go', `${name}, Style Me after an error`); check(await boxes(page, 'dialog #toast'), pose, `${name}, error message`);
+    await page.click('[data-tab-to=trips]'); await page.click('[data-do=new-trip]'); await page.click('dialog [data-do=pack]'); await page.waitForSelector('dialog #toast.on'); await page.waitForTimeout(400);
+    await onScreen(page, pose, 'pack', `${name}, New Trip after an error`); check(await boxes(page, 'dialog #toast'), pose, `${name}, error message`);
     await context.close();
   });
   test(`Closet, Trips and sheets fit: ${name}`, async () => {

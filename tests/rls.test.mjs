@@ -27,7 +27,12 @@ create table storage.buckets (id text primary key, name text unique, public bool
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets, name text, unique (bucket_id, name));
 create function storage.foldername(name text) returns text[] language plpgsql immutable as $$ declare p text[] := string_to_array(name, '/'); begin return p[1:array_length(p, 1) - 1]; end $$;
 alter table storage.buckets enable row level security; alter table storage.objects enable row level security;
-grant all on storage.buckets, storage.objects to anon, authenticated, service_role;`;
+grant all on storage.buckets, storage.objects to anon, authenticated, service_role;
+create schema extensions; create schema cron; create schema net; -- small copies of pg_cron and pg_net, which PGlite doesn't have
+create table cron.jobs (name text, at text, command text); create table cron.job_run_details (end_time timestamptz);
+create function cron.schedule(name text, at text, command text) returns bigint language sql as $$ insert into cron.jobs values (name, at, command); select 1::bigint $$;
+create table net.calls (url text, body jsonb, headers jsonb, wait int);
+create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds int default 2000) returns bigint language sql as $$ insert into net.calls values (url, body, headers, timeout_milliseconds); select 1::bigint $$;`;
 
 const as = (role, sub, sql, params) => pg.transaction(async t => {
   await t.query(`select set_config('request.jwt.claim.sub', $1, true)`, [sub || '']);
@@ -41,7 +46,7 @@ const PHOTO = `insert into storage.objects (bucket_id, name) values ($1, $2) on 
 before(async () => {
   if (!PGlite) return;
   pg = new PGlite(); await pg.exec(PLATFORM);
-  for (const f of ['0001_access_and_daily_caps', '0002_accounts_and_cloud_copy']) await pg.exec(await readFile(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8'));
+  for (const f of ['0001_access_and_daily_caps', '0002_accounts_and_cloud_copy', '0003_morning_pick']) await pg.exec((await readFile(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')).replace(/^create extension .*$/gm, ''));
   await pg.query(`insert into auth.users (id, email) values ($1, 'owner@example.com'), ($2, 'stranger@example.com')`, [OWNER, STRANGER]);
   await as('service_role', '', 'insert into public.members (user_id) values ($1)', [OWNER]);
 });
@@ -97,6 +102,22 @@ test('Photos: only the owner, only in their own folder of this bucket', options,
   assert.equal((await as('authenticated', OWNER, 'delete from storage.objects returning id')).rows.length, 1);
   const b = (await pg.query(`select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'photos'`)).rows[0];
   assert.equal(b.public, false); assert.ok(b.file_size_limit > 0 && !b.allowed_mime_types.includes('image/svg+xml'));
+});
+test('Three picks a day at most, never two at once, and only the server function may ask', options, async () => {
+  const claim = async (day, most) => (await as('service_role', '', 'select public.claim_pick($1, $2) as v', [day, most])).rows[0].v, later = () => pg.exec(`update public.daily_usage set at = at - interval '3 minutes' where kind = 'pick'`);
+  assert.equal(await claim('2027-01-04', 2), 'yes'); assert.equal(await claim('2027-01-04', 2), 'busy'); await later(); assert.equal(await claim('2027-01-04', 2), 'yes'); await later();
+  assert.equal(await claim('2027-01-04', 2), 'spent', 'the schedule has had its two'); assert.equal(await claim('2027-01-04', 3), 'yes', 'the last is for the phone'); assert.equal(await claim('2027-01-04', 3), 'spent'); assert.equal(await claim('2027-01-05', 3), 'yes', 'another day');
+  assert.equal((await as('service_role', '', `select public.use_quota('text', 1) as v`)).rows[0].v, true, 'the other limits still work'); assert.equal((await as('service_role', '', `select public.use_quota('text', 1) as v`)).rows[0].v, false);
+  for (const [role, sub] of [['authenticated', OWNER], ['authenticated', STRANGER], ['anon', '']]) { await denied(role, sub, `select public.claim_pick('2027-01-04', 9)`); await denied(role, sub, `select public.use_ticket(gen_random_uuid())`); await denied(role, sub, 'select private.ring()'); await denied(role, sub, 'select * from private.tickets'); }
+});
+test('The alarm clock leaves a ticket that works once', options, async () => {
+  const job = (await pg.query('select * from cron.jobs')).rows; assert.equal(job.length, 1); await pg.exec(job[0].command); const [call] = (await pg.query('select * from net.calls')).rows, use = async id => (await as('service_role', '', 'select public.use_ticket($1) as v', [id])).rows[0].v;
+  assert.equal(call.body.action, 'tick'); assert.ok(call.wait >= 130000, 'long enough for the model'); assert.equal(await use(OWNER), false); assert.equal(await use(call.body.ticket), true); assert.equal(await use(call.body.ticket), false);
+  await pg.exec(job[0].command); await pg.exec(`update private.tickets set at = at - interval '20 minutes'`); assert.equal(await use((await pg.query('select id from private.tickets')).rows[0].id), false, 'too old');
+});
+test('The server function reads the closet and saves the pick, and the owner gets it', options, async () => {
+  await as('service_role', '', `insert into public.records (user_id, kind, id, data, deleted) values ($1, 'settings', 'pick', '{"value": 1}', false) on conflict (user_id, kind, id) do update set data = excluded.data`, [OWNER]);
+  assert.equal((await as('authenticated', OWNER, `select data->>'value' as v from public.records where id = 'pick'`)).rows[0].v, '1'); await pg.exec(`delete from public.records where id = 'pick'`);
 });
 test('Sizes and shapes are limited', options, async () => {
   const add = (kind, id, data, deleted) => as('authenticated', OWNER, 'insert into public.records (user_id, kind, id, data, deleted) values ($1, $2, $3, $4, $5)', [OWNER, kind, id, data, deleted]);

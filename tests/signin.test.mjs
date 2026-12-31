@@ -57,11 +57,11 @@ test('The field with the mistake is in view on the shortest screens', async () =
 });
 test('Gemini answers a signed-in phone, can be turned off, and stops at sign-out', async () => {
   const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); cloud.actions.lookup = async () => ({ name: 'Found Jeans', brand: 'Example', category: 'bottom', kind: 'jeans', color: '#30456b', warmth: 3, formality: 2, url: '', images: [] });
-  const { page, context, errors } = await browser(cloud); assert.equal(await page.locator('[data-do=ask]').count(), 0);
-  await settings(page); await page.click('.settings [data-do=sign-in]'); await fill(page, EMAIL, PASS); await closed(page); await page.click('[data-tab-to=today]'); assert.equal(await page.locator('[data-do=ask]').count(), 1);
+  const { page, context, errors } = await browser(cloud), store = async () => { await page.click('#add'); const n = await page.locator('dialog [data-do=find]').count(); await page.click('dialog [data-do=close]'); await closed(page); return n; }; assert.equal(await store(), 0);
+  await settings(page); await page.click('.settings [data-do=sign-in]'); await fill(page, EMAIL, PASS); await closed(page); await page.click('[data-tab-to=today]'); assert.equal(await store(), 1);
   cloud.expireTokens(); // the token ran out while the app was open
   await page.click('#add'); await page.click('[data-do=find]'); await page.fill('#find', 'Example 1'); await page.click('[data-do=find-go]'); await page.waitForFunction(() => document.querySelector('#f-name')?.value === 'Example Indigo Found Jeans'); await page.click('dialog [data-do=close]'); await closed(page);
-  await settings(page); await page.click('.settings [data-do=gemini]'); assert.equal(await page.getAttribute('.settings [data-do=gemini]', 'aria-checked'), 'false'); await page.click('[data-tab-to=today]'); assert.equal(await page.locator('[data-do=ask]').count(), 0);
+  await settings(page); await page.click('.settings [data-do=gemini]'); assert.equal(await page.getAttribute('.settings [data-do=gemini]', 'aria-checked'), 'false'); await page.click('[data-tab-to=today]'); assert.equal(await store(), 0);
   await settings(page); await page.click('.settings [data-do=gemini]'); await page.click('.settings [data-do=sign-out]'); await page.waitForSelector('.settings [data-do=sign-in]'); assert.equal(await page.locator('.settings [data-do=gemini]').count(), 0);
   assert.deepEqual(errors, []); await context.close();
 });

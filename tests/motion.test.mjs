@@ -142,7 +142,7 @@ test('Every control is a pill', async () => {
   const { page, context } = await open(app, phone, { connected: true });
   const boxy = () => page.evaluate(() => [...document.querySelectorAll('.btn, .round, .add, .text, .pill, .pick, .seg, .seg button, .chips button, .tabs button, input.in, select.in')].filter(e => e.checkVisibility() && !e.closest('[hidden]')).flatMap(e => { const h = e.getBoundingClientRect().height, r = parseFloat(getComputedStyle(e).borderTopLeftRadius); return r >= Math.min(h, 56) / 2 - 1 ? [] : [`${e.className || e.id} ${e.textContent.trim().slice(0, 20)}: ${r} of ${h}`]; }));
   assert.deepEqual(await boxy(), [], 'Today');
-  for (const [tab, buttons] of [['today', ['.deg', '[data-do=ask]']], ['closet', ['.piece', '[data-list=colors]']], ['trips', ['[data-do=new-trip]']], ['settings', ['[data-do=sign-in]']]]) for (const q of buttons) {
+  for (const [tab, buttons] of [['today', ['.deg']], ['closet', ['.piece', '[data-list=colors]']], ['trips', ['[data-do=new-trip]']], ['settings', ['[data-do=sign-in]', '[data-do=my-style]']]]) for (const q of buttons) {
     await page.click(`[data-tab-to=${tab}]`); assert.deepEqual(await boxy(), [], tab); await page.click(q); assert.deepEqual(await boxy(), [], q); await page.click('dialog [data-do=close]'); await page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
   }
   await page.click('#add'); await page.click('[data-do=manual]'); assert.deepEqual(await boxy(), [], 'the form'); await context.close();

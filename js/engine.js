@@ -40,6 +40,26 @@ export function score(pieces, ctx) {
   return s;
 }
 
+// What makes an outfit absurd for the day, not just less good: far too cold or warm, shorts in the cold, gym clothes at work, a suit on the sofa.
+const gapOf = (pieces, temp) => { const by = Object.fromEntries(pieces.map(p => [p.category, p])); return by.top.warmth * 1.4 + by.bottom.warmth + (by.layer?.warmth || 0) * 1.6 + (by.shoes?.warmth ?? 2) * 0.4 - target(temp); };
+function faults(pieces, { temp, plan }) {
+  const gap = gapOf(pieces, temp), any = test => pieces.some(test), out = [];
+  if (gap < -4.5) out.push('cold');
+  if (gap > (temp >= 72 ? 4.5 : 6) || temp >= 80 && any(p => p.warmth > 3 && ['top', 'layer'].includes(p.category))) out.push('warm');
+  if (temp < 58 && any(p => p.kind === 'shorts')) out.push('shorts');
+  if (plan !== 'casual' && any(p => p.formality < 2 || p.kind === 'shorts')) out.push('sloppy');
+  if (plan === 'casual' && any(p => p.formality > 4)) out.push('stiff');
+  return out;
+}
+// Whether an outfit that somebody else chose can be shown. `best` is what the rules would pick. A small closet can't always do better,
+// so a fault counts only when the rules avoid it, or do clearly better.
+export function fits(pieces, ctx, best) {
+  const n = cat => pieces.filter(p => p.category === cat).length;
+  if (n('top') !== 1 || n('bottom') !== 1 || n('layer') > 1 || n('shoes') > 1 || !best) return false;
+  const theirs = faults(best, ctx), worse = Math.abs(gapOf(pieces, ctx.temp)) - Math.abs(gapOf(best, ctx.temp)) > 2;
+  return faults(pieces, ctx).every(f => theirs.includes(f) && !(worse && ['cold', 'warm'].includes(f)));
+}
+
 const single = (p, ctx) => -Math.abs(p.formality - FORMAL[ctx.plan]) - (ctx.lastWorn?.[p.id] === ctx.today ? 1 : 0);
 function pools(items, ctx, layer) {
   const out = {}, must = ctx.around && items.find(i => i.id === ctx.around);

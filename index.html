@@ -37,7 +37,7 @@
     if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('valet-') === 0 && n.indexOf('model') < 0; }).map(function (n) { return caches.delete(n); })); }));
     if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
     var files = [].slice.call(document.querySelectorAll('link[rel=stylesheet], script[src]')).map(function (e) { return e.href || e.src; });
-    ['account', 'art', 'batch', 'brain', 'color', 'cutout', 'engine', 'filter', 'icons', 'motion', 'names', 'samples', 'store', 'suitcase', 'sync', 'weather'].forEach(function (n) { files.push(new URL('js/' + n + '.js', location.href).href); });
+    ['account', 'art', 'batch', 'brain', 'color', 'cutout', 'engine', 'filter', 'icons', 'motion', 'names', 'pick', 'samples', 'store', 'suitcase', 'sync', 'weather'].forEach(function (n) { files.push(new URL('js/' + n + '.js', location.href).href); });
     jobs = jobs.concat(files.map(function (f) { return fetch(f, { cache: 'reload' }); }));
     var wait = new Promise(function (ok) { setTimeout(ok, 15000); });
     Promise.race([Promise.all(jobs).catch(function () {}), wait]).then(function () { location.reload(); });

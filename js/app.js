@@ -4,14 +4,15 @@ import { SAMPLES } from './samples.js';
 import { paperFor, toLch, colorName } from './color.js';
 import { filterCloset, brandOptions, colorOptions } from './filter.js';
 import { nameAll, saysBrand, isTyped, corrected, shorter } from './names.js';
-import { outfits, reason, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
+import { outfits, fits, reason, wantsLayer, PLANS, dayKey, fromKey } from './engine.js';
 import { findCity, saneCity, cityWeather, dayAhead, dayWords, addDays, daysBetween, apartKm } from './weather.js';
 import * as bag from './suitcase.js';
 import { openStore } from './store.js';
 import { startSync } from './sync.js';
 import { openBatch, waiting, toCheck, sane, named, fingerprint, phone, NEW } from './batch.js';
 import { account, signIn, createAccount, signOut, onAccount } from './account.js';
-import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, styleMe, studioShot } from './brain.js';
+import { connected, geminiOff, setGemini, savedCode, forgetCode, tagPhoto, lookUp, isLink, readPage, productPhoto, morningPick, draftStyle, studioShot } from './brain.js';
+import { sanePick, placeKey, styleOf, ownStyle, stands, STYLE_MAX, ENOUGH, FROM_HOUR } from './pick.js';
 import { still, knock, play, spring, tracker, shiftX } from './motion.js';
 import { readPhoto, findGarment, alphaFrom, compose, mainColor, toBlob, smallJpeg, trimStudio, warmUp } from './cutout.js';
 
@@ -24,7 +25,7 @@ const today = () => dayKey(new Date());
 
 const S = {
   tab: 'today', loaded: false, own: new Map(), wears: new Map(), trips: new Map(), settings: {}, me: {}, slides: 0,
-  temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0,
+  temp: 38, plan: 'work', layer: 'auto', shoes: 'on', queue: [], at: 0, outfit: null, around: null, picks: 0, pick: null, asking: '',
   filter: 'all', brands: [], colors: [], sort: 'new', trip: null, sync: { state: 'off', waiting: 0 }, batch: { left: 0, check: 0, bad: [] },
 };
 let store, sync, batch, trouble = 0, urls = new Map();
@@ -67,9 +68,9 @@ const ctx = () => {
   return { temp: S.temp, plan: S.plan, today: today(), lastWorn: prior, around: S.around, layer: S.layer === 'auto' ? undefined : S.layer === 'on', shoes: S.shoes === 'off' ? false : undefined };
 };
 const mat = list => { const p = paperFor(list.map(i => i.color)); return `--mat:light-dark(oklch(${p.l} ${p.c.toFixed(3)} ${p.h.toFixed(0)}),oklch(.4 ${(p.c * .75).toFixed(3)} ${p.h.toFixed(0)}))`; };
-// Who the user is and where they live. Each is a record of its own, because a record is sent to the account whole. In one record, a phone
+// Who the user is, where they live and how they like to dress. Each is a record of its own, because a record is sent to the account whole. In one record, a phone
 // that hasn't read the account yet would put an old home back along with a new temperature, or a new name.
-const ME = ['name', 'home', 'homeAsked'];
+const ME = ['name', 'home', 'homeAsked', 'style', 'styleDraft', 'gemini'];
 const saveMe = patch => { S.me = { ...S.me, ...patch }; return write(async () => { for (const k of ME) if (k in patch) await store.set('settings', k, { value: patch[k] }); }); };
 const saveSettings = patch => { S.settings = { ...S.settings, ...patch }; itemCache = null; return write(() => store.set('settings', 'main', S.settings)); };
 async function write(fn) {
@@ -145,12 +146,26 @@ function tint() {
 }
 
 /* Today */
+const sameSet = (a, b) => a.length === b.length && a.every(i => b.some(o => o.id === i.id));
+// The outfits of the morning pick that still work: every piece clean and at hand, and nothing the rules call absurd for how the day is now.
+function morning(best) {
+  const p = connected() && S.pick, now = pickFor(); if (!p || p.day !== now.day || p.key !== now.key) return [];
+  const have = new Map(wearable().filter(i => !i.laundry).map(i => [i.id, i])), out = [];
+  for (const { ids, why, styled } of p.picks[S.plan]) {
+    const all = ids.map(id => have.get(id)); if (!all.every(Boolean)) continue;
+    const pieces = ORDER.flatMap(c => all.filter(i => i.category === c)).filter(i => i.id === S.around || !(i.category === 'shoes' && S.shoes === 'off' || i.category === 'layer' && S.layer === 'off'));
+    if (S.around && !pieces.some(i => i.id === S.around) || S.layer === 'on' && !pieces.some(i => i.category === 'layer') && best?.some(i => i.category === 'layer')) continue;
+    if (fits(pieces, ctx(), best) && !out.some(o => sameSet(o.pieces, pieces))) out.push({ pieces, why, styled, n: out.length + 1 });
+  }
+  return out;
+}
 function refill(keep = false) {
-  S.queue = outfits(wearable(), ctx()).map(pieces => ({ pieces }));
-  const t = trip()?.[1], look = t?.in && !S.around && t.looks.find(l => l.date === today() && l.plan === S.plan)?.ids; // on a trip, what was planned for the day comes first
+  const rules = outfits(wearable(), ctx()), picks = morning(rules[0]);
+  S.queue = [...picks, ...rules.filter(o => !picks.some(p => sameSet(p.pieces, o))).map(pieces => ({ pieces }))]; S.picks = picks.length;
+  const t = trip()?.[1], plan = t?.in && !S.around && t.looks.find(l => l.date === today() && l.plan === S.plan), look = plan && (plan.mine || !picks.length) && plan.ids; // on a trip, what the user put together for the day comes first, and what Valet planned when nothing better came
   const suits = look && (S.layer === 'auto' || (S.layer === 'on') === look.some(i => byId(i)?.category === 'layer')) && (S.shoes === 'on' || !look.some(i => byId(i)?.category === 'shoes')) && Math.abs(S.temp - bag.tempOn(t, today())) < 5;
-  if (suits) { const all = wearable().filter(i => !i.laundry), on = look.map(id => all.find(i => i.id === id)); if (on.length > 1 && on.every(Boolean)) S.queue = [{ pieces: on }, ...S.queue.filter(q => q.pieces.map(i => i.id).sort().join() !== [...look].sort().join())]; }
-  S.at = 0; S.picks = 0;
+  if (suits) { const all = wearable().filter(i => !i.laundry), on = look.map(id => all.find(i => i.id === id)); if (on.length > 1 && on.every(Boolean)) S.queue = [S.queue.find(q => sameSet(q.pieces, on)) || { pieces: on }, ...S.queue.filter(q => !sameSet(q.pieces, on))]; }
+  S.at = 0;
   if (!keep) S.outfit = S.queue[0]?.pieces || null;
 }
 function missing() {
@@ -159,9 +174,11 @@ function missing() {
 }
 const slot = cat => S.outfit?.find(i => i.category === cat);
 const choices = cat => wearable().filter(i => i.category === cat && !i.laundry);
+// The reason, and where the outfit comes from. The model's own words are about the weather it was told, so after a real change the rules speak.
 const why = () => {
-  const q = S.queue[S.at], same = q && S.outfit && q.pieces.length === S.outfit.length && q.pieces.every(p => S.outfit.some(o => o.id === p.id));
-  return same && q.why ? `<b>Gemini’s pick ${S.at + 1} of ${S.picks}</b>${esc(q.why)}` : esc(reason(S.outfit, { temp: S.temp, plan: S.plan }));
+  const q = S.queue[S.at], same = q && S.outfit && sameSet(q.pieces, S.outfit), pick = same && q.n, plain = esc(reason(S.outfit, { temp: S.temp, plan: S.plan }));
+  const lead = pick ? (q.styled ? 'Picked for your style' : q.n > 1 ? `Pick ${q.n} of ${S.picks}` : 'Today’s pick') : S.asking && !touched() ? 'Today’s pick is on its way' : '';
+  return `${lead ? `<b>${lead}</b>` : ''}${pick && q.why && Math.abs(S.temp - S.pick.temp) < 8 ? esc(q.why) : plain}`;
 };
 const wornNow = () => { const w = S.wears.get(today()); return !!w && !!S.outfit && w.ids.length === S.outfit.length && S.outfit.every(i => w.ids.includes(i.id)); };
 
@@ -242,7 +259,7 @@ function drawToday() {
   <div class="card glass">${seg('plan', PLANS, S.plan, 'Plan')}
   <div class="around" ${S.around ? '' : 'hidden'}><span data-name="${esc(called(byId(S.around)))}" data-lead="Built around "></span><button type="button" class="text" data-do="unpin" aria-label="Stop building around this piece">${icon('x', 16)}</button></div>${caseLine()}
   <p class="why" aria-live="polite">${why()}</p>
-  <div class="acts"><button type="button" class="btn main" data-do="wear">${wearLabel()}</button><span class="also"><button type="button" class="round" data-do="shuffle" aria-label="Show Another Outfit">${icon('shuffle')}</button>${connected() ? `<button type="button" class="round" data-do="ask" aria-label="Style Me">${icon('wand')}</button>` : ''}</span></div></div>
+  <div class="acts"><button type="button" class="btn main" data-do="wear">${wearLabel()}</button><button type="button" class="round" data-do="shuffle" aria-label="Show Another Outfit">${icon('shuffle')}</button></div></div>
   <div class="more"><h2>Also good today</h2><div class="looks">${more()}</div></div></section>`;
   fitNames(view);
 }
@@ -286,7 +303,7 @@ function lay(it, n) {
 const arrive = () => { if (!still()) LAID.forEach((cat, n) => { const img = $(`.hero .${cat} img`); if (img) land(img, n); }); };
 function show(pieces, dir = 1) {
   if (dir) flight?.();
-  const cats = l => (l || []).map(i => i.category).join(), before = S.outfit, same = cats(before) === cats(pieces);
+  const same = $$('.hero .cloth').map(e => e.dataset.swipe).join() === pieces.map(i => i.category).join(); // what is drawn, because S.outfit may already be the new one
   S.outfit = pieces;
   if (S.tab !== 'today' || !same || !$('.hero')) { render(); if (dir && S.tab === 'today') arrive(); return; }
   let n = 0;
@@ -507,35 +524,63 @@ async function weatherToday(again) {
 }
 function settle() { // an outfit that the user changed, or wears, stays
   if (sheet.open || pressing) return void setTimeout(settle, 300);
-  if (trip()?.[1].in) return; const was = S.temp, mine = S.around || S.at || wornNow() || !S.outfit || !S.queue[0]?.pieces.every(p => S.outfit.some(o => o.id === p.id)); S.temp = tempNow();
-  if (S.temp !== was && !S.picks) refill(!!mine); later();
+  if (trip()?.[1].in) return; const was = S.temp, mine = touched(); S.temp = tempNow();
+  if (S.temp !== was) refill(mine); later();
 }
+const touched = () => !!S.around || !!S.at || wornNow() || !S.outfit || !S.queue[0] || !sameSet(S.queue[0].pieces, S.outfit);
 function awaySheet() {
   openSheet('Away From Home', `<p>Today is suggesting clothes from your closet at home. If you brought a suitcase, say what’s in it.</p><div class="big"><button type="button" data-do="trip-here">${icon('bag', 28)}<span><b>I Have a Suitcase</b><span>Say where you are and what you brought</span></span></button><button type="button" data-do="home-here">${icon('hanger', 28)}<span><b>This Is Home Now</b><span>My clothes are here with me</span></span></button></div>`);
 }
 
-let asking = null;
-function askSheet(text = '') {
-  openSheet('Style Me', `<div class="field"><span>What’s the day like?</span><textarea class="in" id="ask" placeholder="Client dinner, want to look relaxed">${esc(text)}</textarea></div>
-  <div class="chips">${['Client meeting, no tie', 'Long travel day', 'Dinner somewhere nice', 'Something I never wear'].map(c => `<button type="button" data-chip>${c}</button>`).join('')}</div>
-  <p class="quiet small">Gemini sees your list of clothes and what you wore recently, not your photos.</p>
-  <button type="button" class="btn main wide" data-do="ask-go">Get Three Outfits</button>`, { closed: () => { asking?.abort?.(); asking = null; } });
+/* The morning pick */
+// It is made on the server before the user is up, and arrives with the closet. When it isn't there, the rules answer and this asks for it.
+const styleNow = () => styleOf(S.me), pickFor = () => ({ day: today(), key: placeKey(trip(), homeCity()), style: ownStyle(S.me) });
+const mineToWear = () => ['top', 'bottom'].every(c => wearable().some(i => i.category === c && !i.laundry && !i.sample));
+const canPick = () => connected() && !!account() && !account().expired && new Date().getHours() >= FROM_HOUR && !(trip() && !trip()[1].in) && mineToWear() && !stands(S.pick, pickFor());
+// A pick that has just come in is shown, unless the user already did something with the outfit. Then it waits behind Shuffle.
+function takePick() {
+  if (!S.loaded) return; if (sheet.open || pressing) return void setTimeout(takePick, 300);
+  if (S.tab === 'today') whereabouts();
+  const before = S.outfit, mine = !!before && touched(); refill(mine);
+  if (mine) { if (S.outfit && !sameSet(S.queue[0]?.pieces || [], S.outfit)) S.at = -1; captions(); return; }
+  const next = S.outfit; S.outfit = before; if (S.tab === 'today' && $('.hero') && next) show(next, revealed ? 1 : 0); else { S.outfit = next; if (S.tab === 'today') render(); else tint(); }
 }
-async function askGo() {
-  const text = $('#ask').value.trim(), btn = $('[data-do=ask-go]'), job = asking = {};
-  btn.disabled = true; btn.textContent = 'Going through your closet…';
-  try {
-    const got = await styleMe(wearable(), ctx(), text);
-    if (asking !== job) return;
-    if (!got?.length) throw new Error('empty');
-    S.queue = [...got, ...outfits(wearable(), ctx(), 8).map(pieces => ({ pieces }))]; S.picks = got.length; S.at = 0;
-    closeSheet(); S.tab = 'today'; show(got[0].pieces);
-  } catch (e) {
-    if (asking !== job) return;
-    btn.disabled = false; btn.textContent = 'Get Three Outfits';
-    toast(e?.code ? e.message : 'No outfit came back. Try describing it differently.');
+// Small copies of the pictures, made here because the server can't. The model looks at them, not at the big ones.
+let shrinking = null;
+const shrink = () => shrinking ||= (async () => {
+  for (const photo of new Set([...S.own.values()].filter(i => i.photo && !i.hidden && !i.sample).map(i => i.photo))) {
+    if (await store.hasSmall(photo)) continue;
+    const big = await store.photoBlob(photo); if (!big) continue;
+    const c = await readPhoto(big).catch(() => null), small = c && await smallJpeg(c, 384, '#e4e4e1'); if (c) c.width = 0; if (small) await store.saveSmall(photo, small); // on gray, or white clothes disappear
   }
+})().catch(e => console.warn('small copies', e)).finally(() => { shrinking = null; });
+let tried = { id: '', next: 0 }, guessed = false, atIt = false;
+// Runs whenever everything is saved to the account, because the server dresses the user from what is there.
+async function askPick() {
+  if (atIt || !S.loaded || !sync || S.sync.state !== 'saved' || S.batch.left || document.hidden || !connected() || !account() || account().expired) return;
+  const soon = () => canPick() && (tried.id !== JSON.stringify(pickFor()) || Date.now() >= tried.next); let id, w; atIt = true;
+  try {
+    await shrink(); guessStyle(); if (!soon()) return;
+    const s = await sync.now(); if (s.state !== 'saved' || !soon()) return; // it may have been made meanwhile
+    const t = trip()?.[1]; w = t ? t.weather.days[today()] : handNow() ? { temp: S.temp } : skyNow(); if (!t && !homeCity() && !w) return;
+    id = JSON.stringify(pickFor()); tried = { id, next: Date.now() + 6e5 }; S.asking = id; captions();
+  } finally { atIt = false; } // a question that hangs overnight must not hold up the next day's
+  try {
+    const got = await morningPick(today(), w && { temp: w.temp, rain: w.rain || 0, before: w.before ?? null }); if (!got) throw new Error('unreadable');
+    if (S.asking === id) S.asking = ''; if (newer(got) && got.day === today()) { S.pick = got; takePick(); }
+    sync.now(); // so it is on this phone the next time, also offline
+  } catch (e) {
+    console.warn('pick', e?.code || e); if (tried.id !== id) return;
+    const wait = e?.code === 'cap' ? 864e5 : e?.code === 'busy' ? 3e4 : 6e5; tried.next = Date.now() + wait; if (wait < 864e5) setTimeout(() => sync.now(), wait + 500);
+  } finally { if (S.asking === id) { S.asking = ''; captions(); } }
 }
+const newer = pick => !S.pick || pick.day > S.pick.day || pick.day === S.pick.day && pick.at >= S.pick.at;
+// The first guess at the user's style, once, when nothing was ever said about it.
+async function guessStyle() {
+  if (guessed || S.me.style != null || S.me.styleDraft != null || ownPieces() < ENOUGH) return; guessed = true;
+  const text = await draftStyle().catch(e => { console.warn('style', e?.code || e); return ''; }); if (text && S.me.style == null) { await saveMe({ styleDraft: text }); if (S.tab === 'settings' && !sheet.open) render(); }
+}
+const ownPieces = () => owned().filter(i => !i.sample).length;
 
 function itemSheet(id, grow) {
   const it = byId(id); if (!it) return;
@@ -1082,10 +1127,10 @@ function drawSettings() {
   page.innerHTML = `<section class="page"><header class="head"><h1>Settings</h1></header><div class="settings"><div class="group">
   ${a ? `<div class="list"><div><span class="who"><b>${esc(a.email)}</b><span class="small quiet" id="sync-line" role="status">${esc(syncLine())}</span></span>${a.expired ? '<button type="button" class="text" data-do="sign-in">Sign In</button>' : '<button type="button" class="text" data-do="sign-out">Sign Out</button>'}</div></div>`
     : `<div class="offer"><h2>Keep your closet for good</h2><p class="quiet small">Right now it’s only on this phone. With an account, every piece, photo, outfit and trip is saved, and comes back on any phone you sign in to.</p><button type="button" class="btn main wide" data-do="sign-in">${savedCode() ? 'Create Account' : 'Sign In'}</button></div>`}
-  <div class="list">${row('my-name', 'First Name', myName())}${row('home-city', 'Home City', homeCity()?.name)}</div>
+  <div class="list">${row('my-name', 'First Name', myName())}${row('home-city', 'Home City', homeCity()?.name)}${row('my-style', 'My Style', styleNow().text && (styleNow().own ? styleNow().text : 'Suggested'))}</div>
   ${stored ? '<div class="list"><button type="button" data-do="export"><span>Save a Backup</span></button><button type="button" data-do="import"><span>Restore From Backup</span></button></div>' : `<p class="quiet small">${store ? 'This browser isn’t letting Valet save, so changes will be lost when you close it.' : 'Opening your closet…'}</p>`}
   </div><div class="group"><div class="list"><button type="button" role="switch" aria-checked="${samplesOn()}" data-do="samples"><span>Sample Clothes</span><i class="switch"></i></button>${connected() || geminiOff() ? `<button type="button" role="switch" aria-checked="${connected()}" data-do="gemini"><span>Use Gemini</span><i class="switch"></i></button>` : ''}</div>
-  <p class="quiet small">${a || savedCode() ? 'Gemini finds store photos, makes studio shots and styles outfits. Your photos go to Google when it’s on. Each studio shot costs about 3 cents on your key.' : 'An account also turns on store photos, studio shots, automatic details and Style Me.'}</p></div></div></section>`;
+  <p class="quiet small">${a || savedCode() ? 'Gemini picks your outfits each morning, finds store photos and makes studio shots. Your photos go to Google when it’s on. On your key, a studio shot costs about 3 cents, and a morning a few cents.' : 'An account also turns on a pick for every morning, store photos, studio shots and automatic details.'}</p></div></div></section>`;
   if (view.innerHTML !== page.innerHTML) view.replaceChildren(page.content); // left alone when nothing changed, so a switch can finish moving
 }
 function nameSheet() {
@@ -1093,6 +1138,16 @@ function nameSheet() {
   <p class="quiet small">Valet uses it here and there. Leave it empty to go without.</p>
   <button type="submit" class="btn main wide" data-do="name-go">Save</button></form>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>' });
 }
+// How the user likes to dress. A guess from the closet is shown as one, until they keep or change it.
+function styleSheet() {
+  const { text, own } = styleNow(), guess = !!text && !own;
+  openSheet('My Style', `<form id="taste" novalidate>${guess ? '<div class="note"><p class="small"><b>Suggested from your closet.</b> Keep it, change it, or clear it.</p></div>' : ''}
+  <div class="field"><label for="m-style">How do you like to dress?</label><textarea class="in" id="m-style" maxlength="${STYLE_MAX}" rows="5" placeholder="Simple and dark, nothing baggy. A jacket over a tee when it’s not a client day.">${esc(text)}</textarea></div>
+  <p class="quiet small" id="style-note" role="status">${connected() ? 'Your morning pick follows this, and says so when it decided the outfit.' : 'Gemini’s morning pick follows this. Sign in and turn Gemini on to get one.'}</p>
+  ${connected() && account() && ownPieces() >= ENOUGH && !guess ? '<button type="button" class="btn wide" data-do="style-guess">Suggest From My Closet</button>' : ''}
+  <button type="submit" class="btn main wide" data-do="style-go">${guess ? 'Keep It' : 'Save'}</button></form>`, { left: '<button type="button" class="text" data-do="close">Cancel</button>', right: text ? '<button type="button" class="text" data-do="style-clear">Clear</button>' : '<span></span>' });
+}
+function setStyle(text) { const was = { style: S.me.style ?? null }; closeSheet(); saveMe({ style: text }); render(); return () => { saveMe(was); render(); }; }
 // The city search of a new trip, for the place the user lives.
 let H = null, homeTimer;
 function homeSheet() {
@@ -1162,7 +1217,13 @@ async function importAll(file) {
 
 /* Events */
 const DO = {
-  close: () => dismiss(), weather: weatherSheet, locate: () => locate(), ask: () => askSheet(), 'ask-go': askGo, shuffle, wear,
+  close: () => dismiss(), weather: weatherSheet, locate: () => locate(), shuffle, wear,
+  'my-style': styleSheet, 'style-clear'() { toast('Your style is cleared', 'Undo', setStyle('')); },
+  async 'style-guess'(b) {
+    const box = $('#m-style'), note = $('#style-note'); b.disabled = true; b.textContent = 'Looking through your closet…';
+    try { const text = await draftStyle(); if (!box.isConnected) return; box.value = text; note.textContent = 'A suggestion. Nothing changes until you save it.'; } catch (e) { if (box.isConnected) note.textContent = e?.code ? e.message : 'That didn’t work. Try again in a moment.'; }
+    b.disabled = false; b.textContent = 'Suggest From My Closet';
+  },
   unpin() { S.around = null; refill(); render(); },
   add: addSheet, photos() { usePhoto = null; $('#files').click(); }, manual() { D = blank(); formSheet(); }, save: saveItem, skip: nextPhoto,
   find(b) { const piece = b.dataset.id ? blank(byId(b.dataset.id)) : $('#f-name') ? D : null; findSheet(piece ? [piece.brand, piece.name].filter(Boolean).join(' ') : '', piece, !!piece && !b.dataset.id); }, 'find-go': findGo, 'find-back'() { D = F.piece; F = null; formSheet(); },
@@ -1174,7 +1235,7 @@ const DO = {
   async samples(b) { const on = !samplesOn(); b.setAttribute('aria-checked', on); await swapSamples(on); },
   'sign-in': () => signSheet(), sync() { sync?.now(); toast('Trying again…'); },
   async 'sign-out'() { await signOut(); render(); toast('Signed out. Your clothes are still on this phone.'); },
-  gemini(b) { setGemini(!connected()); batch?.wake(); b.setAttribute('aria-checked', connected()); render(); },
+  gemini(b) { setGemini(!connected()); saveMe({ gemini: connected() }); refill(wornNow()); batch?.wake(); b.setAttribute('aria-checked', connected()); render(); },
   async restudio(b) { // give a saved piece a new studio shot from its original photo
     const it = byId(b.dataset.id), blob = await store.photoBlob(it.original); if (!blob) return toast('The original photo isn’t on this phone.');
     D = blank({ ...it, name: it.name === NEW ? '' : it.name, unsure: waiting(it), files: [blob], n: 0 }); D.touched = new Set(sureOf(D)); loadPhoto();
@@ -1228,7 +1289,6 @@ document.addEventListener('click', e => {
   if ('narrow' in d) { const on = S[d.list], id = d.narrow; S[d.list] = on.includes(id) ? on.filter(x => x !== id) : [...on, id]; b.setAttribute('aria-pressed', S[d.list].includes(id)); $('[data-do=close]', sheet).textContent = `Show ${pieceCount(filterCloset(items(), picked()).length)}`; return drawCloset(); }
   if (d.shot) { const p = D.files[D.n]; p.pick = +d.shot; D.shot = null; D.shooting = false; D.mode = 'clean'; return loadPhoto(); }
   if (d.pickProduct) { if (F.piece) return addProducts([F.list[d.pickProduct]], F.piece); const on = F.on.has(+d.pickProduct); F.on[on ? 'delete' : 'add'](+d.pickProduct); b.setAttribute('aria-pressed', !on); const go = $('[data-do=add-picks]'); go.disabled = !F.on.size; go.textContent = F.on.size ? `Add ${pieceCount(F.on.size)}` : 'Tick What You Own'; return; }
-  if ('chip' in d) { $('#ask').value = b.textContent; return; }
   if (d.step) { T.days = Math.max(1, Math.min(21, T.days + +d.by)); T.own = true; $('#s-days').textContent = T.days; $('#t-back').textContent = backText(); return; }
   if (d.pack) return tick(b, d.pack);
   if (d.seg) {
@@ -1248,7 +1308,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('touchstart', () => {}, { passive: true }); // iPhones only show a button as pressed when something listens for touches
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); if (e.target.id === 'me') { saveMe({ name: $('#m-name').value.replace(/\s+/g, ' ').trim().slice(0, 30) }); closeSheet(); render(); } });
+document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'sign') signGo(e.target); if (e.target.id === 'me') { saveMe({ name: $('#m-name').value.replace(/\s+/g, ' ').trim().slice(0, 30) }); closeSheet(); render(); } if (e.target.id === 'taste') setStyle($('#m-style').value.replace(/\s+/g, ' ').trim().slice(0, STYLE_MAX)); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'find' && !$('[data-do=find-go]').disabled) { e.preventDefault(); findGo(); } });
 document.addEventListener('error', e => { if (e.target.closest?.('.shots button')) e.target.closest('button').hidden = true; else if (e.target.closest?.('.tile')) e.target.remove(); }, true); // a store picture that won't show
 let edgeTimer;
@@ -1257,6 +1317,7 @@ document.addEventListener('input', e => {
   if (t.id === 'temp') { S.slid = true; S.slides++; S.temp = +t.value; $('#t-out').textContent = t.value; }
   if (t.id === 't-temp') { T.temp = +t.value; T.hand = true; $('#tt-out').textContent = t.value; }
   if (t.id === 'd-temp') $('#d-out').textContent = t.value;
+  if (t.id === 'm-style') $('[data-do=style-go]').textContent = 'Save';
   if (t.id === 't-place') lookForCity(t.value);
   if (t.id === 'h-city') lookForHome(t.value);
   if (t.id === 'edge') { D.edge = t.value / 100; clearTimeout(edgeTimer); edgeTimer = setTimeout(() => { if (D) { recut(); paintPreview(); } }, 60); }
@@ -1292,7 +1353,7 @@ function ambient() {
 setInterval(ambient, 6e5); document.addEventListener('visibilitychange', ambient);
 // Valet can stay open for days. When it is looked at on another day than the one drawn, it starts that day.
 let shown = today(); const skiesAhead = () => { for (const [id, t] of S.trips) if (!t.home && !t.off && bag.lastDay(t) >= today()) tripWeather(id); };
-function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); back = returned(); S.picks = 0; S.where = null; weatherToday(true); refill(); render(); skiesAhead(); }
+function newDay() { if (document.hidden || !S.loaded || shown === today() || sheet.open) return; if (pressing) return void setTimeout(newDay, 100); shown = today(); back = returned(); S.where = null; weatherToday(true); refill(); render(); skiesAhead(); askPick(); }
 setInterval(newDay, 6e4); document.addEventListener('visibilitychange', () => { newDay(); if (!document.hidden && S.loaded && !skyNow()) weatherToday(true); }); // a phone that was locked in the middle of asking asks again
 
 /* Start */
@@ -1323,12 +1384,15 @@ function useSettings() { // at the start, and when another phone changed them
 }
 function onChange(name, map) {
   if (name === 'items') S.own = each(map, safeItem); else if (name === 'wears') S.wears = map; else if (name === 'trips') S.trips = each(map, bag.saneTrip);
-  else { const was = homeCity(); S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value])); const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = null; weatherToday(true); } if (S.loaded && !sheet.open) useSettings(); }
+  else { const was = homeCity(); S.settings = map.get('main') || {}; S.me = Object.fromEntries(ME.map(k => [k, map.get(k)?.value ?? undefined])); const pick = sanePick(map.get('pick')?.value), fresh = pick && newer(pick) && JSON.stringify(pick) !== JSON.stringify(S.pick); if (fresh) { S.pick = pick; setTimeout(takePick); } const now = homeCity(); if (S.loaded && now && (was?.lat !== now.lat || was?.lon !== now.lon)) { sky = null; weatherToday(true); } if (S.loaded && !sheet.open) useSettings(); }
   itemCache = null;
   if (S.loaded) later();
 }
+// Shows the outfit, once. Until then the page stays empty where the clothes will be.
+let revealed = false;
+function reveal() { if (revealed) return; revealed = true; document.body.dataset.ready = ''; if (S.tab === 'today' && !sheet.open) arrive(); }
 fit(); ambient(); refill(); drawDock(); go('today');
-setTimeout(() => { document.body.dataset.ready = ''; }, 1500); // a closet that is slow to open: show the outfit there is
+setTimeout(reveal, 1500); // a closet that is slow to open: show the outfit there is
 window.valetStarted = true; // index.html steps in when this line is never reached
 const ready = (async () => {
   store = await openStore(onChange, { onBlocked: () => toast('Close other Valet tabs so it can finish updating.') });
@@ -1338,21 +1402,22 @@ const ready = (async () => {
   const w = S.wears.get(today()), on = w && w.ids.map(byId).filter(Boolean);
   if (['top', 'bottom'].every(c => on?.some(i => i.category === c))) { S.outfit = on; if (PLANS[w.plan]) S.plan = w.plan; }
   S.loaded = true; if (!sheet.open) render();
-  document.body.dataset.ready = ''; if (S.tab === 'today' && !sheet.open) arrive();
+  if ((homeCity() || trip()) && canPick() && navigator.onLine !== false && !S.wears.has(today())) setTimeout(reveal, 1200); else reveal(); // a pick made this morning is one question away, so the outfit waits for it a moment
 })();
-ready.catch(e => { console.error(e); S.loaded = true; document.body.dataset.ready = ''; });
+ready.catch(e => { console.error(e); S.loaded = true; reveal(); });
 const upToDate = () => !account() || Date.now() - (S.heard || 0) < 216e5; // read from the account in the last 6 hours. A phone can stay open for days without it
 ready.then(() => {
   batch = openBatch(store, { onStatus: onBatch, synced: upToDate, onDone({ done, check }) {
-    if (!S.picks) refill(true); if (!S.outfit) refill(); if (S.tab === 'today' && !sheet.open) captions(); // Style Me's picks stay
+    const at = S.at, was = S.queue[at]; refill(true); if (was && S.queue[at] && sameSet(was.pieces, S.queue[at].pieces)) S.at = at; if (!S.outfit) refill(); if (S.tab === 'today' && !sheet.open) captions();
     const tell = () => { if (checks) return; if (toastEl.classList.contains('on') && $('button', toastEl)) return setTimeout(tell, 1000); toast(done === 1 ? 'Your piece is ready' : `${done} pieces are ready`, check ? `Check ${check}` : '', () => checkSheet()); }; tell(); // never in place of an Undo
   } });
   batch.start().catch(console.error);
   skiesAhead();
   weatherToday(); addEventListener('online', () => { if (!skyNow()) weatherToday(); });
-  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(); S.heard = Date.now(); if (late) { batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } }, onStatus(s) {
+  if (store.kind === 'device') sync = startSync(store, { onRead() { const late = !upToDate(); S.heard = Date.now(); if (late) { batch?.wake(); skiesAhead(); if (!homeCity()) later(); else if (!skyNow()) weatherToday(); } setTimeout(reveal, 20); if (geminiOff() && S.me.gemini === undefined) saveMe({ gemini: false }); }, onStatus(s) {
     S.sync = s; const line = $('#sync-line'); if (line) line.textContent = syncLine();
     if (joining && ['saved', 'error', 'offline'].includes(s.state)) { joining = false; toast(s.state === 'saved' ? 'Your closet is saved to your account.' : syncLine()); }
+    if (s.state === 'saved') setTimeout(askPick);
     if (s.state === 'saved' || s.state === 'off') { clearTimeout(trouble); trouble = 0; if (S.unsaved) { S.unsaved = false; render(); } }
     else if (s.state === 'error' && !trouble) trouble = setTimeout(() => { S.unsaved = true; if (S.tab === 'closet') render(); }, 15000); // short hiccups sort themselves out
   } });

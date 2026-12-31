@@ -2,6 +2,7 @@
 // Everything here is optional: without an account the app uses its on-phone tools.
 import { KINDS } from './art.js';
 import { account, token } from './account.js';
+import { sanePick, STYLE_MAX } from './pick.js';
 const URL_ = 'https://tojmshajldcwlxrvjqeg.supabase.co/functions/v1/valet';
 const KEY = 'valet-code', OFF = 'valet-gemini-off';
 let code = '', off = false;
@@ -16,8 +17,8 @@ export function setGemini(on) { off = !on; try { off ? localStorage.setItem(OFF,
 export const savedCode = () => code;
 export function forgetCode() { code = ''; try { localStorage.removeItem(KEY); } catch { /* fine */ } }
 
-async function call(action, body = {}) {
-  const ask = async pass => { try { return await fetch(URL_, { method: 'POST', headers: { 'content-type': 'application/json', ...(pass ? { authorization: `Bearer ${pass}` } : { 'x-valet-code': code }) }, body: JSON.stringify({ action, ...body }) }); } catch { throw Object.assign(new Error('Can’t reach the server. Check your connection.'), { code: 'offline' }); } };
+async function call(action, body = {}, wait) {
+  const ask = async pass => { try { return await fetch(URL_, { method: 'POST', headers: { 'content-type': 'application/json', ...(pass ? { authorization: `Bearer ${pass}` } : { 'x-valet-code': code }) }, body: JSON.stringify({ action, ...body }), ...(wait && { signal: AbortSignal.timeout(wait) }) }); } catch { throw Object.assign(new Error('Can’t reach the server. Check your connection.'), { code: 'offline' }); } };
   let pass = await token(), res;
   if (!pass && !code) throw Object.assign(new Error(account()?.expired || !account() ? 'Sign in first, under Settings.' : 'Can’t reach your account. Check your connection.'), { code: 'account' });
   res = await ask(pass);
@@ -92,14 +93,10 @@ export async function studioShot(jpeg, about) {
   return blob;
 }
 
-export async function styleMe(items, ctx, request) {
-  const wanted = i => !i.laundry && (ctx.shoes !== false || i.category !== 'shoes' || i.id === ctx.around); // shoes you build around are always in
-  const clothes = items.filter(wanted).map(i => ({ id: i.id, name: i.name, category: i.category, color: i.color, pattern: i.pattern, warmth: i.warmth, formality: i.formality, lastWorn: ctx.lastWorn[i.id] || null }));
-  const raw = await (await call('style', { clothes, request, temp: ctx.temp, plan: ctx.plan, today: ctx.today, around: ctx.around, shoes: ctx.shoes !== false || clothes.some(c => c.category === 'shoes') })).json();
-  const byId = new Map(items.map(i => [i.id, i])), rank = { layer: 0, top: 1, bottom: 2, shoes: 3 };
-  return (Array.isArray(raw?.outfits) ? raw.outfits : []).map(o => {
-    const seen = {};
-    for (const id of Array.isArray(o?.ids) ? o.ids : []) { const i = byId.get(id); if (i && wanted(i) && !seen[i.category]) seen[i.category] = i; }
-    return seen.top && seen.bottom && { pieces: Object.values(seen).sort((a, b) => rank[a.category] - rank[b.category]), why: String(o.why || '').slice(0, 180) };
-  }).filter(Boolean);
+/* The stylist. The server reads the closet from the account, so only what it can't know is sent. */
+// `weather` is what this phone knows about today, for when the server can't reach the forecast.
+export const morningPick = async (day, weather) => sanePick(await (await call('pick', { day, weather }, 130000)).json());
+export async function draftStyle() {
+  const text = words((await (await call('taste', {}, 60000)).json())?.style, STYLE_MAX); if (!text) throw fail('unreadable', 'No suggestion came back. Try again.');
+  return text;
 }

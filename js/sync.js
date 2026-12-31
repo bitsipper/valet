@@ -1,5 +1,6 @@
 // Keeps the closet on this phone and the copy in the owner's account the same. The phone always works alone:
 // changes wait in the store's outbox until the account has confirmed them, so closing the app at any point loses nothing.
+import { smallOf } from './pick.js';
 import { CLOUD, PUBLIC_KEY, account, userId, token, onAccount } from './account.js';
 const PAGE = 200, BATCH = 25, SOON = 800, LONGEST = 300000;
 const SAY = {
@@ -108,11 +109,11 @@ export function startSync(store, { onStatus = () => {}, onRead = () => {} } = {}
       for (const r of rows) r.photos.every(fine) ? stuck.delete(r.key) : stuck.set(r.key, r.n); // without its photo a piece still counts as waiting
       await box.settle(rows.filter(fine));
     };
-    const upload = async p => {
+    const upload = async (p, small) => {
       const blob = await box.blob(p.id);
       if (blob) try {
         await ask(`/storage/v1/object/photos/${photoPath(user, p.id)}`, { method: 'POST', wait: 120000, headers: { 'content-type': blob.type || 'image/jpeg', 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }, body: await blob.arrayBuffer() });
-      } catch (e) { if (e.code !== 'bad') throw e; stuck.set(p.key, p.n); return; }
+      } catch (e) { if (e.code !== 'bad') throw e; if (!small) { stuck.set(p.key, p.n); return; } } // the stylist can do without a small copy
       stuck.delete(p.key);
       await box.settle([p]);
     };
@@ -122,7 +123,7 @@ export function startSync(store, { onStatus = () => {}, onRead = () => {} } = {}
     for (;;) {
       const batch = (await box.pending()).filter(fine).slice(0, BATCH);
       if (!batch.length) break;
-      await each(batch.flatMap(r => r.photos).filter(fine), 3, upload); // a photo is always there before the piece that shows it
+      await each(batch.flatMap(r => r.photos).filter(fine), 3, p => upload(p)); // a photo is always there before the piece that shows it
       still();
       try { await send(batch); await confirm(batch); }
       catch (e) {
@@ -132,11 +133,12 @@ export function startSync(store, { onStatus = () => {}, onRead = () => {} } = {}
       sent = true;
       say({ waiting: await box.waiting() });
     }
+    await each(await box.smalls(), 3, p => { still(); return upload(p, true); });
     if (sent) await pull();
     const { due: unused, next } = await box.drops();
     for (let i = 0; i < unused.length; i += 100) {
       const ids = unused.slice(i, i + 100); still();
-      await ask('/storage/v1/object/photos', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: ids.map(id => photoPath(user, id)) }) });
+      await ask('/storage/v1/object/photos', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefixes: ids.flatMap(id => [id, smallOf(id)]).map(id => photoPath(user, id)) }) });
       await box.dropped(ids);
     }
     return next;

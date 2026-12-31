@@ -1,0 +1,179 @@
+// The morning pick and My Style. The real pick.ts runs against a stand-in for the account, and a stand-in answers for the model.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { start, open, POSES, mild } from './helpers.mjs';
+import { makeCloud } from './cloud.mjs';
+import { fits, outfits } from '../js/engine.js';
+import { styleOf } from '../js/pick.js';
+import { clockAt } from '../supabase/functions/valet/pick.ts';
+
+const NOW = '2027-01-04T09:00:00', DAY = '2027-01-04', phone = POSES['closed, app'], EMAIL = 'sam@example.com', PASS = 'long enough 1';
+const DENVER = { name: 'Denver', region: 'Colorado', lat: 39.74, lon: -104.98, zone: 'America/Denver' }, LISBON = { name: 'Lisbon', region: 'Portugal', lat: 38.72, lon: -9.14, zone: 'Europe/Lisbon' };
+const CLOSET = Object.fromEntries([
+  ['shirt', 'White Oxford Shirt', 'top', 'shirt', '#f4f4f1', 2, 4], ['knit', 'Navy Merino Sweater', 'top', 'knit', '#22304f', 3, 3], ['tee', 'Black Tee', 'top', 'tee', '#232326', 1, 2], ['hoodie', 'Gray Hoodie', 'top', 'hoodie', '#9a9da1', 3, 1],
+  ['jeans', 'Indigo Jeans', 'bottom', 'jeans', '#2c3e63', 3, 2], ['trousers', 'Charcoal Trousers', 'bottom', 'trousers', '#3b3d42', 3, 4], ['shorts', 'Khaki Shorts', 'bottom', 'shorts', '#cfc3a9', 1, 2],
+  ['coat', 'Camel Coat', 'layer', 'coat', '#b98d5a', 5, 4], ['jacket', 'Olive Jacket', 'layer', 'jacket', '#64683f', 3, 2], ['loafers', 'Brown Loafers', 'shoes', 'loafers', '#6d4128', 2, 4], ['sneakers', 'White Sneakers', 'shoes', 'sneakers', '#f0f0ee', 2, 2],
+].map(([id, name, category, kind, color, warmth, formality], n) => [id, { name, brand: '', category, kind, color, pattern: '', warmth, formality, typed: true, added: `2026-12-${10 + n}`, profile: { fit: 'regular', fabric: 'cotton' } }]));
+// The stand-in names pieces by their id here, and gets numbers back.
+const say = plans => clothes => Object.fromEntries(Object.entries(plans).map(([k, l]) => [k, l.map(([ids, why = 'They go together.', style = false]) => ({ pieces: ids.split(' ').map(id => clothes.find(c => c.name === CLOSET[id]?.name)?.n ?? 99), why, style }))]));
+const GOOD = { work: [['shirt trousers coat loafers', 'The camel coat warms up the charcoal.'], ['knit trousers coat loafers', 'Quiet navy over gray.']], casual: [['knit jeans jacket sneakers', 'Easy layers in blue and olive.']], evening: [['shirt jeans coat loafers', 'Sharp on top, relaxed below.']] };
+
+function world({ items = CLOSET, home = DENVER, answer = GOOD, styleDraft = 'A guess.', ...settings } = {}) { // with a guess already there, unless `styleDraft` is null
+  const cloud = makeCloud(); cloud.addOwner(EMAIL, PASS); cloud.stylist.now = NOW; cloud.stylist.answer = typeof answer === 'function' ? answer : say(answer);
+  for (const [id, i] of Object.entries(items)) cloud.put('items', id, i); cloud.put('settings', 'main', { samples: false, temp: 60 }); if (home) cloud.put('settings', 'home', { value: home });
+  if (styleDraft) settings.styleDraft = styleDraft; for (const [k, value] of Object.entries(settings)) cloud.put('settings', k, { value }); return cloud;
+}
+const kept = cloud => cloud.live('settings').get('pick')?.value, given = cloud => cloud.stylist.asked.at(-1), names = cloud => given(cloud).parts.flatMap(p => /^\d+: /.test(p.text || '') ? [JSON.parse(p.text.replace(/^\d+: /, '')).name] : []);
+const refuses = (p, code) => assert.rejects(p, e => e.name === 'Fail' && e.code === code && e.message.length > 5);
+const TRIP = { place: 'Lisbon', city: LISBON, start: DAY, days: 3, work: 3, type: 'business', temp: 55, looks: [], ids: ['knit', 'tee', 'trousers', 'jacket', 'sneakers', 'coat'], packed: { knit: true, tee: true, trousers: true, jacket: true, sneakers: true }, in: '2027-01-03T20:00:00Z', weather: { at: 1, days: {} } };
+
+/* What the server does */
+test('It sees every clean piece at home with its picture, the day, and what was worn', async () => {
+  const cloud = world({ items: { ...CLOSET, tee: { ...CLOSET.tee, laundry: true }, hoodie: { ...CLOSET.hoodie, todo: ['details'] }, jeans: { ...CLOSET.jeans, photo: 'p1' }, old: { ...CLOSET.tee, name: 'Sample Tee', sample: true }, gone: { ...CLOSET.tee, name: 'Hidden Tee', hidden: true } } });
+  cloud.photos.set(`${cloud.owner}/p1`, { type: 'image/png', body: Buffer.from('the big one') }); cloud.photos.set(`${cloud.owner}/p1-s`, { type: 'image/jpeg', body: Buffer.from('small') }); cloud.put('wears', '2027-01-03', { ids: ['shirt', 'jeans'], plan: 'work' });
+  cloud.stylist.sky = { temp: 38, rain: 70, before: 51 }; const got = await cloud.actions.pick({ day: DAY });
+  assert.deepEqual(names(cloud).sort(), ['Brown Loafers', 'Camel Coat', 'Charcoal Trousers', 'Indigo Jeans', 'Khaki Shorts', 'Navy Merino Sweater', 'Olive Jacket', 'White Oxford Shirt', 'White Sneakers']);
+  const { text, parts } = given(cloud); assert.match(text, /Monday, January 4/); assert.match(text, /38°F/); assert.match(text, /yesterday 51/); assert.match(text, /rain 70%/); assert.match(text, /"day":"2027-01-03"/);
+  const pictures = parts.filter(p => p.inline_data); assert.equal(pictures.length, 1); assert.equal(Buffer.from(pictures[0].inline_data.data, 'base64').toString(), 'small'); assert.match(parts[parts.indexOf(pictures[0]) - 1].text, /Indigo Jeans/);
+  assert.deepEqual(got.picks.work[0], { ids: ['coat', 'shirt', 'trousers', 'loafers'], why: 'The camel coat warms up the charcoal.', styled: false }); assert.deepEqual(kept(cloud), got); assert.equal(got.key, 'home 39.74,-104.98'); assert.equal(got.temp, 38);
+  await cloud.actions.pick({ day: DAY }); assert.equal(cloud.stylist.asked.length, 1, 'one that still stands costs nothing');
+});
+test('On a trip it is given only what is in the suitcase', async () => {
+  const cloud = world({ answer: { work: [['knit trousers jacket sneakers']] } }); cloud.put('trips', 't', { ...TRIP, looks: [{ date: DAY, plan: 'work', ids: ['knit', 'trousers'] }, { date: '2027-01-05', plan: 'work', ids: ['tee', 'trousers'] }] }); cloud.put('trips', 'other', { ...TRIP, start: '2027-02-01', ids: ['jeans'], packed: { jeans: true } });
+  const got = await cloud.actions.pick({ day: DAY }); assert.deepEqual(names(cloud).sort(), ['Black Tee', 'Charcoal Trousers', 'Navy Merino Sweater', 'Olive Jacket', 'White Sneakers'], 'the coat was left at home'); assert.equal(got.key, 'trip t'); assert.match(given(cloud).text, /business trip.*suitcase/s); assert.match(given(cloud).text, /Planned when they packed/);
+  cloud.put('trips', 't', { ...TRIP, in: null }); await refuses(cloud.actions.pick({ day: DAY }), 'suitcase'); cloud.put('trips', 't', { ...TRIP, home: '2027-01-04T07:00:00Z' }); await cloud.actions.pick({ day: DAY }); assert.ok(names(cloud).includes('White Oxford Shirt')); assert.ok(!names(cloud).includes('Indigo Jeans'), 'in the other suitcase');
+});
+test('Two opposite styles, the same closet and day: both are passed on, and the picks differ', async () => {
+  const dress = (clothes, parts) => say({ casual: [/suits|dressed up/.test(parts[0].text.match(/own words: ("[^"]*")/)?.[1] || '') ? ['shirt trousers coat loafers', 'Dressed up.', true] : /hoodies/.test(parts[0].text.match(/own words: ("[^"]*")/)?.[1] || '') ? ['hoodie jeans jacket sneakers', 'Relaxed.', true] : ['knit jeans coat', 'Plain.', true]] })(clothes), got = {};
+  for (const style of ['Always dressed up, never sneakers', 'Relaxed, hoodies all week']) { const cloud = world({ style, answer: dress }); got[style] = (await cloud.actions.pick({ day: DAY })).picks.casual[0]; assert.ok(given(cloud).text.includes(JSON.stringify(style))); }
+  const [a, b] = Object.values(got); assert.notDeepEqual(a.ids, b.ids); assert.ok(a.styled && b.styled);
+  const guess = world({ styleDraft: 'Dressed up', answer: dress }), c = (await guess.actions.pick({ day: DAY })).picks.casual[0]; assert.match(given(guess).text, /A guess.*"Dressed up"/); assert.equal(c.styled, false, 'a guess is never said to be the user’s style');
+  const cleared = world({ style: '', styleDraft: 'Dressed up', answer: dress }); await cleared.actions.pick({ day: DAY }); assert.doesNotMatch(given(cleared).text, /Dressed up/); assert.deepEqual(styleOf({ style: 'Mine', styleDraft: 'Guess' }), { text: 'Mine', own: true });
+});
+test('Nonsense from the model is dropped, and nothing useful is an error that saves nothing', async () => {
+  const cloud = world({ answer: () => ({ work: [{ pieces: [99, 1] }, { pieces: 'x' }, null, { pieces: [3, 4] }], casual: 7, evening: [{ pieces: [] }] }) }); await refuses(cloud.actions.pick({ day: DAY }), 'unreadable'); assert.equal(kept(cloud), undefined);
+  for (const bad of [null, 'text', [], 7]) { const c = world({ answer: () => bad }); await refuses(c.actions.pick({ day: DAY }), 'unreadable'); }
+  cloud.stylist.answer = say({ work: [['shirt knit trousers'], ['shirt'], ['shirt trousers', 'x'.repeat(900)], ['trousers shirt'], ['shirt jeans'], ['knit jeans'], ['tee jeans']] }); const got = await cloud.actions.pick({ day: DAY }); assert.deepEqual(got.picks.work.map(p => p.ids.join(' ')), ['shirt trousers', 'shirt jeans', 'knit jeans']); assert.equal(got.picks.work[0].why.length, 160);
+});
+test('At most three calls a day, two of them by itself', async () => {
+  const cloud = world({ answer: () => ({}) }); cloud.stylist.now = '2027-01-04T12:10:00Z'; // 5:10 in Denver
+  await refuses(cloud.ring(), 'unreadable'); await refuses(cloud.ring(), 'unreadable'); assert.deepEqual(await cloud.ring(), { skipped: 'spent' }); await refuses(cloud.actions.pick({ day: DAY }), 'unreadable'); await refuses(cloud.actions.pick({ day: DAY }), 'cap'); assert.equal(cloud.stylist.asked.length, 3);
+});
+test('By itself it works early in the morning where the user is, once, and not when Gemini is off', async () => {
+  const at = async (cloud, now) => { cloud.stylist.now = now; return cloud.ring(); }, cloud = world();
+  assert.deepEqual(await at(cloud, '2027-01-04T10:07:00Z'), { skipped: 'hour' }, '3 AM'); assert.equal((await at(cloud, '2027-01-04T11:07:00Z')).made, DAY); assert.deepEqual(await at(cloud, '2027-01-04T12:07:00Z'), { skipped: 'made' }); assert.deepEqual(await at(cloud, '2027-01-04T20:07:00Z'), { skipped: 'hour' }); assert.equal((await at(cloud, '2027-01-05T11:07:00Z')).made, '2027-01-05');
+  const away = world({ answer: { work: [['knit trousers']] } }); away.put('trips', 't', TRIP); assert.deepEqual(await at(away, '2027-01-04T11:07:00Z'), { skipped: 'hour' }, 'late morning in Lisbon'); assert.equal((await at(away, '2027-01-05T04:07:00Z')).made, '2027-01-05', '4 AM in Lisbon, still the day before in Denver');
+  assert.deepEqual(await at(world({ gemini: false }), '2027-01-04T11:07:00Z'), { skipped: 'off' }); assert.deepEqual(await at(world({ home: null }), '2027-01-04T11:07:00Z'), { skipped: 'no home' }); assert.deepEqual(await at(world({ items: {} }), '2027-01-04T11:07:00Z'), { skipped: 'too few' });
+  const open_ = world(); open_.put('trips', 't', { ...TRIP, in: null }); assert.deepEqual(await at(open_, '2027-01-04T11:07:00Z'), { skipped: 'open suitcase' });
+  assert.deepEqual(clockAt({ zone: 'Asia/Seoul', lon: 127 }, new Date('2027-01-04T20:00:00Z')), { day: '2027-01-05', hour: 5 }); assert.deepEqual(clockAt({ lon: 127 }, new Date('2027-01-04T20:00:00Z')), { day: '2027-01-05', hour: 4 }, 'without a zone, the sun'); assert.deepEqual(clockAt({ zone: 'Nowhere/Real', lon: 0 }, new Date('2027-01-04T20:00:00Z')), { day: DAY, hour: 20 });
+});
+test('The forecast: its own first, then the phone’s, a temperature set by hand before both, and none costs no call', async () => {
+  const cloud = world(); cloud.stylist.sky = null; await refuses(cloud.actions.pick({ day: DAY }), 'weather'); assert.equal(cloud.stylist.tries.size, 0); assert.equal((await cloud.actions.pick({ day: DAY, weather: { temp: 44, rain: 20 } })).temp, 44);
+  const hand = world(); hand.put('settings', 'main', { samples: false, temp: 71, hand: DAY }); assert.equal((await hand.actions.pick({ day: DAY })).temp, 71); const old = world(); old.put('settings', 'main', { samples: false, temp: 71, hand: '2027-01-03' }); assert.equal((await old.actions.pick({ day: DAY })).temp, 38);
+  await refuses(world().actions.pick({ day: '2027-03-01' }), 'day'); await refuses(world().actions.pick({}), 'day');
+});
+test('A style is guessed from ten pieces or more', async () => {
+  const cloud = world({ answer: () => ({ style: ' Clean and\n simple. ' }) }); assert.deepEqual(await cloud.actions.taste({}), { style: 'Clean and simple.' }); assert.match(given(cloud).text, /Camel Coat/); await refuses(world({ items: { tee: CLOSET.tee } }).actions.taste({}), 'few'); await refuses(world({ answer: () => null }).actions.taste({}), 'unreadable');
+});
+
+/* What the rules let through */
+test('Absurd outfits don’t fit, unless the closet has nothing better', () => {
+  const all = Object.entries(CLOSET).map(([id, i]) => ({ id, ...i })), on = ids => ids.split(' ').filter(Boolean).map(id => all.find(i => i.id === id)), check = (ids, temp, plan, from = all) => fits(on(ids), { temp, plan }, outfits(from, { temp, plan })[0]);
+  for (const [ids, temp, plan] of [['shirt trousers coat loafers', 38, 'work'], ['knit jeans jacket sneakers', 38, 'casual'], ['shirt trousers', 70, 'work'], ['tee shorts sneakers', 85, 'casual'], ['shirt jeans loafers', 80, 'evening'], ['knit jeans', 55, 'casual']]) assert.ok(check(ids, temp, plan), `${ids} at ${temp} for ${plan}`);
+  for (const [ids, temp, plan] of [['tee shorts', 38, 'casual'], ['tee jeans', 25, 'casual'], ['knit trousers coat', 85, 'work'], ['hoodie trousers coat', 38, 'work'], ['shirt shorts', 75, 'work'], ['shirt', 60, 'work'], ['shirt knit jeans', 60, 'work'], ['shirt trousers coat jacket', 30, 'work']]) assert.ok(!check(ids, temp, plan), `${ids} at ${temp} for ${plan}`);
+  const small = on('tee hoodie jeans'); assert.ok(check('hoodie jeans', 25, 'casual', small), 'nothing warmer in this closet'); assert.ok(check('tee jeans', 60, 'work', on('tee jeans'))); assert.ok(!check('tee jeans', 15, 'casual', small), 'but the warmer top is there');
+});
+
+/* On the phone */
+let app; before(async () => { app = await start(); }); after(() => app.stop());
+const fed = async (page, cloud) => { await page.click('[data-tab-to=settings]'); await page.click('.settings [data-do=sign-in]'); await page.fill('#s-email', EMAIL); await page.fill('#s-pass', PASS); await page.click('[data-do=sign-go]'); await page.waitForFunction(() => /Everything is saved/.test(document.querySelector('#sync-line')?.textContent), null, { timeout: 15000 }); };
+const on = async (cloud, { sky = Object.assign(mild(), { on: () => ({ temp: 38, rain: 0 }) }), sign = true, ...options } = {}) => { const o = await open(app, options.pose || phone, { now: NOW, sky, ...options }); await cloud.attach(o.context); if (sign) { await fed(o.page, cloud); await o.page.click('[data-tab-to=today]'); await o.page.waitForSelector('.hero img, .empty'); } return o; };
+const wears = page => page.$$eval('.hero .cloth', e => e.map(x => x.dataset.item).join(' ')), why = page => page.innerText('.why'), dressed = (page, ids) => page.waitForFunction(w => [...document.querySelectorAll('.hero .cloth')].map(x => x.dataset.item).join(' ') === w, ids, { timeout: 8000 });
+const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); } assert.fail(what); }, plan = (page, p) => page.click(`[data-seg=plan][data-value=${p}]`), again = async page => { await page.reload(); await page.waitForSelector('body[data-ready] .hero img, .empty'); await page.waitForTimeout(300); };
+const calls = cloud => cloud.log.filter(l => /functions/.test(l)).length;
+
+test('Today opens with the pick that was made early, for every occasion, with no call of its own', async () => {
+  const cloud = world(); cloud.put('settings', 'main', { samples: false, temp: 60, plan: 'work' }); const { page, context, errors } = await on(cloud); await dressed(page, 'coat shirt trousers loafers'); // the first time, it asks
+  await context.clock.setFixedTime(new Date('2027-01-05T07:30:00')); cloud.stylist.now = '2027-01-05T11:07:00Z'; cloud.stylist.answer = say({ ...GOOD, work: [['knit trousers coat loafers', 'Quiet navy over gray.'], ['shirt jeans coat loafers', 'Crisp with denim.']] }); assert.equal((await cloud.ring()).made, '2027-01-05'); const before = cloud.stylist.asked.length, n = calls(cloud);
+  await page.reload(); await page.waitForSelector('body[data-ready] .hero img'); assert.equal(await wears(page), 'coat knit trousers loafers', 'there when the clothes appear, not swapped in later'); assert.equal(await why(page), 'Today’s pick\nQuiet navy over gray.');
+  await plan(page, 'casual'); await dressed(page, 'jacket knit jeans sneakers'); assert.match(await why(page), /Easy layers/); await plan(page, 'evening'); await dressed(page, 'coat shirt jeans loafers'); await plan(page, 'work'); await page.click('[data-do=shuffle]'); await dressed(page, 'coat shirt jeans loafers'); assert.equal(await why(page), 'Pick 2 of 2\nCrisp with denim.');
+  await page.click('[data-do=shuffle]'); await page.waitForTimeout(100); assert.doesNotMatch(await why(page), /pick/i, 'after the picks come the rules'); assert.equal(cloud.stylist.asked.length, before); assert.equal(calls(cloud), n, 'no new call'); assert.deepEqual(errors, []); await context.close();
+});
+test('With no pick yet the rules answer at once, and it arrives by itself, also for the next time without a connection', async () => {
+  const cloud = world({ items: { ...CLOSET, coat: { ...CLOSET.coat, photo: 'p1', original: 'p2' } } }); let go; const wait = new Promise(r => { go = r; }), { page: drawn, context: extra } = await open(app, phone), png = Buffer.from((await drawn.evaluate(async () => { const c = Object.assign(document.createElement('canvas'), { width: 900, height: 1200 }); c.getContext('2d').fillRect(200, 100, 500, 1000); return c.toDataURL('image/png').split(',')[1]; })), 'base64'); await extra.close();
+  for (const p of ['p1', 'p2']) cloud.photos.set(`${cloud.owner}/${p}`, { type: 'image/png', body: png }); const answer = cloud.stylist.answer; cloud.stylist.answer = async (...a) => { await wait; return answer(...a); };
+  const { page, context, errors } = await on(cloud); await page.waitForSelector('.why:has-text("on its way")'); const rules = await wears(page); assert.ok(rules); assert.match(await why(page), /Right for|On the warm side|Light for/);
+  const small = cloud.photos.get(`${cloud.owner}/p1-s`); assert.equal(small?.type, 'image/jpeg'); assert.ok(small.body.length < 40000); assert.ok(!cloud.photos.has(`${cloud.owner}/p2-s`)); assert.equal(given(cloud).parts.filter(p => p.inline_data).length, 1);
+  go(); await page.waitForSelector('.why:has-text("camel coat")'); assert.equal(await wears(page), 'coat shirt trousers loafers'); await until(async () => page.evaluate(async () => { const { openStore } = await import('./js/store.js'); let s; await openStore((n, m) => { if (n === 'settings') s = m; }); return !!s.get('pick'); }), 'the pick reaches the phone');
+  cloud.fail('offline'); await again(page); assert.equal(await wears(page), 'coat shirt trousers loafers'); cloud.fix(); assert.equal(cloud.stylist.asked.length, 1); assert.deepEqual(errors, []);
+  await page.click('[data-tab-to=closet]'); await page.click('.piece[data-item=coat]'); await page.click('[data-do=delete]'); await until(() => !cloud.photos.has(`${cloud.owner}/p1`) && !cloud.photos.has(`${cloud.owner}/p1-s`), 'the small copy goes with its picture'); await context.close();
+});
+test('It never replaces an outfit the user touched or logged', async () => {
+  for (const [what, touch] of [['shuffled', async page => { await page.click('[data-do=shuffle]'); }], ['swiped', async page => { await page.focus('.hero .top'); await page.keyboard.press('ArrowRight'); }], ['logged', async page => { await page.click('[data-do=wear]'); }], ['built around', async page => { await page.click('[data-tab-to=closet]'); await page.click('.piece[data-item=jeans]'); await page.click('[data-do=around]'); }]]) {
+    const cloud = world(), answer = cloud.stylist.answer; let go; const wait = new Promise(r => { go = r; }); cloud.stylist.answer = async (...a) => { await wait; return answer(...a); };
+    const { page, context } = await on(cloud); await page.waitForSelector('.why:has-text("on its way")'); await touch(page); await page.waitForTimeout(400); const mine = await wears(page); assert.doesNotMatch(await why(page), /on its way/); go(); await until(() => kept(cloud), 'made'); await page.waitForTimeout(1200); assert.equal(await wears(page), mine, what);
+    if (what === 'swiped') { await page.click('[data-do=shuffle]'); await dressed(page, 'coat shirt trousers loafers'); assert.match(await why(page), /Today’s pick/, 'it waits behind Shuffle'); } await context.close();
+  }
+});
+test('A stand-in that returns bad outfits never reaches the screen', async () => {
+  const cloud = world(); await cloud.actions.pick({ day: DAY }); const bad = ids => ({ ids, why: 'BAD', styled: true }), all = [bad(['tee', 'shorts']), bad(['nothing', 'jeans']), bad(['shirt', 'knit', 'jeans']), bad(['coat', 'loafers']), bad(['shirt', 'shirt', 'trousers']), bad(['coat', 'hoodie', 'trousers', 'sneakers', 'loafers']), bad(['jacket', 'coat', 'shirt', 'trousers']), bad(['coat', 'tee', 'washed'])];
+  cloud.put('items', 'washed', { ...CLOSET.trousers, name: 'Washed Trousers', laundry: true }); cloud.put('items', 'packed', { ...CLOSET.knit, name: 'Packed Sweater' }); cloud.put('trips', 't', { ...TRIP, start: '2027-01-06', ids: ['packed'], packed: { packed: true } }); all.push(bad(['coat', 'packed', 'trousers']));
+  const put = l => cloud.put('settings', 'pick', { value: { ...kept(cloud), at: Date.parse(NOW) + 1e6, picks: { work: l, casual: l, evening: l } } }); put(all.slice(0, 5)); const { page, context, errors } = await on(cloud), look = async () => { for (const p of ['casual', 'evening', 'work']) { await plan(page, p); for (let i = 0; i < 14; i++) { assert.doesNotMatch(await why(page), /BAD|pick/i, `${p} ${await wears(page)}`); await page.click('[data-do=shuffle]'); await page.waitForTimeout(20); } } };
+  await look(); put(all.slice(5)); await again(page); await page.waitForTimeout(700); await look(); await page.click('.deg'); await page.fill('#temp', '95'); await page.click('dialog [data-do=close]'); await look(); assert.deepEqual(errors, []); await context.close();
+});
+test('A pick that no longer fits gives way to the next one', async () => {
+  const cloud = world(); await cloud.actions.pick({ day: DAY }); cloud.put('settings', 'main', { samples: false, temp: 60, plan: 'work' }); const { page, context } = await on(cloud); await dressed(page, 'coat shirt trousers loafers');
+  await page.click('[data-tab-to=closet]'); await page.click('.piece[data-item=shirt]'); await page.click('[data-do=laundry]'); await page.click('dialog [data-do=close]'); await page.click('[data-tab-to=today]'); await dressed(page, 'coat knit trousers loafers'); assert.equal(await why(page), 'Today’s pick\nQuiet navy over gray.');
+  await page.click('.deg'); await page.fill('#temp', '88'); await page.click('dialog [data-do=close]'); await page.waitForTimeout(400); assert.ok(!/coat/.test(await wears(page))); assert.doesNotMatch(await why(page), /pick/i, 'the weather moved'); await context.close();
+});
+test('Leaving out shoes or layers applies to the pick too', async () => {
+  const cloud = world(); await cloud.actions.pick({ day: DAY }); cloud.put('settings', 'main', { samples: false, temp: 60, plan: 'work', shoes: 'off' }); const { page, context } = await on(cloud); await dressed(page, 'coat shirt trousers'); assert.match(await why(page), /Today’s pick/); await context.close();
+});
+test('Signed out, turned off or without a home city, the rules dress the user and nothing is asked', async () => {
+  const cloud = world(), { page, context } = await on(cloud, { sign: false }); await page.waitForTimeout(500); assert.doesNotMatch(await why(page), /pick/i); assert.equal(calls(cloud), 0); await context.close();
+  const b = world({ home: null }), o = await on(b); await o.page.waitForTimeout(1500); assert.equal(b.stylist.asked.length, 0); assert.ok(await wears(o.page)); await o.context.close();
+  const c = world(), p = await on(c); await dressed(p.page, 'coat shirt trousers loafers').catch(() => {}); await p.page.click('[data-tab-to=settings]'); await p.page.click('.settings [data-do=gemini]'); await until(() => c.live('settings').get('gemini')?.value === false, 'the account knows, so nothing goes out by itself'); await p.page.click('[data-tab-to=today]'); assert.doesNotMatch(await why(p.page), /pick/i);
+  const n = c.stylist.asked.length; await p.context.clock.setFixedTime(new Date('2027-01-05T09:00:00')); c.stylist.now = '2027-01-05T11:07:00Z'; assert.deepEqual(await c.ring(), { skipped: 'off' }); await again(p.page); await p.page.waitForTimeout(1200); assert.equal(c.stylist.asked.length, n); await p.context.close();
+});
+test('A failed pick leaves the rules’ outfit and doesn’t ask again and again', async () => {
+  const cloud = world({ answer: () => ({}) }), { page, context, errors } = await on(cloud); await until(() => cloud.stylist.asked.length === 1, 'asked'); await page.waitForTimeout(1500); assert.ok(await wears(page)); assert.doesNotMatch(await why(page), /pick/i); await page.click('[data-seg=plan][data-value=casual]'); await page.waitForTimeout(1500); assert.equal(cloud.stylist.asked.length, 1); assert.deepEqual(errors, []); await context.close();
+});
+test('A pick that is asked for in the evening doesn’t land on the next day', async () => {
+  const cloud = world(), answer = cloud.stylist.answer; let go; const wait = new Promise(r => { go = r; }); let n = 0; cloud.stylist.answer = async (...a) => { if (!n++) await wait; return answer(...a); }; const { page, context } = await on(cloud); await page.waitForSelector('.why:has-text("on its way")');
+  await context.clock.setFixedTime(new Date('2027-01-05T07:00:00')); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForSelector('h1:has-text("Tue")'); cloud.stylist.now = '2027-01-05T14:00:00Z'; go(); await until(() => kept(cloud)?.day === '2027-01-05', 'the new day gets its own'); await dressed(page, 'coat shirt trousers loafers'); await context.close();
+});
+test('On a trip the pick comes from the suitcase, and an outfit the user put together goes first', async () => {
+  const look = { date: DAY, plan: 'work', ids: ['jacket', 'tee', 'trousers', 'sneakers'] }, make = l => { const c = world({ answer: { work: [['knit trousers jacket sneakers', 'Navy knit, gray wool.']], casual: [['tee trousers jacket sneakers']] } }); c.stylist.sky = { temp: 55, rain: 0 }; c.put('trips', 't', { ...TRIP, looks: [l], weather: { at: Date.parse(NOW), days: { [DAY]: { temp: 55, rain: 0 } } } }); return c; };
+  const sky = mild(), a = await on(make(look), { sky }); await dressed(a.page, 'jacket knit trousers sneakers'); assert.match(await why(a.page), /Navy knit/); for (let i = 0; i < 6; i++) { assert.doesNotMatch(await wears(a.page), /coat|shirt|jeans|loafers/); await a.page.click('[data-do=shuffle]'); } await a.context.close();
+  const b = await on(make({ ...look, mine: true }), { sky }); await b.page.waitForTimeout(1500); assert.equal(await wears(b.page), 'jacket tee trousers sneakers'); await b.page.click('[data-do=shuffle]'); await dressed(b.page, 'jacket knit trousers sneakers'); assert.match(await why(b.page), /Today’s pick/); await b.context.close();
+});
+test('Style Me is gone', async () => {
+  const { page, context } = await open(app, phone, { connected: true }); assert.equal(await page.locator('[aria-label="Style Me"], [data-do=ask]').count(), 0); await page.click('[data-tab-to=settings]'); assert.doesNotMatch(await page.textContent('main'), /Style Me/); await context.close();
+});
+
+/* My Style */
+const styleRow = page => page.textContent('[data-do=my-style]'), openStyle = async page => { await page.click('[data-tab-to=settings]'); await page.click('[data-do=my-style]'); }, gone = page => page.waitForFunction(() => !document.querySelector('#sheet').innerHTML);
+test('What the user writes is saved, follows them to the account, changes the pick, and is said when it decided', async () => {
+  const cloud = world({ styleDraft: 'A guess.', answer: (clothes, parts) => /never a coat/.test(parts[0].text) ? say({ work: [['knit trousers jacket loafers', 'The short jacket keeps it light.', true]] })(clothes) : say(GOOD)(clothes) }); cloud.put('settings', 'main', { samples: false, temp: 60, plan: 'work' }); const { page, context, errors } = await on(cloud); await dressed(page, 'coat shirt trousers loafers');
+  await openStyle(page); await page.fill('#m-style', '  Short jackets,\n never a coat <b>  '); assert.equal(await page.textContent('[data-do=style-go]'), 'Save'); await page.click('[data-do=style-go]'); await gone(page); assert.match(await styleRow(page), /Short jackets, never a coat <b>/);
+  await until(() => cloud.live('settings').get('style')?.value === 'Short jackets, never a coat <b>', 'reaches the account'); assert.equal(cloud.live('settings').get('styleDraft').value, 'A guess.'); await page.click('[data-tab-to=today]'); await dressed(page, 'jacket knit trousers loafers'); assert.equal(await why(page), 'Picked for your style\nThe short jacket keeps it light.'); assert.equal(cloud.stylist.asked.length, 2); assert.deepEqual(errors, []); await context.close();
+});
+test('With ten pieces and nothing written, Gemini suggests a style. It can be kept, changed or cleared, and never comes back by itself', async () => {
+  const cloud = world({ styleDraft: null }), { answer } = cloud.stylist; let guesses = 0; cloud.stylist.answer = (c, parts) => /Describe how they seem/.test(parts[0].text) ? { style: `Clean and simple, take ${++guesses}.` } : answer(c, parts); const { page, context, errors } = await on(cloud), saved = () => cloud.live('settings').get('style')?.value;
+  await until(() => cloud.live('settings').get('styleDraft')?.value, 'a guess'); await until(() => kept(cloud), 'and a pick'); await page.waitForTimeout(800); assert.equal(cloud.stylist.asked.length, 2, 'one call for the guess, one for the pick'); await page.click('[data-tab-to=settings]'); await page.waitForSelector('[data-do=my-style]:has-text("Suggested")'); assert.equal(saved(), undefined);
+  await page.click('[data-do=my-style]'); assert.match(await page.textContent('dialog .note'), /Suggested from your closet/); assert.equal(await page.inputValue('#m-style'), 'Clean and simple, take 1.'); assert.equal(await page.textContent('[data-do=style-go]'), 'Keep It'); await page.click('[data-do=style-go]'); await gone(page); await until(() => saved() === 'Clean and simple, take 1.', 'kept');
+  await page.click('[data-do=my-style]'); assert.equal(await page.locator('dialog .note').count(), 0); await page.click('[data-do=style-clear]'); await gone(page); await until(() => saved() === '', 'cleared'); assert.match(await styleRow(page), /Add/); await page.click('#toast button'); await until(() => saved() === 'Clean and simple, take 1.', 'undone');
+  await page.click('[data-do=my-style]'); await page.click('[data-do=style-clear]'); await gone(page); await until(() => saved() === '', 'cleared'); await again(page); await page.waitForTimeout(1200); assert.equal(guesses, 1); await openStyle(page); assert.equal(await page.inputValue('#m-style'), '');
+  await page.click('[data-do=style-guess]'); await page.waitForFunction(() => /take 2/.test(document.querySelector('#m-style').value)); await page.click('dialog [data-do=close]'); await gone(page); await page.waitForTimeout(500); assert.equal(saved(), '', 'nothing changes until it is saved'); assert.deepEqual(errors, []); await context.close();
+});
+test('A guess never replaces what the user wrote on another phone, and none is made for a small closet', async () => {
+  const cloud = world({ style: 'Mine' }), { page, context } = await on(cloud); await until(() => kept(cloud), 'a pick'); assert.ok(!cloud.stylist.asked.some(a => /Describe how/.test(a.text))); await page.click('[data-tab-to=settings]'); assert.match(await styleRow(page), /Mine/); await context.close();
+  const { hoodie, shorts, ...few } = CLOSET, small = world({ items: few, styleDraft: null }), o = await on(small); await until(() => kept(small), 'a pick'); assert.equal(small.live('settings').get('styleDraft'), undefined); await openStyle(o.page); assert.equal(await o.page.locator('[data-do=style-guess]').count(), 0); await o.context.close();
+});
+test('My Style and the longest reason fit in every pose', async () => {
+  for (const [name, pose] of Object.entries(POSES)) {
+    const cloud = world({ style: 'Simple and dark, nothing baggy, no logos. '.repeat(9), answer: { work: [['shirt trousers coat loafers', 'The camel coat warms up the charcoal trousers, and the white shirt keeps everything crisp under it.', true]] } }); cloud.put('settings', 'main', { samples: false, temp: 60, plan: 'work' }); const { page, context } = await on(cloud, { pose }); await dressed(page, 'coat shirt trousers loafers');
+    const box = q => page.$eval(q, e => { const r = e.getBoundingClientRect(); return { t: r.top, b: r.bottom, l: r.left, r: r.right }; }), wearButton = await box('[data-do=wear]'), shuffle = await box('[data-do=shuffle]'); assert.ok(wearButton.b <= pose.h && shuffle.b <= pose.h, `${name}: Wear Today is on screen`); assert.ok(shuffle.r - shuffle.l >= 44 && shuffle.b - shuffle.t >= 44);
+    assert.ok(await page.$eval('.why', e => { e.scrollTop = 1e4; return e.scrollHeight - e.clientHeight - e.scrollTop < 2; }), name); await page.click('[data-tab-to=settings]'); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, name); await page.click('[data-do=my-style]'); const go = await box('[data-do=style-go]'); assert.ok(go.b <= pose.h && go.t >= 0, `${name}: Save is on screen`); await context.close();
+  }
+});

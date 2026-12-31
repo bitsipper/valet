@@ -1,5 +1,6 @@
 // Keeps the closet on this phone, in IndexedDB. Every change also leaves a note in the outbox, in the same
 // transaction, so js/sync.js can send it to the owner's account later. Nothing here talks to the network.
+import { smallOf } from './pick.js';
 const COLLECTIONS = ['items', 'wears', 'trips', 'settings'];
 // outbox: 'items/<id>' and friends for a changed record, 'photos/<id>' for a photo to upload, 'drops/<id>' for one that may be unused.
 // meta: 'cloud' holds the account this closet belongs to and how far it has read. 'stash/<id>' and 'bytes/<id>' hold chosen photos
@@ -95,7 +96,7 @@ async function build(tx, kind, onChange) {
   }
   const local = id => tx(['photos'], 'readonly', at => at('photos').get(id)).then(b => b || loose.get(id));
   const forget = id => { urls.get(id)?.then?.(u => URL.revokeObjectURL(u)); urls.delete(id); loose.delete(id); };
-  const wipe = async (at, id) => { await at('photos').delete(id); await at('outbox').delete(`photos/${id}`); };
+  const wipe = async (at, photo) => { for (const id of [photo, smallOf(photo)]) { await at('photos').delete(id); await at('outbox').delete(`photos/${id}`); } };
 
   return {
     kind,
@@ -114,6 +115,13 @@ async function build(tx, kind, onChange) {
     async dropPhoto(id) {
       await tx(['photos', 'outbox'], 'readwrite', async at => { await wipe(at, id); await at('outbox').put(`drops/${id}`, { ...note(), at: 0 }); });
       forget(id); hooks.changed?.(false);
+    },
+    // The small copy of a picture. The server looks at it, this phone never shows it, so only the phone that makes it has one.
+    hasSmall: photo => tx(['photos'], 'readonly', at => at('photos').has(smallOf(photo))),
+    async saveSmall(photo, blob) {
+      const id = smallOf(photo);
+      await tx(['items', 'photos', 'outbox'], 'readwrite', async at => { if (!(await at('items').all()).some(i => photosOf(i).includes(photo))) return; await at('photos').put(id, blob); await at('outbox').put(`photos/${id}`, note()); });
+      hooks.changed?.(false);
     },
     hold: ids => ids.forEach(id => held.add(id)),
     release: ids => ids.forEach(id => held.delete(id)),
@@ -150,6 +158,8 @@ async function build(tx, kind, onChange) {
         }));
       }),
       blob: local,
+      // Small copies that still have to go up. They belong to no record, so nothing waits for them.
+      smalls: () => tx(['outbox'], 'readonly', async at => { const out = at('outbox'), keys = (await out.keys()).filter(k => k.startsWith('photos/') && k.endsWith(smallOf(''))); return Promise.all(keys.map(async key => ({ id: split(key)[1], key, n: (await out.get(key)).n }))); }),
       // Clears notes that were sent, except where something changed again in the meantime.
       settle: sent => tx(['outbox'], 'readwrite', async at => { for (const { key, n } of sent) if ((await at('outbox').get(key))?.n === n) await at('outbox').delete(key); }),
 

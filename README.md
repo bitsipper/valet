@@ -13,7 +13,8 @@ The app is static files with no build step. One small server function talks to G
 ## What it does
 
 - **Photo cleanup on the phone.** A small model (U2-Net) finds the garment, then the app evens the light, trims and centers it. This part never uploads a photo. The first cutout downloads about 20 MB, once.
-- **Studio shots, optional.** Gemini redraws a hanging or folded piece as a clean product photo, reads its details, and styles outfits on request. Photos go to Google only when this is turned on.
+- **Studio shots, optional.** Gemini redraws a hanging or folded piece as a clean product photo, and reads its details. Photos go to Google only when this is turned on.
+- **A pick for every morning, optional.** Before you are up, Gemini looks at your clothes, the forecast, what you wore lately and how you like to dress, and picks outfits for work, casual and evening. The rules check every one.
 - **Store photos.** Paste a product link, or type a brand and style number, and the piece arrives with the store's own picture. A link to a listing page shows everything on it, to tick what you own.
 - **Outfits.** Rules score every combination on warmth, dressiness, color, pattern and what you wore recently. Swipe any piece to change it. Shoes are optional.
 - **Closet.** Narrow it by category, brand and color, alone or together.
@@ -32,7 +33,7 @@ There is one owner. Making the account takes the access code once, which a phone
 2. In Supabase, project **valet**, add it as an Edge Function secret named `GEMINI_API_KEY`.
 3. In the app: **Closet, Settings**, sign in.
 
-The function answers the owner's account, or a phone with the access code (stored as a hash in `access_codes`). It stops at 150 studio shots, 400 text requests and 600 store pictures a day.
+The function answers the owner's account, or a phone with the access code (stored as a hash in `access_codes`). It stops at 150 studio shots, 400 text requests, 600 store pictures and 3 morning picks a day.
 
 ## Files
 
@@ -43,10 +44,11 @@ The function answers the owner's account, or a phone with the access code (store
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup |
 | `js/art.js` | Drawn garments, used for samples and pieces without photos |
 | `js/filter.js` | Brand and color filters |
+| `js/pick.js` | The morning pick, as the phone and the server see it |
 | `js/store.js` | Saving on the phone |
 | `js/account.js`, `js/sync.js` | Sign-in, and the copy in the account |
 | `js/brain.js` | Calls to the server function |
-| `supabase/functions/valet/` | The server function: Gemini, store pages, the account, daily caps |
+| `supabase/functions/valet/` | The server function: Gemini, the morning pick, store pages, the account, daily caps |
 | `supabase/migrations/` | Tables, the photo bucket and who may read them |
 
 Run it locally with `python3 -m http.server`.

@@ -4,6 +4,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
 import { memberFrom, openAccount } from "./accounts.ts";
+import { type Deps, draftStyle, morningPick } from "./pick.ts";
+import { dayAhead } from "../../../js/weather.js";
 import { type Ai, Fail, lookUp, type Net, readPage, readPhoto } from "./products.ts";
 
 const IMAGE_MODEL = "gemini-nano-banana-3";
@@ -115,7 +117,36 @@ Return only JSON: {"kind": "product" if the page is about one product, "list" if
   },
 };
 
-const ACTIONS: Record<string, { kind: string; run: (b: any) => Promise<unknown> }> = {
+/* The stylist. pick.ts does the thinking, this supplies the closet, the pictures, the forecast and the model. */
+const owner = (user: string | null) => { if (!user) throw new Fail(401, "account", "Sign in to use this."); return user; }; // the access code opens no closet
+const stylist = (user: string): Deps => ({
+  now: new Date(),
+  rows: async (since) => {
+    const all: any[] = [];
+    for (let from = 0;; from += 1000) {
+      const { data, error } = await db.from("records").select("kind,id,data").eq("user_id", user).eq("deleted", false).or(`kind.neq.wears,id.gte.${since}`).order("kind").order("id").range(from, from + 999);
+      if (error) throw error;
+      all.push(...data); if (data.length < 1000) return all;
+    }
+  },
+  picture: async (id) => { const { data } = await db.storage.from("photos").download(`${user}/${id}`); return data && data.size < 400_000 ? encodeBase64(await data.arrayBuffer()) : null; },
+  weather: (place, day) => dayAhead(place, day),
+  claim: async (day, most) => { const { data, error } = await db.rpc("claim_pick", { p_day: day, p_most: most }); if (error) throw error; return data; },
+  ask: (parts) => json(STYLE_MODEL, parts, { mediaResolution: "MEDIA_RESOLUTION_LOW" }),
+  save: async (value) => { const { error } = await db.from("records").upsert({ user_id: user, kind: "settings", id: "pick", data: { value }, deleted: false }, { onConflict: "user_id,kind,id" }); if (error) throw error; },
+});
+// The alarm clock in the database rings every hour, with a ticket that works once. See migration 0003.
+async function tick(ticket: unknown) {
+  const { data: good } = /^[0-9a-f-]{36}$/.test(String(ticket)) ? await db.rpc("use_ticket", { p_id: ticket }) : { data: false };
+  if (!good) throw new Fail(401, "account", "Sign in again to use this.");
+  const { data, error } = await db.from("members").select("user_id").maybeSingle();
+  if (error) throw error;
+  const said = data ? await morningPick(stylist(data.user_id), { scheduled: true }) : { skipped: "nobody" };
+  console.log("tick", JSON.stringify(said));
+  return said;
+}
+
+const ACTIONS: Record<string, { kind: string; run: (b: any, user: string | null) => Promise<unknown> }> = {
   ping: { kind: "", run: async () => ({ ok: true, key: !!geminiKey() }) },
   studio: { kind: "studio", run: studio },
   tag: { kind: "text", run: (b) => json(TAG_MODEL, [{ text: `Identify the one garment or pair of shoes being presented in this photo (the main piece in front, not other clothes behind it) for a personal closet app. Read any visible label for the brand. ${SHAPE} ${PROFILE}` }, photo(b)]) },
@@ -126,15 +157,8 @@ const ACTIONS: Record<string, { kind: string; run: (b: any) => Promise<unknown> 
     return new Response(p.bytes as BodyInit, { headers: { "content-type": p.type, "x-content-type-options": "nosniff" } });
   } },
   account: { kind: "", run: (b) => openAccount(db, b) },
-  style: { kind: "text", run: (b) => {
-    const clothes = (Array.isArray(b.clothes) ? b.clothes : []).slice(0, 400).map((i: any) => ({ id: text(i.id, 40), name: text(i.name, 60), category: text(i.category, 10), color: text(i.color, 10), pattern: text(i.pattern, 12), warmth: +i.warmth || 2, formality: +i.formality || 3, lastWorn: i.lastWorn ? text(i.lastWorn, 10) : null })).filter((i: any) => b.shoes !== false || i.category !== "shoes");
-    return json(STYLE_MODEL, [{ text: `You are a sharp, practical personal stylist. Build 3 clearly different outfits using only these clothes.
-Weather: ${+b.temp || 60}°F. Plan: ${text(b.plan, 10)}. Date: ${text(b.today, 10)}. ${b.around ? `Every outfit must include id ${JSON.stringify(text(b.around, 40))}.` : ""}
-Request from the wearer: ${JSON.stringify(text(b.request, 400) || "none")}
-Clothes: ${JSON.stringify(clothes)}
-Each outfit has exactly one top and one bottom, ${clothes.some((i: any) => i.category === "shoes") ? "at most one pair of shoes when a pair suits it" : "no shoes"}, plus one layer if it is below 66°F or it helps. Avoid pieces worn in the last few days. Follow the request over the plan if they conflict.
-Return only JSON: {"outfits":[{"ids":["..."],"why":"one plain sentence under 18 words on why it works, no dashes, no flattery"}]}` }]);
-  } },
+  pick: { kind: "", run: (b, user) => morningPick(stylist(owner(user)), { day: b.day, weather: b.weather }) }, // counted by claim_pick
+  taste: { kind: "text", run: (_, user) => draftStyle(stylist(owner(user))) },
 };
 
 async function checkCode(req: Request, opening: boolean) {
@@ -157,14 +181,15 @@ Deno.serve(async (req) => {
     if (req.method !== "POST") throw new Fail(405, "method", "Use POST.");
     const body = await req.json().catch(() => ({})), opening = body.action === "account", action = Object.hasOwn(ACTIONS, body.action) ? ACTIONS[body.action] : null;
     // An account can do everything but make accounts. That takes the code.
-    if (opening || !await memberFrom(req, db)) await checkCode(req, opening);
-    if (!action) throw new Fail(400, "action", "Unknown action.");
-    if (action.kind) {
+    const ringing = body.action === "tick", user = opening || ringing ? null : await memberFrom(req, db);
+    if (!user && !ringing) await checkCode(req, opening);
+    if (!action && !ringing) throw new Fail(400, "action", "Unknown action.");
+    if (action?.kind) {
       const { data: ok, error } = await db.rpc("use_quota", { p_kind: action.kind, p_cap: CAPS[action.kind] });
       if (error) throw error;
       if (!ok) throw new Fail(429, "cap", "That's today's limit, set to keep the bill small. It resets at midnight.");
     }
-    const out = await action.run(body);
+    const out = action ? await action.run(body, user) : await tick(body.ticket);
     res = out instanceof Response ? out : Response.json(out);
   } catch (e) {
     const known = (e as Error)?.name === "Fail" || e instanceof Fail; // Supabase's own errors look similar, and must not reach the phone

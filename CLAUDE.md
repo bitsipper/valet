@@ -15,14 +15,15 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | --- | --- |
 | `index.html`, `css/app.css` | Page shell and all styles |
 | `js/app.js` | State (`S`), screens, sheets, events. The only file that touches the page |
-| `js/engine.js` | Outfit scoring, outfit reason text, the smallest bag. Pure functions |
+| `js/engine.js` | Outfit scoring, what makes an outfit absurd (`fits`), outfit reason text, the smallest bag. Pure functions |
+| `js/pick.js` | What the phone and the server agree on about the morning pick: its shape, when it still stands, whose style counts. Pure functions |
 | `js/suitcase.js` | Trips: what is at home, on the road or in the wash, and changes to a bag. Pure functions |
 | `js/weather.js` | City search, a forecast per day, and what is usual there. Open-Meteo, no key |
 | `js/color.js` | OKLCH conversion, color names and families, paper color. Pure functions |
 | `js/names.js` | What a piece is called on screen: brand, color, type, no two alike. Pure functions |
 | `js/filter.js` | Closet filters by category, brand and color. Pure functions |
 | `js/cutout.js`, `js/cutout.worker.js` | Photo cleanup. The model runs in a worker |
-| `js/brain.js` | Calls to the server function: tag, studio, lookup, page, photo, style |
+| `js/brain.js` | Calls to the server function: tag, studio, lookup, page, photo, pick, taste |
 | `js/batch.js` | Adding many photos: saves them first, then details, cutout and studio shot, each step saved with its piece |
 | `js/store.js` | IndexedDB: `items`, `wears`, `trips`, `settings`, `photos`, plus `outbox` (changes not in the cloud yet) and `meta` |
 | `js/account.js` | The owner's sign-in, through Supabase Auth with plain fetch |
@@ -33,15 +34,18 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 | `sw.js` | Offline support. Lists every file in the app shell, and keeps each version whole |
 | `index.html` | Also holds the small script that explains and repairs a failed start. It must not depend on any other file |
 | `tests/` | Logic, browser and database tests. `helpers.mjs` holds every iPhone Duo size, with its strip, and a stand-in for the weather service. `cloud.mjs` is a stand-in for the Supabase project |
-| `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `products.ts` (reads store pages safely), `accounts.ts` (one owner) |
-| `supabase/migrations/` | Database, photo bucket and row level security |
+| `supabase/functions/valet/` | `index.ts` (Gemini, access, caps), `pick.ts` (the morning pick and the guess at the user's style), `products.ts` (reads store pages safely), `accounts.ts` (one owner). It also uses `js/pick.js`, `suitcase.js`, `weather.js`, `engine.js` and `color.js` |
+| `supabase/migrations/` | Database, photo bucket row level security, and the clock for the morning pick |
 
 ## Conventions the code follows
 
 - Plain ES modules, no framework, no dependencies in the app (Playwright is for tests only), 2-space indent, single quotes, semicolons.
 - Screens are template strings. Buttons carry `data-do="name"` and are handled by the `DO` table in `js/app.js`.
 - Text from people, Gemini or files goes through `esc()` or `textContent`. Never into HTML raw.
-- Gemini output is validated in `clean()` and `styleMe()` in `js/brain.js` before use.
+- Gemini output is validated in `clean()` in `js/brain.js`, or `read()` in `pick.ts` and `sanePick()` in `js/pick.js`, before use.
+- The morning pick is the settings record `pick`. Only the server writes it, and it arrives like any other record. `refill()` puts its outfits first, each checked by `morning()` with `fits()`. `takePick()` shows a new one and `touched()` says when not to. `askPick()` runs after every save to the account and asks only when no pick stands.
+- The user's style is the record `style`, a guess from the closet is `styleDraft`. Never write a guess into `style`.
+- Small copies of pictures for the model are stored as `<photo>-s`. `wipe()` in `js/store.js` and the sync remove them with their picture.
 - Writes go through `write()`, which waits for storage and shows a message when saving fails.
 - Every Gemini feature has an on-phone fallback. The app must work with no account and no access code.
 - A piece being added carries `todo`, `by`, `check` and more, explained at the top of `js/batch.js`. Use `wearable()` for anything that dresses the user, `items()` for the closet. Work that takes time ends in `store.edit`, which starts from what is saved at that moment, never from an older copy.
@@ -68,7 +72,7 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 
 - Run: `python3 -m http.server 8123`, then open `http://localhost:8123/`. Port 8123 is one of the two origins the server function allows.
 - Syntax check: `for f in js/*.js sw.js; do node --check $f; done`
-- Function type check: `deno check supabase/functions/valet/index.ts`. The npm package `deno` works when Deno isn't installed.
+- Function type check: `deno check supabase/functions/valet/index.ts`. The npm package `deno` works when Deno isn't installed. Run it on a copy of `js/` and `supabase/` outside the repo, or it trips over `package.json`.
 - Tests: `npm install`, `npx playwright install chromium`, then `npm test`. If Playwright can't download a browser, set `CHROMIUM_PATH` to one.
 - Pictures of every iPhone Duo pose, strip included: `npm run shots -- today` (or `closet`, `trips`, then `dark`, then part of a pose name). Look at them after any layout change.
 - Lint: none configured.
@@ -76,7 +80,8 @@ Decisions and dead ends are in DECISIONS.md. Read recent entries at the start of
 ## Deployment facts
 
 - Hosting is meant to be GitHub Pages from `main`, at `https://bitsipper.github.io/valet/`. Pushing to `main` deploys once Pages is on. `agent/work` does not deploy.
-- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy all three of its files together, with `verify_jwt` off.
+- The Edge Function is deployed separately from the repo. Changing `supabase/functions/valet/index.ts` changes nothing live until it is deployed, which needs the user's yes each time, as do database migrations. Deploy its four files together with the five from `js/` that it uses, under their paths from the root of the repo (`supabase/functions/valet/index.ts` is the entry), with `verify_jwt` off. Changing one of those five also needs a deploy.
+- Order for the morning pick: migration 0003, then the function, then `main`.
 - Order for the account release: migration 0002, then the function, then `main`. After it, never put an older `js/store.js` back: it can't open the upgraded phone database and would show an empty closet.
 
 ## WORKING RULES

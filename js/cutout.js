@@ -152,8 +152,8 @@ export async function trimStudio(blob, ready) {
 }
 
 export const toBlob = (c, type = 'image/webp', q = 0.88) => new Promise(r => c.toBlob(r, type, q));
-export async function smallJpeg(source, max = 1000) {
+export async function smallJpeg(source, max = 1000, paper = '#fff') {
   const k = Math.min(1, max / Math.max(source.width, source.height)), c = canvas(Math.round(source.width * k), Math.round(source.height * k)), x = ctxOf(c);
-  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(source, 0, 0, c.width, c.height);
+  x.fillStyle = paper; x.fillRect(0, 0, c.width, c.height); x.drawImage(source, 0, 0, c.width, c.height);
   return toBlob(c, 'image/jpeg', 0.82);
 }

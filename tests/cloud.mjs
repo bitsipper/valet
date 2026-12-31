@@ -7,9 +7,13 @@
 //                                                      'page' (a Wi-Fi sign-in page), 'slow', or a status such as 500, 429, 401
 //   cloud.fail('lost', { match: /records/, method: 'POST', times: 1 });
 //   cloud.live('items')                                Map of id to data, without removed ones. Also cloud.records, cloud.photos, cloud.log
+//   cloud.stylist.answer = clothes => ({ work: [...] }) what the model says to the real pick.ts. `clothes` are the numbered pieces it was given.
+//                                                      cloud.stylist.asked holds every prompt, .sky the forecast, .now the server's clock
+//   cloud.ring()                                       the alarm clock in the database
 //   cloud.actions.tag = async body => ({ ... })        answers for the function's other actions
 import { randomUUID, createHash } from 'node:crypto';
 import { openAccount, memberFrom } from '../supabase/functions/valet/accounts.ts';
+import { morningPick, draftStyle } from '../supabase/functions/valet/pick.ts';
 export const PROJECT = 'https://tojmshajldcwlxrvjqeg.supabase.co';
 const hash = s => createHash('sha256').update(s).digest('hex');
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization, apikey, content-type, prefer, x-upsert, x-valet-code, cache-control', 'access-control-allow-methods': '*', 'access-control-max-age': '0' };
@@ -121,8 +125,19 @@ export function makeCloud({ code = 'TEST-CODE', life = 3600 } = {}) {
     await send(out).catch(() => {}); // the page may be gone
   }
 
+  const stylist = { asked: [], tries: new Map(), sky: { temp: 38, rain: 0, before: 38 }, now: null, answer: () => ({}) };
+  const deps = () => ({
+    now: stylist.now ? new Date(stylist.now) : new Date(),
+    rows: async since => [...records.values()].filter(r => !r.deleted && (r.kind !== 'wears' || r.id >= since)).map(({ kind, id, data }) => ({ kind, id, data: structuredClone(data) })),
+    picture: async id => photos.get(`${owner}/${id}`)?.body.toString('base64') || null,
+    weather: async () => { if (!stylist.sky) throw new Error('no forecast'); return stylist.sky; },
+    claim: async (day, most) => { const n = stylist.tries.get(day) || 0; if (n >= most) return 'spent'; stylist.tries.set(day, n + 1); return 'yes'; },
+    ask: async parts => { stylist.asked.push({ text: parts[0].text, parts }); return stylist.answer(parts.flatMap(p => { const m = /^(\d+): (\{.*)$/s.exec(p.text || ''); return m ? [{ n: +m[1], ...JSON.parse(m[2]) }] : []; }), parts); },
+    save: async value => { records.set('settings/pick', { user_id: owner, kind: 'settings', id: 'pick', data: { value }, deleted: false, seq: ++seq }); },
+  });
   const self = {
-    db, users, sessions, records, photos, log, actions: { ping: async () => ({ ok: true, key: true }) },
+    stylist, ring: () => morningPick(deps(), { scheduled: true }),
+    db, users, sessions, records, photos, log, actions: { ping: async () => ({ ok: true, key: true }), pick: b => morningPick(deps(), b), taste: () => draftStyle(deps()) },
     attach: target => target.route(`${PROJECT}/**`, answer),
     addOwner(email, password) { const u = { id: randomUUID(), email, password: hash(password), app_metadata: { valet: 'owner' } }; users.set(u.id, u); owner = u.id; return u.id; },
     addStranger(email, password) { const u = { id: randomUUID(), email, password: hash(password), app_metadata: {} }; users.set(u.id, u); return u.id; },

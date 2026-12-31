@@ -42,12 +42,11 @@ test('productPhoto returns pictures only', async () => {
   answer = () => new Response(new Uint8Array(9), { headers: { 'content-type': 'image/webp' } }); assert.equal((await brain.productPhoto('https://a.store.com/1')).size, 9);
   for (const [body, type] of [['<svg/>', 'image/svg+xml'], ['<html>', 'text/html'], ['', 'image/png']]) { answer = () => new Response(body, { headers: { 'content-type': type } }); await assert.rejects(brain.productPhoto('https://a.store.com/1'), { code: 'image' }); }
 });
-test('Style: shoes are optional, and stay out when they are not wanted', async () => {
-  const items = [['t', 'top'], ['b', 'bottom'], ['s', 'shoes'], ['l', 'layer'], ['w', 'top', true]].map(([id, category, laundry]) => ({ id, category, laundry, name: id })), ctx = { lastWorn: {}, temp: 60 };
-  says({ outfits: [{ ids: ['s', 'b', 't'], why: 'x' }, { ids: ['t', 'b'] }, { ids: ['t', 's'] }, { ids: ['w', 'b'] }, null, { ids: 7 }] }); const ids = o => o.pieces.map(i => i.id).join('');
-  assert.deepEqual((await brain.styleMe(items, ctx, '')).map(ids), ['tbs', 'tb']); assert.equal(sent.shoes, true); assert.deepEqual(sent.clothes.map(c => c.id), ['t', 'b', 's', 'l']);
-  assert.deepEqual((await brain.styleMe(items, { ...ctx, shoes: false }, '')).map(ids), ['tb', 'tb']); assert.equal(sent.shoes, false); assert.deepEqual(sent.clothes.map(c => c.id), ['t', 'b', 'l']);
-  assert.deepEqual((await brain.styleMe(items, { ...ctx, shoes: false, around: 's' }, '')).map(ids), ['tbs', 'tb'], 'shoes you build around stay in'); assert.equal(sent.shoes, true); assert.deepEqual(sent.clothes.map(c => c.id), ['t', 'b', 's', 'l']);
+test('morningPick and draftStyle: only what can be used, whatever comes back', async () => {
+  const good = { day: '2027-01-04', at: 5, key: 'home 1,2', style: 'Dark', temp: 38.4, rain: 10, picks: { work: [{ ids: ['a', 'b', 7], why: ' Navy\n over white. ', styled: true }, { ids: ['a'] }, null, { ids: 'x' }], casual: 'x' } };
+  says(good); assert.deepEqual(await brain.morningPick('2027-01-04', { temp: 38 }), { day: '2027-01-04', at: 5, key: 'home 1,2', style: 'Dark', temp: 38, rain: 10, picks: { work: [{ ids: ['a', 'b'], why: 'Navy over white.', styled: true }], casual: [], evening: [] } }); assert.deepEqual(sent, { action: 'pick', day: '2027-01-04', weather: { temp: 38 } });
+  for (const bad of HOSTILE) { says(bad); assert.equal(await brain.morningPick('2027-01-04'), null); await assert.rejects(brain.draftStyle(), { code: 'unreadable' }); }
+  says({ style: ' Simple\n and dark. ' }); assert.equal(await brain.draftStyle(), 'Simple and dark.'); assert.equal('styleMe' in brain, false);
 });
 test('A list entry keeps only a real category as its guess', async () => {
   const p = { name: 'Tee', url: 'https://store.com/1', images: ['https://a.store.com/1.jpg'] }; says({ kind: 'list', products: [{ ...p, guess: { category: 'top', kind: 'tee' } }, { ...p, name: 'Hat', guess: { category: 'hat', kind: '<b>' } }] });
