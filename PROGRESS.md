@@ -45,16 +45,16 @@ Already fails:
 | Items 44 and 47: home city and what clothes are called. Item 45 as it first was | d197b77, b106b4b, db9b7fa | `tests/names.test.mjs` (15) and `tests/personal.test.mjs` (26) are new, with every pose. The reviewer failed the first two and passed db9b7fa. `npm test` on db9b7fa: 387 of 388. The one failure, the quick flick in `tests/motion.test.mjs`, also fails here on 7501d00, before this work. Live since 2026-12-30 |
 | Item 45 as changed by the user on 2026-12-30: a greeting on Today, with the date and the day's forecast | c4aa17e, f86a030, 3b3dad5 and the commit after it | `tests/personal.test.mjs` (now 35), every pose. The reviewer failed the first two and passed 3b3dad5, and its last two small findings are fixed in the commit after it. `npm test`: see the line below the table. Live since 2026-12-30 |
 | Items 46, 27 and 28: My Style, the morning pick, and the rules that check it. Style Me is gone | dad7327, 8161c4d, 98ad13e | `tests/pick.test.mjs` (32) is new, with every pose, and `tests/rls.test.mjs` runs migration 0003 with small copies of pg_cron and pg_net. The real function ran in Deno with everything outside faked. The reviewer failed dad7327 on items 27 and 28 and passed all three on 8161c4d. Its last findings are fixed in 98ad13e, which it hasn't seen. Released on 2026-12-30 after the user's yes: migration 0003, function version 9 (all nine files compared with the repo, no difference), then `main`. First real picks: 2026-12-30 22:40 (40 s, after a try that died at 110 s) and by the schedule on 2026-12-31 at 4:08 (92 s, six pieces, style followed) |
-| Item 30: one daily record. Items 31 and 32: learning. Items 12 to 14: tomorrow. Item 29: the side-by-side test. Items 9 and 10: groups, warmth, search. F3. A trip can be changed (proposed 53) | 22c0a3c to 1c1e06f | New: `tests/days`, `habits`, `learned`, `tomorrow`, `blind`, `closet`, `keep`, `grids`. The reviewer failed item 30 once, and items 14 and 29 once, and passed all of them on 2ca22e4. Full run: see below the table. **Waits for the user's clearance** |
+| Item 30: one daily record. Items 31 and 32: learning. Items 12 to 14: tomorrow. Item 29: the side-by-side test. Items 9 and 10: groups, warmth, search. F3. A trip can be changed (proposed 53) | 22c0a3c to 1c1e06f | New: `tests/days`, `habits`, `learned`, `tomorrow`, `blind`, `closet`, `keep`, `grids`. The reviewer failed item 30 once, and items 14 and 29 once, and passed all of them on 2ca22e4. Full run: see below the table. Released on 2026-12-31 after the user's yes: migration 0004, function version 10 (all twelve files compared with the repo, no difference), then `main` |
 | Item 1: `npm run lint`, and tests for every line of "Must keep working" | 1300c8c | `tests/keep.test.mjs` |
 | Speed: small copies for grids, the engine up to ten times faster with 150 pieces, one start instead of two, a faster and safer morning pick | ab84d0c, f96abd3, beabe2b, 654a939 | Numbers in DECISIONS.md. 10,500 random closets give the same outfits as before |
 
-Last full run, 2026-12-31 on the state that waits for clearance: 681 of 681. 626 in one run, and the 55 of `tests/batch.test.mjs` apart. Two of those 55 only passed when run alone, because this build machine is slow (they take 1 to 3 minutes each). `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
+Last full run, 2026-12-31 on the released state: 681 of 681. 626 in one run, and the 55 of `tests/batch.test.mjs` apart. Two of those 55 only passed when run alone, because this build machine is slow (they take 1 to 3 minutes each). `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
 
 ## For the next session
 
-- **Waiting for clearance: everything on `agent/work` since 1eaebef.** Order: migration 0004, then the function (12 files, see CLAUDE.md), then `main`.
-- After the deploy, read the `pick` line in the function's log: `ms`, `thought`, `attempts`. Thinking is now "low". Compare the outfits of the first mornings with those before.
+- Released on 2026-12-31, around 7:45 Central: items 9, 10, 12 to 14, 29 to 32, F3, speed, and changing a trip. Nothing waits for clearance. Nobody has seen any of it on an iPhone yet.
+- **Look at this first:** the pick of 2027-01-01, the first one by the new function. Read the `pick` line in the function's log: `ms`, `thought`, `attempts`. Thinking is now "low". Compare the outfits of the first mornings with those before.
 - Sample Clothes is off in the account (checked 2026-12-31), so days will be recorded.
 - Then ask: do the questions in the morning (worn yesterday, which would you wear) annoy?
 - `agent/notification` holds the morning notification (proposed item 48), finished against stand-ins, on top of an older state. Release it apart from the rest: a key (`supabase/push-key.mjs`), a deploy, and a try on the iPhone. The sheet's spacing between the switch, the label and the note is too tight.
@@ -91,7 +91,7 @@ Small leftovers from the reviews:
 
 ## Next
 
-The user's clearance. Then item 11 with more real pieces, and what the first mornings show.
+The morning notification, if the user approves item 48. Item 11 with more real pieces, and what the first mornings show.
 
 ## Blocked
 
