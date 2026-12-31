@@ -53,12 +53,15 @@ Last full run, 2026-12-31 on the released state: 681 of 681. 626 in one run, and
 
 ## For the next session
 
-- Released on 2026-12-31, around 7:45 Central: items 9, 10, 12 to 14, 29 to 32, F3, speed, and changing a trip. Nothing waits for clearance. Nobody has seen any of it on an iPhone yet.
+- **Waiting for clearance: notes only** (SPEC.md, PROGRESS.md, DECISIONS.md), the commit after 7ddd4b1 on `agent/work`. No code. Start from `agent/work` for these files, and merge with the user's yes.
+- **Start with item 48**, then 49. The user approved both on 2026-12-31 and agreed to a pause of about two weeks after them. Releasing each needs their yes.
+- Item 48: merge `origin/agent/notification` into `agent/work`. A trial merge on 2026-12-31 conflicts in `js/app.js` and `sw.js` only. In `pick.ts` its version is live already. **Known fault to fix there:** `notify.ts` line 52 still reads the old record `planned`, but the app now writes `planned0` and `planned1`, so an outfit chosen the evening before would be missed. Read it the way `plannedOn()` does, with a test. The deploy grows from 12 to 17 files, listed in the imports, and the references stay at 64 KB per call. Then the reviewer, pictures and the user's yes, and only then the key: `node supabase/push-key.mjs`, set as `VALET_PUSH_KEY`, never shown in chat or the repo.
+- Item 49: `laundry` on a piece is the flag, the switch and `clean()` in `js/app.js` exist, and `pool()` in `js/suitcase.js` and the server respect it. No counting exists. A late "Worn yesterday?" after unpacking already sends the top and bottom to the wash, see `wash` in `answerWorn`: make both agree.
+- Released on 2026-12-31, around 7:45 Central: items 9, 10, 12 to 14, 29 to 32, F3, speed, and changing a trip. Nobody has seen any of it on an iPhone yet.
 - **Look at this first:** the pick of 2027-01-01, the first one by the new function. Read the `pick` line in the function's log: `ms`, `thought`, `attempts`. Thinking is now "low". Compare the outfits of the first mornings with those before.
 - Sample Clothes is off in the account (checked 2026-12-31), so days will be recorded.
 - Then ask: do the questions in the morning (worn yesterday, which would you wear) annoy?
-- `agent/notification` holds the morning notification (proposed item 48), finished against stand-ins, on top of an older state. Release it apart from the rest: a key (`supabase/push-key.mjs`), a deploy, and a try on the iPhone. The sheet's spacing between the switch, the label and the note is too tight.
-- Items 48 to 53 in SPEC.md are Proposed. The user hasn't approved them.
+- The sheet of the notification has too little space between the switch, the label and the note.
 - To stop the schedule of the pick: `select cron.unschedule('valet-morning-pick')`, with the user's yes.
 - Publishing: on 2026-12-30 GitHub's queue held a release back for hours. A new empty commit on `main`, with the user's yes, ran at once. Check `VERSION` in the live `sw.js` before saying that something is live.
 - Still nobody has reported on: names of the real pieces, the greeting, adding many photos at once, the suitcase, a real style number, a product link, a listing page.
@@ -91,7 +94,7 @@ Small leftovers from the reviews:
 
 ## Next
 
-The morning notification, if the user approves item 48. Item 11 with more real pieces, and what the first mornings show.
+Item 48, then item 49, then the pause. Item 11 with more real pieces, and what the first mornings show.
 
 ## Blocked
 

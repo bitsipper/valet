@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-31: What comes after the overnight release
+- The user asked for the ideas of the night, and took the recommendation: the notification, then laundry, then about two weeks of use before anything else.
+- Laundry goes before "Something Else", because every pick depends on what is clean, and at home the user has to mark that by hand. "Something Else" only pays off if they often wear something that wasn't suggested, and the daily records will tell.
+- Forgotten clothes wait for about 40 pieces: with 13 there is little to forget. The cost line waits, because the log already has the number.
+- The pause is there because several new things at once would hide which one helped.
+
 ## 2026-12-31: Overnight build. Recording, tomorrow, the side-by-side test, learning, speed (items 30, 12 to 14, 29, 31, 32)
 Built on `agent/work` while the user slept. Nothing of it was live when this was written. Their answers beforehand: hold the database change too, build the best new ideas as well, add ideas to SPEC.md marked Proposed.
 
@@ -51,7 +57,7 @@ The closet (9, 10) and trips
 - Change Trip: a trip must go on covering every day that was worn from its suitcase. Outfits the user made stay unless their day goes or the new weather rules them out, and then the app says so.
 - A piece opening beside the grid (item 20) was not built. Way: shrink the grid to the left page while a piece is open, no dimming, a tap on another piece switches. The risk is the picture that flies from the grid.
 
-The morning notification (proposed item 48) is on the branch `agent/notification`, finished against stand-ins. It is kept out of this release because only the iPhone can prove it (permission, delivery, what a tap opens), and because it adds a secret and five files to the function that makes the morning pick.
+The morning notification (item 48) is on the branch `agent/notification`, finished against stand-ins. It is kept out of this release because only the iPhone can prove it (permission, delivery, what a tap opens), and because it adds a secret and five files to the function that makes the morning pick.
 
 ## 2026-12-30: The morning pick and My Style (items 46, 27 and 28)
 - Released the same evening after the user's yes. They asked whether this is a real agent that gets better: it understands the clothes, it is one call a day and not a chain of steps, and it doesn't learn yet. So item 30 was moved ahead of 29 and 12 to 14.

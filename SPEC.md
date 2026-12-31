@@ -1,6 +1,6 @@
 # Spec: prove Valet with 50 real pieces, then make it a stylist
 
-Status: approved by the user on 2026-12-29. Extended the same day at their request: sign-in, store photos, optional shoes and the brand filter (all live), and smart recommendation, a learning loop and visual polish (items 26 to 34). Changed again that day after a review with the user: Settings as a tab, pill controls and motion (33 to 36), the suitcase (37 to 43), a fairer test of the agent (29), and a new order. Adding many is a sturdy upload for any number of photos, not a run of 50 (5, 6, 11, 22): "rather than building an artificial 50 photo upload, I'd just create more robust batch upload function". Changed on 2026-12-30 at the user's request: the morning pick comes next, Style Me goes, and items 44 to 47 are new. This is the only plan. Don't start a separate roadmap file.
+Status: approved by the user on 2026-12-29. Extended the same day at their request: sign-in, store photos, optional shoes and the brand filter (all live), and smart recommendation, a learning loop and visual polish (items 26 to 34). Changed again that day after a review with the user: Settings as a tab, pill controls and motion (33 to 36), the suitcase (37 to 43), a fairer test of the agent (29), and a new order. Adding many is a sturdy upload for any number of photos, not a run of 50 (5, 6, 11, 22): "rather than building an artificial 50 photo upload, I'd just create more robust batch upload function". Changed on 2026-12-30 at the user's request: the morning pick comes next, Style Me goes, and items 44 to 47 are new. Changed on 2026-12-31 after a talk with the user: the morning notification (48) and laundry (49) come next, 50 to 54 wait. This is the only plan. Don't start a separate roadmap file.
 
 ## Objective
 
@@ -11,14 +11,14 @@ After that, the suggestions come from something that understands the clothes, th
 ## Order of work
 
 Live since 2026-12-30: items 33 to 36, 5 to 8 with 26, 37 to 42, 44, 45 and 47, and 46 with 27 and 28.
+Live since 2026-12-31: items 30, 12 to 14, 9 and 10, 31 and 32, 53, and the side-by-side test of 29, which now needs 20 mornings.
 
-1. Item 30: recording. Moved ahead with the user's yes on 2026-12-30, because learning can't start before it and each morning without it is lost.
-2. Item 29: the test of the morning pick, over 20 mornings.
-3. Items 12 to 14: tomorrow's outfit.
-4. Items 9 to 11: finding things in a full closet.
-5. Items 31 and 32: learning.
+1. Item 48: the morning notification. It brings the outfit to the user without opening Valet.
+2. Item 49: laundry by itself. Every pick depends on knowing what is clean.
+3. Then a pause of about two weeks, until mid January 2027. The user lives with this version, and what the mornings, the side-by-side test and the daily records show decides what comes next. More features at once would hide which change helped. Only faults are fixed in that time.
+4. After it, items 50 to 54, each only if its condition is met.
 
-Items 1 to 4, 15 to 21, 24 and 25 fit in alongside, but not in parallel with other work on `css/app.css` or `js/app.js`.
+What is left of items 1 to 4, 11, 15 to 25, 34 and 43 fits in alongside, but not in parallel with other work on `css/app.css` or `js/app.js`.
 
 ## Constraints
 
@@ -128,13 +128,29 @@ Personal
 46. My Style, in Settings. The user: "user should define their styling preference and AI should use that to recommend, or AI should pick up on it based on closet". One short text the user can write or change. When it is empty and there are at least 10 pieces, Gemini drafts it from the closet, marked as a suggestion that the user can keep, edit or clear. What the user wrote is never overwritten. The morning pick follows it, and says so when it decided the outfit. Later the habits of item 31 are shown under it, apart from it. Test: two opposite styles with the same closet and day are both passed on, and give different picks from a stand-in. The user judges the real ones.
 47. Clothes are called what a person would call them. The user: "the name of clothes should be more easy to identify for humans like 'Levi's dark navy jean'". Brand, then color or wash, then type, as in "Levi's Dark Navy Jeans". Without a known brand, the rest. No two pieces share a name: what tells them apart is added (fit, fabric or wash). The brand is not repeated on the piece's own sheet. Pieces already in the closet get this too, with no new photo and no lost edits. A name the user typed is never changed. Long names wrap to two lines in every pose and are never cut off in a way that hides the type. Test: brand known, unknown, already in the name, spelled with and without accents, and two pieces that would get the same name.
 
-Proposed on 2026-12-31. Not approved yet, the user allowed adding them here marked as Proposed.
-48. Proposed. A morning notification: at an hour the user sets, the weather and the outfit, without opening Valet. Tapping it opens Today. Off until turned on. Built and tested against stand-ins on the branch `agent/notification`. Needs a new secret, a deploy and a try on the iPhone. Comes first of these, because it brings the thing that matters most to the user to the lock screen.
-49. Proposed. Laundry by itself: a piece goes to the wash after a number of wears that fits its type (tops 1, sweaters 3, jeans 5, coats never), with one tap to say it's still clean, and "Laundry's Done" brings everything back. The pick is only as good as its knowledge of what is clean.
-50. Proposed. "Something Else" on the question about yesterday lets the user say what they wore, by putting it together on Today. Without it a wrong day stays empty, and learning gets less.
-51. Proposed. Closet insight, one quiet line: pieces not worn for 60 days that suit this week's weather, offered as one of the suggestions instead of a report.
-52. Proposed. Show what the morning pick cost this month in Settings, from its own log of tokens.
-Built on 2026-12-31 from the leftovers list, also Proposed until the user has seen it: 53. A trip's city, dates, length and type can be changed after it is made.
+Next. Approved by the user on 2026-12-31: "let's update our spec with this", after a talk about the ideas of the night before.
+48. The morning notification. At an hour the user sets, the weather and the outfit appear on the lock screen. Tapping it opens Today with the right occasion.
+    - Off until it is turned on in Settings, where iOS asks for permission after that tap. Hours 5 to 10, by the clock of the home city, or of the trip's city on a trip.
+    - The outfit planned the evening before goes first, then the morning pick. Without either it gives the weather and asks to open Valet. Once a day at most, and none when the day is already logged.
+    - On a morning with the side-by-side test it never tells which outfits there are, or whose.
+    - Built and tested against stand-ins on the branch `agent/notification`, from an older state. It has to be brought onto `agent/work` and reviewed again. Needs a new secret in Supabase, a deploy and a try on the user's iPhone. Releasing it needs the user's yes, like everything.
+    - Done when the user has received it on the locked iPhone on three mornings in a row, and a tap opened the right outfit.
+49. Laundry by itself. A piece goes to the wash after a number of logged wears that fits its type: tops 1, sweaters and hoodies 3, trousers, jeans and shorts 5, coats, jackets, blazers and shoes never.
+    - It goes the day after its last wear, so an outfit logged today stays on screen. One tap says "Still Clean", and the count starts again. Undo of a wear takes it back too.
+    - The numbers can be changed per type in Settings, because people differ. That is also where it is turned off.
+    - "In the Wash" on a piece and "All Clean" in the Closet exist already and stay. Bringing back starts the count again.
+    - Trips keep their own rules (41 and 42), and the count goes on after unpacking. Works offline and with no account. The morning pick and the notification leave out what is in the wash, as they do now.
+    - Test: made-up weeks of wears give the right pieces in the wash, also with Undo, a late "Worn yesterday?", two outfits on one day, two phones and a trip.
+
+Later. The user agreed to wait with these. Each has a condition, and needs their yes before it is built.
+50. "Something Else" on "Worn yesterday?" lets the user say what they wore, by putting it together on Today. Without it a wrong day stays empty. Condition: the daily records show that the answer is often No.
+51. Forgotten clothes: a piece not worn for 60 days that suits this week's weather appears as one of the day's suggestions, and the reason says so. No report. Condition: about 40 pieces in the closet.
+52. What the morning pick cost this month, as one line in Settings, from its own log of tokens. Condition: the real cost turns out far from the estimate of 4 cents a pick. Until then it is read from the log.
+54. More than three photos at once in a large batch. Twelve photos take 48 seconds now, and the three requests at a time are what limits it. Condition: a look at Gemini's limits, and a user who adds large batches.
+A piece opening beside the grid is part of item 20. How to build it is in DECISIONS.md.
+
+Live since 2026-12-31, built from the leftovers list:
+53. A trip's city, dates, length and type can be changed after it is made, with Undo. Days that were worn stay covered.
 
 ## Needed from the user
 
