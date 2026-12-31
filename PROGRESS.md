@@ -48,8 +48,8 @@ Already fails:
 | Item 30: one daily record. Items 31 and 32: learning. Items 12 to 14: tomorrow. Item 29: the side-by-side test. Items 9 and 10: groups, warmth, search. F3. A trip can be changed (proposed 53) | 22c0a3c to 1c1e06f | New: `tests/days`, `habits`, `learned`, `tomorrow`, `blind`, `closet`, `keep`, `grids`. The reviewer failed item 30 once, and items 14 and 29 once, and passed all of them on 2ca22e4. Full run: see below the table. Released on 2026-12-31 after the user's yes: migration 0004, function version 10 (all twelve files compared with the repo, no difference), then `main` |
 | Item 1: `npm run lint`, and tests for every line of "Must keep working" | 1300c8c | `tests/keep.test.mjs` |
 | Speed: small copies for grids, the engine up to ten times faster with 150 pieces, one start instead of two, a faster and safer morning pick | ab84d0c, f96abd3, beabe2b, 654a939 | Numbers in DECISIONS.md. 10,500 random closets give the same outfits as before |
-| Item 48: the morning notification, brought up to the release. Built and reviewed, not live | cedb5ef, b932142, e5483f6 and the commits after it | `tests/bell` (18), `tests/bell-screen` (6). The reviewer compared its text with what Today showed on 28 random closets: always the same outfit. A real push service and an iPhone were never tried |
-| Item 49: laundry by itself. Built and reviewed, not live | the commits after e5483f6 | `tests/laundry` (19): 150 made-up stretches of 45 days against a count kept by hand, Undo, a late answer, two outfits a day, two phones, a trip, offline, no account, five poses. The reviewer failed the first version on two points and passed the second |
+| Item 48: the morning notification, brought up to the release. Live since 2026-12-31, needs its secret | cedb5ef, b932142, e5483f6 and the commits after it | `tests/bell` (18), `tests/bell-screen` (6). The reviewer compared its text with what Today showed on 28 random closets: always the same outfit. A real push service and an iPhone were never tried |
+| Item 49: laundry by itself. Live since 2026-12-31 | the commits after e5483f6 | `tests/laundry` (19): 150 made-up stretches of 45 days against a count kept by hand, Undo, a late answer, two outfits a day, two phones, a trip, offline, no account, five poses. The reviewer failed the first version on two points and passed the second |
 
 Last full run, 2026-12-31 on items 48 and 49: 724 of 725, the 55 of `tests/batch.test.mjs` apart. The one that failed, "A token near its end is renewed once" in `tests/account.test.mjs`, passed 12 of 12 times when run again, here and on `main`, and `js/account.js` is unchanged. Two token requests went out instead of one, on a busy machine: look at it if it shows again. After that run only tests and notes changed. `npm run lint` and `deno check` are clean, the latter with `@std/encoding` replaced by a stand-in.
 
@@ -57,11 +57,12 @@ Before that, 2026-12-31 on the released state: 681 of 681. 626 in one run, and t
 
 ## For the next session
 
-- **Waiting for clearance on `agent/work`: items 48 and 49**, built and reviewed on 2026-12-31. The release, each step with the user's yes: the function (18 files, listed in CLAUDE.md), then `main`, then the key: `node supabase/push-key.mjs`, set as `VALET_PUSH_KEY`, never shown in chat or the repo. No migration. Then the user turns it on under Settings, Morning Notification, from the Home Screen app.
-- Item 48 is done when it came on three mornings in a row on the locked iPhone and a tap opened the right outfit. During the side-by-side test it doesn't name the outfit, and the user should decide whether that is worth it.
-- After the release the pause begins, until mid January 2027. Only faults are fixed.
+- Nothing waits for clearance. Items 48 and 49 were released on 2026-12-31 after the user's yes: function version 11, then `main`.
+- The notification needs the secret `VALET_PUSH_KEY` in Supabase, which only the user can enter. Settings says "Notifications aren't available yet" as long as it is missing. Then they turn it on under Settings, Morning Notification, from the Home Screen app.
+- Item 48 is done when it came on three mornings in a row on the locked iPhone and a tap opened the right outfit. During the side-by-side test it doesn't name the outfit. That was put to the user, and the test stays on until they say otherwise.
+- The pause has begun, until mid January 2027. Only faults are fixed.
 - Released on 2026-12-31, around 7:45 Central: items 9, 10, 12 to 14, 29 to 32, F3, speed, and changing a trip. Nobody has seen any of it on an iPhone yet.
-- **Look at this first:** the first pick made by the function of 2026-12-31, expected on 2027-01-02. Read the `pick` line in the function's log: `ms`, `thought`, `attempts`. Thinking is now "low". Compare the outfits with the one of 2026-12-31 (92 s, tokens not logged yet then).
+- **Look at this first:** the first pick made by the function of 2026-12-31, expected on 2027-01-02 (version 11). Read the `pick` line in the function's log: `ms`, `thought`, `attempts`. Thinking is now "low". Compare the outfits with the one of 2026-12-31 (92 s, tokens not logged yet then).
 - Sample Clothes is off in the account (checked 2026-12-31), so days will be recorded.
 - Then ask: do the questions in the morning (worn yesterday, which would you wear) annoy?
 - To stop the schedule of the pick: `select cron.unschedule('valet-morning-pick')`, with the user's yes.
@@ -96,7 +97,7 @@ Small leftovers from the reviews:
 
 ## Next
 
-The release of 48 and 49, then the pause. Item 11 with more real pieces, and what the first mornings show.
+The pause. Item 11 with more real pieces, and what the first mornings show.
 
 ## Blocked
 

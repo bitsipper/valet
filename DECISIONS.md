@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-31: The function is deployed by commit, not by upload
+- The connector takes 64 KB per call as exact files, and the function has grown to 240 KB in 18 files. The rest would have been retyped by the model, sign-in and spending caps included. So the deployed file is one line that imports the entry from this public repo at a full commit id. A commit can't change, so what runs is what was reviewed.
+- Checked before: all 18 files on GitHub had the same hash as here, and Deno resolved every import. After: version 11 started in 41 ms and refused a GET with 405, as it should.
+- Version 11 runs commit 3832630. GitHub is needed only while deploying, as far as Supabase describes it: the modules are bundled then.
+- Packing everything into one small file was measured (104 KB) and still didn't fit.
+
 ## 2026-12-31: Laundry by itself (item 49)
 - Nothing is stored for it. What is in the wash follows from the wears and from `clean`, the moment a piece last came back. A flag set by the phone would have been wrong at 4 AM, when the pick is made and no phone was opened since yesterday. It also makes Undo, late answers and two phones right without any code for them.
 - Counting begins on the day this version first opens (`since`), or old wears would send half the closet to the wash at once. The phone begins at once, also offline, and marks that as `fresh`: once the account is read, its start and its numbers come first, and only what the user changed on this phone meanwhile stays (`joined()`). Waiting for the account was tried first, and failed the review: a number changed in that moment left the counting off for good.
