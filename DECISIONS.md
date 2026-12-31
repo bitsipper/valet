@@ -2,6 +2,55 @@
 
 Newest first. Each entry says what supports it. "Reason not recorded" means the repo shows the choice but not why.
 
+## 2026-12-31: Overnight build. Recording, tomorrow, the side-by-side test, learning, speed (items 30, 12 to 14, 29, 31, 32)
+Built on `agent/work` while the user slept. Nothing of it was live when this was written. Their answers beforehand: hold the database change too, build the best new ideas as well, add ideas to SPEC.md marked Proposed.
+
+The first real picks (2026-12-30, 22:36 to 22:40)
+- The first call died after 110 seconds without an answer, the second took 40. Eight pieces were in it. So the thinking level is now "low" (this model's default is "medium", and Google says thinking raises latency and tokens, but gives no numbers). "minimal" is an error on this model. If the outfits get worse, it is one word in `ask` in `index.ts`.
+- The first scheduled pick (2026-12-31, 4:08) took 92 seconds for six pieces and was good. So nothing cuts an answer short: one try of up to 115 seconds, on the phone too. Two shorter tries were built first and would have thrown that answer away. Only an early failure at Google is tried again, on the phone, and it counts as a call. The schedule's second try is the next hourly ring, because an immediate one would hit the same outage.
+- The claim was released before the pick was saved, so an overlapping call could pay twice. It saves first now.
+- One log line per pick (`pick {...}`) with duration and tokens. That is how cost gets measured.
+- Not used: a response schema (no speed gain documented), a cap on output (cuts off paid answers), another model as fallback (it would blur item 29).
+- Counting wrong access codes was built and taken out. Ten anonymous guesses an hour would let a stranger block a password reset for as long as they like, and a long random code can't be guessed anyway. If the code is short, make it longer.
+
+Recording (30)
+- Each phone writes its own record, `<day>.<phone>`, so two phones can never overwrite each other. `whole()` in `js/days.js` reads a day from all of them.
+- The records live inside the phone's `meta` store, so its database stays at version 2. A new store needs an upgrade that was never tried on Safari.
+- They are sent last and never count as unsaved. If the database refuses them, they wait, and everything else still goes. So migration 0004 and the app can go live in either order.
+- Swiping past six tops is one swap, from the first to the one that was kept. "Why?" offers only reasons that the two pieces make plausible.
+- "Worn yesterday?" waits behind the questions about a suitcase and the home city, asks once, up to seven days back.
+
+Tomorrow (12 to 14)
+- The date is the control. A second row or a pill pair took room from the clothes in the small poses.
+- The outfit for tomorrow is a settings record of its own, `planned`, because the main settings are sent whole. The next day it goes ahead of the pick and the rules. If it no longer works, Today says why.
+- Gemini isn't asked about tomorrow. The rules suggest, the user chooses.
+
+The side-by-side test (29)
+- A morning counts only when the chosen outfit was also logged as worn. That follows SPEC ("neither is worn" doesn't count) and cancels mis-taps.
+- Sides follow from the date and the occasion and are not stored, so every phone shows the same. For the rest of that day the occasion shows no "Today's pick" and no reason from Gemini, because that would teach whose taste is whose.
+- On by default, one tap to skip, a switch in Settings, and it ends by itself after 20. The score is not shown before.
+
+Learning (31, 32)
+- Only what the user changed counts, against what was at hand. Wearing what was suggested teaches nothing, or Valet would learn from itself.
+- A habit needs eight days that show it, over at least 14 days, and enough proof. In simulations of people who choose at random, 0 to 4.5% got a false habit in a month (5.5% for someone who changes everything every day).
+- What that costs: a clear habit is found in four to six weeks, a 75/25 leaning often is not (15 to 98%, by kind). Lower bars would invent habits. At one choice a day more can't be had honestly.
+- Clearing starts afresh: earlier days never count again. The user's own words are never overwritten.
+- The weekly summary runs only on a ring where the pick had nothing to do. Every sentence is checked against the evidence, and a bad one is replaced by a plain rule sentence.
+
+Speed
+- Measured with the page slowed four times, on made-up closets. The grid drew 1100 px pictures in boxes of 190. Now it uses copies of 600 px that stay on the phone: slow frames while scrolling went from 18 to 4% at 60 pieces.
+- The copies sit in `meta` as `grids/<photo>`, so sync and backup never see them.
+- The studio shot no longer waits for the cutout. One or two photos finish sooner (14.7 to 12.3 s for two). Twelve do not: there the limit is three requests at once. An early single run said 23%, which didn't hold.
+- Left alone: the cutout model (2.6 s a photo). Threads need headers that GitHub Pages can't send.
+
+The closet (9, 10) and trips
+- By Type is the order from the start, another one that was chosen is kept on that phone. Headings go away while searching, or the ranking would be lost.
+- Search opens in the title row and the filters share one line that scrolls, so the clothes stay where they are.
+- Change Trip: a trip must go on covering every day that was worn from its suitcase. Outfits the user made stay unless their day goes or the new weather rules them out, and then the app says so.
+- A piece opening beside the grid (item 20) was not built. Way: shrink the grid to the left page while a piece is open, no dimming, a tap on another piece switches. The risk is the picture that flies from the grid.
+
+The morning notification (proposed item 48) is on the branch `agent/notification`, finished against stand-ins. It is kept out of this release because only the iPhone can prove it (permission, delivery, what a tap opens), and because it adds a secret and five files to the function that makes the morning pick.
+
 ## 2026-12-30: The morning pick and My Style (items 46, 27 and 28)
 - Released the same evening after the user's yes. They asked whether this is a real agent that gets better: it understands the clothes, it is one call a day and not a chain of steps, and it doesn't learn yet. So item 30 was moved ahead of 29 and 12 to 14.
 - The pick is a settings record that only the server writes. So it reaches the phone with the first read of the account, is there offline, and needs no new table and no second request. Today waits for that read for at most 1.2 seconds, only while no pick is known, so the outfit doesn't change in front of the user.
